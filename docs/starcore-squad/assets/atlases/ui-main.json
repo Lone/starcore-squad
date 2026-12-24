@@ -1,0 +1,227 @@
+{
+  "schema_version": 1,
+  "atlas_id": "ui-main",
+  "image": "assets\\atlases\\ui-main.png",
+  "size": [
+    2048,
+    512
+  ],
+  "sprites": {
+    "popup-modal-default": {
+      "id": "popup-modal-default",
+      "semantic_name": "popup-modal-default",
+      "component_id": "panel-modal",
+      "state": "default",
+      "source_path": "assets/sprites/ui-components/items/popup-modal-default.png",
+      "region": [
+        2,
+        2,
+        340,
+        165
+      ],
+      "pivot": [
+        0.5,
+        0.5
+      ],
+      "rotated": false,
+      "slice": {
+        "type": "9-slice",
+        "margins": [
+          40,
+          40,
+          40,
+          40
+        ]
+      }
+    },
+    "button-success-default": {
+      "id": "button-success-default",
+      "semantic_name": "button-success-default",
+      "component_id": "btn-success",
+      "state": "default",
+      "source_path": "assets/sprites/ui-components/items/button-success-default.png",
+      "region": [
+        344,
+        2,
+        340,
+        146
+      ],
+      "pivot": [
+        0.5,
+        0.5
+      ],
+      "rotated": false,
+      "slice": {
+        "type": "9-slice",
+        "margins": [
+          36,
+          36,
+          32,
+          32
+        ]
+      }
+    },
+    "button-purple-default": {
+      "id": "button-purple-default",
+      "semantic_name": "button-purple-default",
+      "component_id": "btn-purple",
+      "state": "default",
+      "source_path": "assets/sprites/ui-components/items/button-purple-default.png",
+      "region": [
+        686,
+        2,
+        341,
+        144
+      ],
+      "pivot": [
+        0.5,
+        0.5
+      ],
+      "rotated": false,
+      "slice": {
+        "type": "9-slice",
+        "margins": [
+          36,
+          36,
+          32,
+          32
+        ]
+      }
+    },
+    "button-primary-default": {
+      "id": "button-primary-default",
+      "semantic_name": "button-primary-default",
+      "component_id": "btn-primary",
+      "state": "default",
+      "source_path": "assets/sprites/ui-components/items/button-primary-default.png",
+      "region": [
+        1029,
+        2,
+        343,
+        143
+      ],
+      "pivot": [
+        0.5,
+        0.5
+      ],
+      "rotated": false,
+      "slice": {
+        "type": "9-slice",
+        "margins": [
+          36,
+          36,
+          32,
+          32
+        ]
+      }
+    },
+    "button-disabled-default": {
+      "id": "button-disabled-default",
+      "semantic_name": "button-disabled-default",
+      "component_id": "btn-disabled",
+      "state": "default",
+      "source_path": "assets/sprites/ui-components/items/button-disabled-default.png",
+      "region": [
+        1374,
+        2,
+        341,
+        143
+      ],
+      "pivot": [
+        0.5,
+        0.5
+      ],
+      "rotated": false,
+      "slice": {
+        "type": "9-slice",
+        "margins": [
+          36,
+          36,
+          32,
+          32
+        ]
+      }
+    },
+    "button-secondary-default": {
+      "id": "button-secondary-default",
+      "semantic_name": "button-secondary-default",
+      "component_id": "btn-secondary",
+      "state": "default",
+      "source_path": "assets/sprites/ui-components/items/button-secondary-default.png",
+      "region": [
+        2,
+        169,
+        339,
+        142
+      ],
+      "pivot": [
+        0.5,
+        0.5
+      ],
+      "rotated": false,
+      "slice": {
+        "type": "9-slice",
+        "margins": [
+          36,
+          36,
+          32,
+          32
+        ]
+      }
+    },
+    "panel-hud-default": {
+      "id": "panel-hud-default",
+      "semantic_name": "panel-hud-default",
+      "component_id": "pill-hud",
+      "state": "default",
+      "source_path": "assets/sprites/ui-components/items/panel-hud-default.png",
+      "region": [
+        343,
+        169,
+        346,
+        104
+      ],
+      "pivot": [
+        0.5,
+        0.5
+      ],
+      "rotated": false,
+      "slice": {
+        "type": "9-slice",
+        "margins": [
+          44,
+          44,
+          24,
+          24
+        ]
+      }
+    },
+    "progress-track-default": {
+      "id": "progress-track-default",
+      "semantic_name": "progress-track-default",
+      "component_id": "progress-track",
+      "state": "default",
+      "source_path": "assets/sprites/ui-components/items/progress-track-default.png",
+      "region": [
+        691,
+        169,
+        340,
+        52
+      ],
+      "pivot": [
+        0.5,
+        0.5
+      ],
+      "rotated": false,
+      "slice": {
+        "type": "9-slice",
+        "margins": [
+          28,
+          28,
+          16,
+          16
+        ]
+      }
+    }
+  }
+}

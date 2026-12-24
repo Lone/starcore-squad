@@ -1,0 +1,46 @@
+schema_version: 1
+project_id: "starcore-squad"
+assets:
+  - id: bg-cyber
+    kind: component
+    screen_id: level-select
+    component_id: bg-cyber
+    status: approved
+    approved: true
+    dimensions: [720, 1280]
+    transparent_background: false
+    prompt_path: prompts/components/bg-cyber.md
+    path: assets/components/bg-cyber-default-v1.png
+    runtime_path: ../ant-app/assets/bundles/gameplay/bg_cyber.jpg
+    generator: gemini-nano-banana-3
+
+  - id: bg-lab
+    kind: component
+    screen_id: level-select
+    component_id: bg-lab
+    status: approved
+    approved: true
+    dimensions: [720, 1280]
+    transparent_background: false
+    prompt_path: prompts/components/bg-lab.md
+    path: assets/components/bg-lab-default-v1.png
+    runtime_path: ../ant-app/assets/bundles/gameplay/bg_lab.jpg
+    generator: gemini-nano-banana-3
+
+  - id: ui-kit-sheet
+    kind: sprite-sheet
+    screen_id: home
+    status: approved
+    approved: true
+    dimensions: [1024, 1024]
+    transparent_background: true
+    prompt_path: prompts/components/ui-kit-sheet.md
+    path: assets/sprites/ui-components/source-sheet.png
+    generator: qwen-image-3.0-pro
+
+  - id: ui-components-zip
+    kind: package
+    screen_id: home
+    status: approved
+    approved: true
+    path: packages/ui-components-png.zip

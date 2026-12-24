@@ -1,0 +1,95 @@
+schema_version: 1
+project_id: "starcore-squad"
+status: approved
+platform:
+  target: wechat-minigame
+  orientation: portrait
+  aspect_ratio: "9:16"
+  reference_size: [720, 1280]
+  safe_area:
+    top: 64
+    right: 24
+    bottom: 32
+    left: 24
+visual:
+  theme: "futuristic-cute-sci-fi"
+  keywords:
+    - "3D Pixar stylized"
+    - "futuristic sci-fi"
+    - "luminous diamond crystal core"
+    - "frosted navy glass HUD"
+    - "clean neon rim light"
+  mood: "bright-energetic-focused"
+  complexity: medium
+  materials:
+    - "glossy white-and-orange ceramic robot shell"
+    - "translucent frosted midnight-indigo glass panel"
+    - "faceted luminous diamond crystal"
+    - "beveled jelly-resin glossy CTA button"
+  lighting:
+    direction: top-left
+    softness: medium
+colors:
+  primary: "#FF8A1E"
+  secondary: "#38BDF8"
+  accent: "#C084FC"
+  background: "#0B1228"
+  warning: "#FBBF24"
+  reward: "#34D399"
+  disabled: "#475569"
+typography:
+  language: zh-CN
+  title: {size: 72, weight: 700}
+  section: {size: 32, weight: 700}
+  body: {size: 22, weight: 500}
+  number: {size: 24, weight: 700}
+  button: {size: 28, weight: 700}
+geometry:
+  radius: {small: 12, card: 20, modal: 28}
+  stroke: {thin: 2, regular: 3, strong: 4}
+  button_height: {small: 52, primary: 92}
+  icon_size: {utility: 48, navigation: 44, currency: 30}
+effects:
+  shadow: "soft deep-indigo drop shadow (rgba(6, 10, 26, 0.55), offset y: 4, blur: 10) for buttons and floating modals"
+  highlight: "subtle crisp top-edge specular rim (rgba(255, 255, 255, 0.35), 2px) plus inner cyan neon edge glow on active cards"
+  selected: "bright outer rim stroke (#FDE047 or scene accent color, 3px) with gentle scale pulse 1.02"
+  disabled: "desaturated slate surface (#1E2540) with muted border (#475569) and 0.65 content opacity"
+tokens:
+  color:
+    action-primary: "#FF8A1E"
+    action-primary-highlight: "#FFD08A"
+    action-secondary: "#38BDF8"
+    action-endless: "#C084FC"
+    action-undo: "#34D399"
+    action-danger: "#F87171"
+    surface-canvas: "#0B1228"
+    surface-panel: "#0D1736"
+    surface-card: "#182852"
+    surface-slot: "#141F42"
+    border-subtle: "#3F528C"
+    text-primary: "#F8FAFC"
+    text-secondary: "#B6C4E8"
+    text-on-bright: "#1E1B18"
+    scene-star-mine: "#38BDF8"
+    scene-cyber-city: "#C084FC"
+    scene-deep-lab: "#34D399"
+    obstacle-ice: "#E0F2FE"
+    obstacle-mystery: "#6D28D9"
+    obstacle-link: "#FACC15"
+  spacing:
+    xs: 4
+    sm: 8
+    md: 16
+    lg: 24
+  motion:
+    fast-ms: 120
+    normal-ms: 220
+consistency_rules:
+  - All screens and 3D assets share top-left soft key lighting with cyan/gold rim highlights.
+  - Only primary CTAs use high-saturation energy orange (#FF8A1E); secondary actions use frosted navy with cyan/purple rim strokes.
+  - All exported UI component assets (buttons, pills, modal frames, progress tracks, dock pads) must be strictly text-free; Chinese text and dynamic numbers are rendered by Cocos Labels at runtime.
+  - Pixel-art crystal boards preserve crisp separation via 1.2-2px dark gaps, diamond facet specular highlights, bright white outlines for ice blocks (#E0F2FE), and glowing gold chains (#FACC15) for linked pairs.
+  - All reusable panels, pills, and buttons are authored for 9-slice scaling inside the lobby/gameplay WeChat subpackages to keep the main package under 4MB.
+  - Top HUD respects WeChat capsule button and notch safe area (>= 64px logical top margin); bottom actions respect home-indicator safe area (>= 32px).
+  - Minimum tap target is 48x48 for icon buttons, 78px height for bottom gameplay prop buttons, and 92px height for the primary home CTA.
+  - Scene-specific accents strictly map to star-mine (#38BDF8), cyber-city (#C084FC), and deep-lab (#34D399) while sharing identical card/modal geometry and typography.

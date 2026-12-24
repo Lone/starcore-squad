@@ -1,0 +1,109 @@
+schema_version: 1
+project_id: "starcore-squad"
+status: approved
+pack_id: ui-components
+text_policy: remove-all
+source:
+  screen_id: home
+  sheet_asset_id: ui-kit-sheet
+  sheet_path: assets/sprites/ui-components/source-sheet.png
+detection:
+  mode: alpha
+  alpha_threshold: 8
+  background_tolerance: 24
+  connect_gap: 2
+  min_area: 500
+  padding: 4
+output:
+  items_dir: assets/sprites/ui-components/items
+  manifest_path: assets/sprites/ui-components/items/sprite-manifest.yaml
+  package_path: packages/ui-components-png.zip
+semantic_mapping:
+  required: true
+  naming_pattern: "{category}-{variant}-{state}"
+items:
+  - id: button-primary-default
+    path: assets/sprites/ui-components/items/button-primary-default.png
+    bbox: [121, 90, 343, 143]
+    dimensions: [343, 143]
+    transparent_background: true
+    semantic_name: button-primary-default
+    component_id: btn-primary
+    category: button
+    state: default
+    slice: {type: 9-slice, margins: [36, 36, 32, 32]}
+  - id: button-secondary-default
+    path: assets/sprites/ui-components/items/button-secondary-default.png
+    bbox: [563, 91, 339, 142]
+    dimensions: [339, 142]
+    transparent_background: true
+    semantic_name: button-secondary-default
+    component_id: btn-secondary
+    category: button
+    state: default
+    slice: {type: 9-slice, margins: [36, 36, 32, 32]}
+  - id: button-success-default
+    path: assets/sprites/ui-components/items/button-success-default.png
+    bbox: [563, 321, 340, 146]
+    dimensions: [340, 146]
+    transparent_background: true
+    semantic_name: button-success-default
+    component_id: btn-success
+    category: button
+    state: default
+    slice: {type: 9-slice, margins: [36, 36, 32, 32]}
+  - id: button-purple-default
+    path: assets/sprites/ui-components/items/button-purple-default.png
+    bbox: [122, 322, 341, 144]
+    dimensions: [341, 144]
+    transparent_background: true
+    semantic_name: button-purple-default
+    component_id: btn-purple
+    category: button
+    state: default
+    slice: {type: 9-slice, margins: [36, 36, 32, 32]}
+  - id: popup-modal-default
+    path: assets/sprites/ui-components/items/popup-modal-default.png
+    bbox: [562, 555, 340, 165]
+    dimensions: [340, 165]
+    transparent_background: true
+    semantic_name: popup-modal-default
+    component_id: panel-modal
+    category: popup
+    state: default
+    slice: {type: 9-slice, margins: [40, 40, 40, 40]}
+  - id: button-disabled-default
+    path: assets/sprites/ui-components/items/button-disabled-default.png
+    bbox: [122, 568, 341, 143]
+    dimensions: [341, 143]
+    transparent_background: true
+    semantic_name: button-disabled-default
+    component_id: btn-disabled
+    category: button
+    state: default
+    slice: {type: 9-slice, margins: [36, 36, 32, 32]}
+  - id: panel-hud-default
+    path: assets/sprites/ui-components/items/panel-hud-default.png
+    bbox: [120, 811, 346, 104]
+    dimensions: [346, 104]
+    transparent_background: true
+    semantic_name: panel-hud-default
+    component_id: pill-hud
+    category: panel
+    state: default
+    slice: {type: 9-slice, margins: [44, 44, 24, 24]}
+  - id: progress-track-default
+    path: assets/sprites/ui-components/items/progress-track-default.png
+    bbox: [563, 838, 340, 52]
+    dimensions: [340, 52]
+    transparent_background: true
+    semantic_name: progress-track-default
+    component_id: progress-track
+    category: progress
+    state: default
+    slice: {type: 9-slice, margins: [28, 28, 16, 16]}
+review:
+  complete: true
+  text_free: true
+  notes:
+    - Visually inspected on dark #0B1228 background: 8 distinct crisp beveled sci-fi UI components, zero text, zero icons, zero clipping.

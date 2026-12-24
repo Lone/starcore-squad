@@ -1,0 +1,18 @@
+schema_version: 1
+project_id: starcore-squad
+status: approved
+source_atlas_id: ui-main
+targets:
+- engine: cocos
+  format: json-manifest
+  manifest_path: exports/cocos/ui-main.json
+  native_project_files: false
+- engine: generic
+  format: json-manifest
+  manifest_path: exports/generic/ui-main.json
+  native_project_files: false
+review:
+  complete: true
+  notes:
+  - JSON manifests are deterministic handoff files, not native engine imports.
+  - Verified exports/cocos/ui-main.json and exports/generic/ui-main.json generated cleanly.

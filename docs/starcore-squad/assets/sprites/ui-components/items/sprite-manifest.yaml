@@ -1,0 +1,188 @@
+schema_version: 1
+source_sheet: source-sheet.png
+detected_mode: alpha
+sampled_background: null
+settings:
+  alpha_threshold: 8
+  background_tolerance: 24
+  connect_gap: 2
+  min_area: 500
+  padding: 4
+item_count: 8
+items:
+- id: button-primary-default
+  path: button-primary-default.png
+  bbox:
+  - 121
+  - 90
+  - 343
+  - 143
+  dimensions:
+  - 343
+  - 143
+  transparent_background: true
+  semantic_name: button-primary-default
+  component_id: btn-primary
+  category: button
+  state: default
+  slice:
+    type: 9-slice
+    margins:
+    - 36
+    - 36
+    - 32
+    - 32
+- id: button-secondary-default
+  path: button-secondary-default.png
+  bbox:
+  - 563
+  - 91
+  - 339
+  - 142
+  dimensions:
+  - 339
+  - 142
+  transparent_background: true
+  semantic_name: button-secondary-default
+  component_id: btn-secondary
+  category: button
+  state: default
+  slice:
+    type: 9-slice
+    margins:
+    - 36
+    - 36
+    - 32
+    - 32
+- id: button-success-default
+  path: button-success-default.png
+  bbox:
+  - 563
+  - 321
+  - 340
+  - 146
+  dimensions:
+  - 340
+  - 146
+  transparent_background: true
+  semantic_name: button-success-default
+  component_id: btn-success
+  category: button
+  state: default
+  slice:
+    type: 9-slice
+    margins:
+    - 36
+    - 36
+    - 32
+    - 32
+- id: button-purple-default
+  path: button-purple-default.png
+  bbox:
+  - 122
+  - 322
+  - 341
+  - 144
+  dimensions:
+  - 341
+  - 144
+  transparent_background: true
+  semantic_name: button-purple-default
+  component_id: btn-purple
+  category: button
+  state: default
+  slice:
+    type: 9-slice
+    margins:
+    - 36
+    - 36
+    - 32
+    - 32
+- id: popup-modal-default
+  path: popup-modal-default.png
+  bbox:
+  - 562
+  - 555
+  - 340
+  - 165
+  dimensions:
+  - 340
+  - 165
+  transparent_background: true
+  semantic_name: popup-modal-default
+  component_id: panel-modal
+  category: popup
+  state: default
+  slice:
+    type: 9-slice
+    margins:
+    - 40
+    - 40
+    - 40
+    - 40
+- id: button-disabled-default
+  path: button-disabled-default.png
+  bbox:
+  - 122
+  - 568
+  - 341
+  - 143
+  dimensions:
+  - 341
+  - 143
+  transparent_background: true
+  semantic_name: button-disabled-default
+  component_id: btn-disabled
+  category: button
+  state: default
+  slice:
+    type: 9-slice
+    margins:
+    - 36
+    - 36
+    - 32
+    - 32
+- id: panel-hud-default
+  path: panel-hud-default.png
+  bbox:
+  - 120
+  - 811
+  - 346
+  - 104
+  dimensions:
+  - 346
+  - 104
+  transparent_background: true
+  semantic_name: panel-hud-default
+  component_id: pill-hud
+  category: panel
+  state: default
+  slice:
+    type: 9-slice
+    margins:
+    - 44
+    - 44
+    - 24
+    - 24
+- id: progress-track-default
+  path: progress-track-default.png
+  bbox:
+  - 563
+  - 838
+  - 340
+  - 52
+  dimensions:
+  - 340
+  - 52
+  transparent_background: true
+  semantic_name: progress-track-default
+  component_id: progress-track
+  category: progress
+  state: default
+  slice:
+    type: 9-slice
+    margins:
+    - 28
+    - 28
+    - 16
+    - 16

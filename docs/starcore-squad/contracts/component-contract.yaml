@@ -1,0 +1,201 @@
+schema_version: 1
+project_id: "starcore-squad"
+source_screen_id: home
+source_screen_status: approved
+components:
+  - id: bg-cyber
+    name: 赛博都市背景
+    category: background
+    reusable: true
+    transparent_background: false
+    text_policy: none
+    target_size: [720, 1280]
+    states: [default]
+    material: scene
+    atlas_group: background
+    slice: {type: full, margins: [0, 0, 0, 0]}
+    export_targets: [cocos, generic]
+    style_dependencies:
+      - visual.materials
+      - visual.lighting
+      - colors.background
+      - tokens.color.scene-cyber-city
+    prompt: prompts/components/bg-cyber.md
+    output: assets/components/bg-cyber-default-v1.png
+
+  - id: bg-lab
+    name: 深空实验室背景
+    category: background
+    reusable: true
+    transparent_background: false
+    text_policy: none
+    target_size: [720, 1280]
+    states: [default]
+    material: scene
+    atlas_group: background
+    slice: {type: full, margins: [0, 0, 0, 0]}
+    export_targets: [cocos, generic]
+    style_dependencies:
+      - visual.materials
+      - visual.lighting
+      - colors.background
+      - tokens.color.scene-deep-lab
+    prompt: prompts/components/bg-lab.md
+    output: assets/components/bg-lab-default-v1.png
+
+  - id: btn-primary
+    name: 能量橙主按钮
+    category: button
+    reusable: true
+    transparent_background: true
+    text_policy: no-text
+    target_size: [240, 88]
+    states: [default]
+    material: "beveled jelly-resin glossy orange CTA button (#FF8A1E) with warm gold top rim (#FFD08A)"
+    atlas_group: ui-main
+    slice: {type: 9-slice, margins: [28, 28, 24, 24]}
+    export_targets: [cocos, generic]
+    style_dependencies:
+      - colors.primary
+      - tokens.color.action-primary-highlight
+      - geometry.radius
+      - effects.shadow
+    prompt: prompts/components/ui-kit-sheet.md
+    output: assets/sprites/ui-components/items/button-primary-default.png
+
+  - id: btn-secondary
+    name: 科技青次按钮
+    category: button
+    reusable: true
+    transparent_background: true
+    text_policy: no-text
+    target_size: [240, 88]
+    states: [default]
+    material: "frosted navy glass beveled button (#18305E) with glowing cyan rim (#38BDF8)"
+    atlas_group: ui-main
+    slice: {type: 9-slice, margins: [28, 28, 24, 24]}
+    export_targets: [cocos, generic]
+    style_dependencies:
+      - colors.secondary
+      - tokens.color.surface-card
+      - geometry.radius
+      - effects.highlight
+    prompt: prompts/components/ui-kit-sheet.md
+    output: assets/sprites/ui-components/items/button-secondary-default.png
+
+  - id: btn-purple
+    name: 紫晶无尽按钮
+    category: button
+    reusable: true
+    transparent_background: true
+    text_policy: no-text
+    target_size: [240, 88]
+    states: [default]
+    material: "cosmic violet glossy beveled button (#3B1F6E) with luminous purple rim (#C084FC)"
+    atlas_group: ui-main
+    slice: {type: 9-slice, margins: [28, 28, 24, 24]}
+    export_targets: [cocos, generic]
+    style_dependencies:
+      - colors.accent
+      - tokens.color.action-endless
+      - geometry.radius
+      - effects.shadow
+    prompt: prompts/components/ui-kit-sheet.md
+    output: assets/sprites/ui-components/items/button-purple-default.png
+
+  - id: btn-success
+    name: 翠绿回溯按钮
+    category: button
+    reusable: true
+    transparent_background: true
+    text_policy: no-text
+    target_size: [240, 88]
+    states: [default]
+    material: "emerald tech glossy beveled button (#14532D/#34D399) with crisp mint top highlight"
+    atlas_group: ui-main
+    slice: {type: 9-slice, margins: [28, 28, 24, 24]}
+    export_targets: [cocos, generic]
+    style_dependencies:
+      - colors.reward
+      - tokens.color.action-undo
+      - geometry.radius
+      - effects.shadow
+    prompt: prompts/components/ui-kit-sheet.md
+    output: assets/sprites/ui-components/items/button-success-default.png
+
+  - id: btn-disabled
+    name: 锁定禁用按钮
+    category: button
+    reusable: true
+    transparent_background: true
+    text_policy: no-text
+    target_size: [240, 88]
+    states: [default]
+    material: "desaturated matte slate-navy beveled button (#1E2540) with muted border (#475569)"
+    atlas_group: ui-main
+    slice: {type: 9-slice, margins: [28, 28, 24, 24]}
+    export_targets: [cocos, generic]
+    style_dependencies:
+      - colors.disabled
+      - effects.disabled
+      - geometry.radius
+    prompt: prompts/components/ui-kit-sheet.md
+    output: assets/sprites/ui-components/items/button-disabled-default.png
+
+  - id: panel-modal
+    name: 通用科幻弹窗底板
+    category: popup
+    reusable: true
+    transparent_background: true
+    text_policy: no-text
+    target_size: [256, 256]
+    states: [default]
+    material: "translucent frosted midnight-indigo glass panel (#0D1736) with glowing cyan chamfered rim (#38BDF8)"
+    atlas_group: ui-main
+    slice: {type: 9-slice, margins: [40, 40, 44, 40]}
+    export_targets: [cocos, generic]
+    style_dependencies:
+      - tokens.color.surface-panel
+      - colors.secondary
+      - geometry.radius
+      - effects.highlight
+    prompt: prompts/components/ui-kit-sheet.md
+    output: assets/sprites/ui-components/items/popup-modal-default.png
+
+  - id: pill-hud
+    name: 顶栏玻璃胶囊底板
+    category: panel
+    reusable: true
+    transparent_background: true
+    text_policy: no-text
+    target_size: [220, 72]
+    states: [default]
+    material: "translucent rounded dark-navy HUD capsule (#0D1736) with crisp thin cyan-slate bevel rim"
+    atlas_group: ui-main
+    slice: {type: 9-slice, margins: [32, 32, 18, 18]}
+    export_targets: [cocos, generic]
+    style_dependencies:
+      - tokens.color.surface-panel
+      - tokens.color.border-subtle
+      - geometry.radius
+    prompt: prompts/components/ui-kit-sheet.md
+    output: assets/sprites/ui-components/items/panel-hud-default.png
+
+  - id: progress-track
+    name: 晶核进度条凹槽
+    category: progress
+    reusable: true
+    transparent_background: true
+    text_policy: no-text
+    target_size: [240, 48]
+    states: [default]
+    material: "recessed dark-indigo metallic capsule track (#141F42) with subtle cyan outer rim"
+    atlas_group: ui-main
+    slice: {type: 9-slice, margins: [24, 24, 14, 14]}
+    export_targets: [cocos, generic]
+    style_dependencies:
+      - tokens.color.surface-slot
+      - tokens.color.border-subtle
+      - geometry.radius
+    prompt: prompts/components/ui-kit-sheet.md
+    output: assets/sprites/ui-components/items/progress-track-default.png

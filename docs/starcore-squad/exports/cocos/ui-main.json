@@ -1,0 +1,188 @@
+{
+  "schema_version": 1,
+  "engine": "cocos",
+  "atlas_id": "ui-main",
+  "atlas_size": [
+    2048,
+    512
+  ],
+  "texture": "assets\\atlases\\ui-main.png",
+  "frames": {
+    "popup-modal-default": {
+      "rect": {
+        "x": 2,
+        "y": 2,
+        "width": 340,
+        "height": 165
+      },
+      "offset": {
+        "x": 0,
+        "y": 0
+      },
+      "originalSize": {
+        "width": 340,
+        "height": 165
+      },
+      "capInsets": [
+        40,
+        40,
+        40,
+        40
+      ]
+    },
+    "button-success-default": {
+      "rect": {
+        "x": 344,
+        "y": 2,
+        "width": 340,
+        "height": 146
+      },
+      "offset": {
+        "x": 0,
+        "y": 0
+      },
+      "originalSize": {
+        "width": 340,
+        "height": 146
+      },
+      "capInsets": [
+        36,
+        36,
+        32,
+        32
+      ]
+    },
+    "button-purple-default": {
+      "rect": {
+        "x": 686,
+        "y": 2,
+        "width": 341,
+        "height": 144
+      },
+      "offset": {
+        "x": 0,
+        "y": 0
+      },
+      "originalSize": {
+        "width": 341,
+        "height": 144
+      },
+      "capInsets": [
+        36,
+        36,
+        32,
+        32
+      ]
+    },
+    "button-primary-default": {
+      "rect": {
+        "x": 1029,
+        "y": 2,
+        "width": 343,
+        "height": 143
+      },
+      "offset": {
+        "x": 0,
+        "y": 0
+      },
+      "originalSize": {
+        "width": 343,
+        "height": 143
+      },
+      "capInsets": [
+        36,
+        36,
+        32,
+        32
+      ]
+    },
+    "button-disabled-default": {
+      "rect": {
+        "x": 1374,
+        "y": 2,
+        "width": 341,
+        "height": 143
+      },
+      "offset": {
+        "x": 0,
+        "y": 0
+      },
+      "originalSize": {
+        "width": 341,
+        "height": 143
+      },
+      "capInsets": [
+        36,
+        36,
+        32,
+        32
+      ]
+    },
+    "button-secondary-default": {
+      "rect": {
+        "x": 2,
+        "y": 169,
+        "width": 339,
+        "height": 142
+      },
+      "offset": {
+        "x": 0,
+        "y": 0
+      },
+      "originalSize": {
+        "width": 339,
+        "height": 142
+      },
+      "capInsets": [
+        36,
+        36,
+        32,
+        32
+      ]
+    },
+    "panel-hud-default": {
+      "rect": {
+        "x": 343,
+        "y": 169,
+        "width": 346,
+        "height": 104
+      },
+      "offset": {
+        "x": 0,
+        "y": 0
+      },
+      "originalSize": {
+        "width": 346,
+        "height": 104
+      },
+      "capInsets": [
+        44,
+        44,
+        24,
+        24
+      ]
+    },
+    "progress-track-default": {
+      "rect": {
+        "x": 691,
+        "y": 169,
+        "width": 340,
+        "height": 52
+      },
+      "offset": {
+        "x": 0,
+        "y": 0
+      },
+      "originalSize": {
+        "width": 340,
+        "height": 52
+      },
+      "capInsets": [
+        28,
+        28,
+        16,
+        16
+      ]
+    }
+  }
+}
