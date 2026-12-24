@@ -1,0 +1,3105 @@
+import {
+    _decorator,
+    assetManager,
+    Button,
+    Color,
+    Component,
+    Graphics,
+    ImageAsset,
+    Input,
+    Label,
+    Mask,
+    Node,
+    ResolutionPolicy,
+    ScrollView,
+    Sprite,
+    SpriteFrame,
+    Texture2D,
+    UITransform,
+    Vec2,
+    view,
+} from 'cc';
+import { AdService } from '../core/AdService';
+import { AudioManager } from '../core/AudioManager';
+import { BundleLoader } from '../core/BundleLoader';
+import { GameState, InventoryPropKey } from '../core/GameState';
+import {
+    ENDLESS_UNLOCK_LEVEL,
+    getPartRepairLore,
+    getSceneById,
+    getSceneForLevel,
+    LEVELS_PER_SCENE,
+    MAX_DOCK_SLOTS,
+    PlayMode,
+    PropType,
+    SceneId,
+    SCENES,
+    TOTAL_CAMPAIGN_LEVELS,
+} from '../data/GameTypes';
+import { getCampaignLevel, PixelArtLevelDef } from '../data/PixelArtLibrary';
+import { generateCampaignStage, generateEndlessStage, generateTutorialStage } from '../data/ResourceLevels';
+import {
+    GAME_CLUB_CONTENT,
+    SHARE_IMAGE_FAIL,
+    SHARE_IMAGE_WIN,
+    WechatAdapter,
+} from '../platform/WechatAdapter';
+import { Colors, DESIGN_HEIGHT, DESIGN_WIDTH } from '../ui/Theme';
+import { createButton, createIconButton, createLabel, createUINode, drawRoundRect } from '../ui/UIHelper';
+import { drawUIIcon, UIIconType } from '../ui/UIIcons';
+import { UIKit, UISkinKey } from '../ui/UIKit';
+import { TransportBoard } from './TransportBoard';
+
+const { ccclass } = _decorator;
+
+interface PlaySession {
+    mode: PlayMode;
+    sceneId: SceneId;
+    levelOrWave: number;
+    patternName: string;
+    finished: boolean;
+    stuckShown: boolean;
+    usedPropCount: number;
+    usedRevive: boolean;
+    isTutorial?: boolean;
+}
+
+@ccclass('GameController')
+export class GameController extends Component {
+    private rootNode!: Node;
+    private homeLayer!: Node;
+    private selectLayer!: Node;
+    private codexLayer!: Node;
+    private supplyLayer!: Node;
+    private rankLayer!: Node;
+    private playLayer!: Node;
+    private modalLayer!: Node;
+
+    // 资源缓存
+    private bgFrames: Record<string, SpriteFrame> = {};
+    private oreIconSf: SpriteFrame | null = null;
+    private mascotSf: SpriteFrame | null = null;
+
+    // 首页元素
+    private homeBgSprite!: Sprite;
+    private homeBgOverlay!: Graphics;
+    private homeTitleLogoNode!: Node;
+    private homeTitleLogoSprite!: Sprite;
+    private homeTitleFallbackNode!: Node;
+    private homeMascotNode!: Node;
+    private homeMascotSprite!: Sprite;
+    private homeMascotBaseY = -10;
+    private toastNode!: Node;
+    private toastLabel!: Label;
+    private toastTimer = 0;
+    private homeStarsLabel!: Label;
+    private homeCoresLabel!: Label;
+    private homeCoreIconSprite!: Sprite;
+    private homeLevelHintLabel!: Label;
+    private homePlayBtnLabel!: Label;
+    private homeEndlessBadgeLabel!: Label;
+    private homeEndlessSubLabel!: Label;
+    private homeEndlessIconGfx!: Graphics;
+    private homeEndlessBtnGfx!: Graphics;
+    private homeEndlessSkin!: { setSkin: (next: UISkinKey) => void };
+
+    // 选关 / 图鉴 / 补给 / 榜单页状态
+    private selectedSceneId: SceneId = 'star_mine';
+    private selectBgSprite!: Sprite;
+    private selectBgOverlay!: Graphics;
+    private selectContentNode!: Node;
+    private rankTab: 'level' | 'stars' | 'endless' = 'level';
+    private rankAvatarSf: SpriteFrame | null = null;
+    private rankAvatarUrlLoaded = '';
+    private supplyCountLabels: Partial<Record<InventoryPropKey, Label>> = {};
+
+    // 局内元素
+    private playBgSprite!: Sprite;
+    private playBgGraphics!: Graphics;
+    private boardGraphics!: Graphics;
+    private dockQueueGraphics!: Graphics;
+    private playTitleLabel!: Label;
+    private playSubLabel!: Label;
+    private playHintLabel!: Label;
+    private playHintTimer = 0;
+    private speedBtnLabel!: Label;
+    private speedBtnIconGfx!: Graphics;
+    private undoBtnNode!: Node;
+    private undoBadgeLabel!: Label;
+    private magnetActiveRing!: Graphics;
+    private tutorialPointerNode!: Node;
+    private tutorialTipLabel!: Label;
+    private speedMultiplier = 1;
+    private magnetSelectMode = false;
+    private slotLabels: Label[] = [];
+    private slotHitButtons: Node[] = [];
+    private queueFrontLabels: Label[] = [];
+    private queueSubLabels: Label[][] = [];
+    private queueDepthLabels: Label[] = [];
+    private queueHitButtons: Node[] = [];
+    private propButtons: Record<PropType, { node: Node; badgeLabel: Label }> = {} as any;
+
+    private board = new TransportBoard();
+    private session: PlaySession | null = null;
+    private safeTop = 44;
+    private safeBottom = 24;
+    private capsuleCenterFromTop = 64;
+    private fullWidth = DESIGN_WIDTH;
+    private fullHeight = DESIGN_HEIGHT;
+    private animTime = 0;
+
+    private boardCenterY = 140;
+    private boardMaxW = 704;
+    private boardMaxH = 704;
+    private dockY = -280;
+    private queueTopY = -368;
+
+    protected onLoad(): void {
+        view.setDesignResolutionSize(DESIGN_WIDTH, DESIGN_HEIGHT, ResolutionPolicy.FIXED_WIDTH);
+        const vis = view.getVisibleSize();
+        this.fullWidth = Math.max(DESIGN_WIDTH, Math.ceil(vis.width));
+        this.fullHeight = Math.max(DESIGN_HEIGHT, Math.ceil(vis.height));
+
+        WechatAdapter.enableShareMenu();
+        const insets = WechatAdapter.getSafeAreaInsets(this.fullHeight);
+        this.safeTop = insets.top;
+        this.safeBottom = insets.bottom;
+        this.capsuleCenterFromTop = insets.capsuleCenterFromTop;
+
+        this.rootNode = this.node;
+        const rootTf = this.rootNode.getComponent(UITransform);
+        if (rootTf) {
+            rootTf.setContentSize(this.fullWidth, this.fullHeight);
+        }
+        const bgNode = createUINode('GlobalBg', this.rootNode, this.fullWidth, this.fullHeight);
+        drawRoundRect(bgNode, this.fullWidth, this.fullHeight, 0, '#0B1228');
+
+        AudioManager.init(this.rootNode);
+        this.buildHomeLayer();
+        this.selectLayer = createUINode('LevelSelectLayer', this.rootNode, this.fullWidth, this.fullHeight);
+        this.selectLayer.active = false;
+        this.codexLayer = createUINode('CodexLayer', this.rootNode, this.fullWidth, this.fullHeight);
+        this.codexLayer.active = false;
+        this.supplyLayer = createUINode('SupplyLayer', this.rootNode, this.fullWidth, this.fullHeight);
+        this.supplyLayer.active = false;
+        this.rankLayer = createUINode('RankLayer', this.rootNode, this.fullWidth, this.fullHeight);
+        this.rankLayer.active = false;
+        this.buildPlayLayer();
+        this.modalLayer = createUINode('ModalLayer', this.rootNode, this.fullWidth, this.fullHeight);
+        this.modalLayer.active = false;
+        this.buildToastLayer();
+
+        // 后台静默同步已授权微信头像/昵称（未授权不弹窗）
+        void WechatAdapter.fetchWechatUserProfile(false).then((prof) => {
+            if (prof) GameState.instance.setUserProfile(prof.nickName, prof.avatarUrl);
+        });
+
+        if (!GameState.instance.save.tutorialCompleted) {
+            this.startTutorialLevel();
+        } else {
+            this.showHome();
+        }
+        void this.loadAssetsAsync();
+    }
+
+    private async loadAssetsAsync(): Promise<void> {
+        await BundleLoader.preloadAll();
+
+        const [mascot, titleLogo, oreIcon, bgOre, bgCyber, bgLab, bgFortress] = await Promise.all([
+            BundleLoader.loadSpriteFrame('lobby', 'mascot_robot'),
+            BundleLoader.loadSpriteFrame('lobby', 'title_logo'),
+            BundleLoader.loadSpriteFrame('gameplay', 'item_ore'),
+            BundleLoader.loadSpriteFrame('gameplay', 'bg_ore'),
+            BundleLoader.loadSpriteFrame('gameplay', 'bg_cyber'),
+            BundleLoader.loadSpriteFrame('gameplay', 'bg_lab'),
+            BundleLoader.loadSpriteFrame('gameplay', 'bg_fortress'),
+            UIKit.loadAll(),
+        ]);
+
+        if (mascot) {
+            this.mascotSf = mascot;
+            if (this.homeMascotSprite && this.homeMascotSprite.isValid) {
+                this.homeMascotSprite.spriteFrame = mascot;
+                const orig = mascot.originalSize;
+                // 主角形象略小于/微破框于圆形光环（外环直径 332px），保留清晰光环轮廓
+                const sc = Math.min(345 / Math.max(1, orig.width), 332 / Math.max(1, orig.height));
+                const tf = this.homeMascotNode.getComponent(UITransform);
+                if (tf) {
+                    tf.setContentSize(Math.round(orig.width * sc), Math.round(orig.height * sc));
+                }
+                this.homeMascotNode.active = true;
+            }
+        }
+        if (titleLogo && this.homeTitleLogoSprite && this.homeTitleLogoSprite.isValid) {
+            this.homeTitleLogoSprite.spriteFrame = titleLogo;
+            const orig = titleLogo.originalSize;
+            const scale = Math.min(600 / Math.max(1, orig.width), 240 / Math.max(1, orig.height));
+            const tf = this.homeTitleLogoNode.getComponent(UITransform);
+            if (tf) {
+                tf.setContentSize(Math.round(orig.width * scale), Math.round(orig.height * scale));
+            }
+            this.homeTitleLogoNode.active = true;
+            if (this.homeTitleFallbackNode && this.homeTitleFallbackNode.isValid) {
+                this.homeTitleFallbackNode.active = false;
+            }
+        }
+        if (oreIcon) {
+            this.oreIconSf = oreIcon;
+            if (this.homeCoreIconSprite && this.homeCoreIconSprite.isValid) {
+                this.homeCoreIconSprite.spriteFrame = oreIcon;
+                this.homeCoreIconSprite.node.active = true;
+            }
+        }
+        if (bgOre) this.bgFrames['bg_ore'] = bgOre;
+        if (bgCyber) this.bgFrames['bg_cyber'] = bgCyber;
+        if (bgLab) this.bgFrames['bg_lab'] = bgLab;
+        if (bgFortress) this.bgFrames['bg_fortress'] = bgFortress;
+
+        this.applySceneBackground(this.homeBgSprite, this.homeBgOverlay, 'star_mine', 110);
+        if (GameState.instance.phase === 'select' && this.selectBgSprite && this.selectBgSprite.isValid) {
+            const sc = getSceneById(this.selectedSceneId);
+            this.applySceneBackground(this.selectBgSprite, this.selectBgOverlay, sc.id, sc.tintAlpha);
+        }
+        if (this.session) {
+            const sc = getSceneById(this.session.sceneId);
+            this.applySceneBackground(this.playBgSprite, this.playBgGraphics, sc.id, sc.tintAlpha);
+        }
+    }
+
+    private applySceneBackground(sprite: Sprite | null, overlay: Graphics | null, sceneId: SceneId, alpha: number): void {
+        const scene = getSceneById(sceneId);
+        const sf = this.bgFrames[scene.bgAssetKey] || this.bgFrames['bg_ore'];
+        if (overlay && overlay.isValid) {
+            overlay.clear();
+            if (sf && sprite && sprite.isValid) {
+                sprite.spriteFrame = sf;
+                sprite.node.active = true;
+                const tint = new Color().fromHEX(scene.bgHex);
+                tint.a = alpha;
+                overlay.fillColor = tint;
+            } else {
+                if (sprite && sprite.isValid) sprite.node.active = false;
+                overlay.fillColor = new Color().fromHEX(scene.bgHex);
+            }
+            overlay.rect(-this.fullWidth / 2, -this.fullHeight / 2, this.fullWidth, this.fullHeight);
+            overlay.fill();
+        }
+    }
+
+    // =========================================================================
+    // 1. 未来科技首页（HomeLayer）
+    // =========================================================================
+
+    private buildHomeLayer(): void {
+        this.homeLayer = createUINode('HomeLayer', this.rootNode, this.fullWidth, this.fullHeight);
+
+        const bgScale = Math.max(this.fullWidth / DESIGN_WIDTH, this.fullHeight / DESIGN_HEIGHT);
+        const bgImg = createUINode('HomeBgImg', this.homeLayer, Math.ceil(DESIGN_WIDTH * bgScale), Math.ceil(DESIGN_HEIGHT * bgScale));
+        this.homeBgSprite = bgImg.addComponent(Sprite);
+        this.homeBgSprite.sizeMode = Sprite.SizeMode.CUSTOM;
+        bgImg.active = false;
+
+        const overlayNode = createUINode('HomeBgOverlay', this.homeLayer, this.fullWidth, this.fullHeight);
+        this.homeBgOverlay = overlayNode.addComponent(Graphics);
+        this.applySceneBackground(this.homeBgSprite, this.homeBgOverlay, 'star_mine', 110);
+
+        // 与微信右上角胶囊按钮水平居中对齐的顶栏 Y 坐标
+        const capsuleBarY = this.fullHeight / 2 - this.capsuleCenterFromTop;
+
+        // 单行极简顶栏（整体居左，留出右侧微信/鸿蒙胶囊安全距离）：设置 + 总星数 + 累计晶核
+        createIconButton(
+            'HomeSettingsBtn',
+            this.homeLayer,
+            48,
+            48,
+            '#0D1736E6',
+            'settings',
+            Colors.secondary,
+            24,
+            () => this.showSettingsModal(),
+            Colors.secondary,
+            'pill_hud'
+        ).node.setPosition(-302, capsuleBarY);
+
+        const starChip = createUINode('StarChip', this.homeLayer, 160, 48);
+        starChip.setPosition(-186, capsuleBarY);
+        UIKit.attachSkin(starChip, 'pill_hud', 160, 48, (fb) => drawRoundRect(fb, 160, 48, 24, '#0D1736E6', Colors.warning, 2));
+        this.drawStarIcon(starChip, -53, 0, 11, Colors.warning);
+        this.homeStarsLabel = createLabel('StarNum', starChip, `0/${TOTAL_CAMPAIGN_LEVELS * 3}`, 20, Colors.warning, true, 102, 36);
+        this.homeStarsLabel.node.setPosition(16, 0);
+
+        const coreChip = createUINode('CoreChip', this.homeLayer, 140, 48);
+        coreChip.setPosition(-24, capsuleBarY);
+        UIKit.attachSkin(coreChip, 'pill_hud', 140, 48, (fb) => drawRoundRect(fb, 140, 48, 24, '#0D1736E6', Colors.secondary, 2));
+        const coreIconNode = createUINode('CoreIcon', coreChip, 26, 26);
+        coreIconNode.setPosition(-43, 0);
+        this.homeCoreIconSprite = coreIconNode.addComponent(Sprite);
+        this.homeCoreIconSprite.sizeMode = Sprite.SizeMode.CUSTOM;
+        coreIconNode.active = false;
+        this.homeCoresLabel = createLabel('CoreNum', coreChip, '0', 20, Colors.secondary, true, 84, 36);
+        this.homeCoresLabel.node.setPosition(14, 0);
+
+        const titleY = Math.min(capsuleBarY - 156, this.fullHeight / 2 - this.safeTop - 148);
+        const bottomBaseY = -this.fullHeight / 2 + this.safeBottom;
+        const navY = bottomBaseY + 58;
+        const endlessY = navY + 102;
+        const playY = endlessY + 96;
+        const hintY = playY + 76;
+        this.homeMascotBaseY = Math.round((titleY - 116 + (hintY + 26)) / 2);
+
+        // 悬浮主标题区（优先显示 3D 艺术字图片 title_logo.png，未加载前兜底文字）
+        this.homeTitleFallbackNode = createUINode('HomeTitleFallback', this.homeLayer, 600, 180);
+        this.homeTitleFallbackNode.setPosition(0, titleY);
+        createLabel('BrandTitle', this.homeTitleFallbackNode, '星核奇兵', 72, Colors.textMain, true, 560, 96).node.setPosition(0, 32);
+        createLabel('BrandSub', this.homeTitleFallbackNode, '收集星核，修复母星，拯救世界', 25, Colors.secondary, true, 560, 40).node.setPosition(0, -34);
+
+        this.homeTitleLogoNode = createUINode('HomeTitleLogo', this.homeLayer, 590, 240);
+        this.homeTitleLogoNode.setPosition(0, titleY);
+        this.homeTitleLogoSprite = this.homeTitleLogoNode.addComponent(Sprite);
+        this.homeTitleLogoSprite.sizeMode = Sprite.SizeMode.CUSTOM;
+        this.homeTitleLogoNode.active = false;
+
+        // 中央科技光环底盘（外环直径 332px）+ 均衡比例的履带机甲主角（~345×332，微破框不遮挡光环）
+        const haloNode = createUINode('MascotHalo', this.homeLayer, 360, 360);
+        haloNode.setPosition(0, this.homeMascotBaseY);
+        const hg = haloNode.addComponent(Graphics);
+        hg.fillColor = new Color(56, 189, 248, 34);
+        hg.circle(0, 0, 144);
+        hg.fill();
+        hg.strokeColor = new Color(56, 189, 248, 128);
+        hg.lineWidth = 3;
+        hg.circle(0, 0, 148);
+        hg.stroke();
+        hg.strokeColor = new Color(251, 191, 36, 98);
+        hg.lineWidth = 2;
+        hg.circle(0, 0, 166);
+        hg.stroke();
+        // 点击光环区域也可打开背景故事弹窗
+        const haloBtn = haloNode.addComponent(Button);
+        haloBtn.transition = Button.Transition.NONE;
+        haloNode.on(Button.EventType.CLICK, () => {
+            AudioManager.playClick();
+            this.showStoryModal();
+        });
+
+        // 装饰菱形晶核浮粒子
+        const gemGfxNode = createUINode('HomeGemDeco', this.homeLayer, 640, 420);
+        gemGfxNode.setPosition(0, this.homeMascotBaseY);
+        const gg = gemGfxNode.addComponent(Graphics);
+        this.drawMiniDiamond(gg, -236, 118, 18, 22, '#38BDF8');
+        this.drawMiniDiamond(gg, 232, 92, 16, 20, '#F59E0B');
+        this.drawMiniDiamond(gg, -220, -110, 14, 18, '#C084FC');
+        this.drawMiniDiamond(gg, 224, -104, 14, 18, '#34D399');
+
+        this.homeMascotNode = createUINode('HomeMascot', this.homeLayer, 345, 332);
+        this.homeMascotNode.setPosition(0, this.homeMascotBaseY + 6);
+        this.homeMascotSprite = this.homeMascotNode.addComponent(Sprite);
+        this.homeMascotSprite.sizeMode = Sprite.SizeMode.CUSTOM;
+        this.homeMascotNode.active = false;
+        // 点击主角形象打开拯救母星背景故事弹窗
+        const mascotBtn = this.homeMascotNode.addComponent(Button);
+        mascotBtn.transition = Button.Transition.SCALE;
+        mascotBtn.zoomScale = 0.94;
+        this.homeMascotNode.on(Button.EventType.CLICK, () => {
+            AudioManager.playClick();
+            this.showStoryModal();
+        });
+
+        // 当前闯关提示牌（紧贴底部按钮组上方）
+        const hintPill = createUINode('LevelHintPill', this.homeLayer, 460, 46);
+        hintPill.setPosition(0, hintY);
+        UIKit.attachSkin(hintPill, 'pill_hud', 460, 46, (fb) => drawRoundRect(fb, 460, 46, 23, '#0D1736E6', Colors.cardBorder, 2));
+        this.homeLevelHintLabel = createLabel('LevelHintText', hintPill, `星际矿场 · 第 1 / ${TOTAL_CAMPAIGN_LEVELS} 关`, 22, Colors.textMain, true, 430, 38);
+
+        // 主行动按钮：开始闯关（宽 468）
+        const playBtn = createButton(
+            'HomePlayBtn',
+            this.homeLayer,
+            '第 1 关 · 开始闯关',
+            468,
+            88,
+            Colors.primary,
+            Colors.textMain,
+            29,
+            () => this.startCampaignLevel(GameState.instance.save.currentLevel),
+            '#FFD08A',
+            'btn_primary',
+            'play'
+        );
+        playBtn.node.setPosition(0, playY);
+        this.homePlayBtnLabel = playBtn.label;
+
+        // 无尽裂隙入口：置于闯关按钮正下方，宽度严格对齐 468
+        const endlessNode = createUINode('OpenEndlessBtn', this.homeLayer, 468, 72);
+        endlessNode.setPosition(0, endlessY);
+        const endlessSkin = UIKit.attachSkin(endlessNode, 'btn_disabled', 468, 72, (fb) => {
+            fb.addComponent(Graphics);
+        });
+        this.homeEndlessBtnGfx = endlessSkin.fallbackNode.getComponent(Graphics)!;
+        this.homeEndlessSkin = endlessSkin;
+        const eb = endlessNode.addComponent(Button);
+        eb.transition = Button.Transition.SCALE;
+        eb.zoomScale = 0.95;
+        endlessNode.on(Button.EventType.CLICK, () => {
+            AudioManager.playClick();
+            this.onEndlessEntryClick();
+        });
+        const endlessIconNode = createUINode('EndlessIcon', endlessNode, 36, 36);
+        endlessIconNode.setPosition(-182, 0);
+        this.homeEndlessIconGfx = endlessIconNode.addComponent(Graphics);
+        drawUIIcon(this.homeEndlessIconGfx, 'lock', 28, Colors.warning);
+
+        createLabel('EndlessTitle', endlessNode, '无尽裂隙', 24, Colors.textMain, true, 152, 32).node.setPosition(-82, 0);
+        this.homeEndlessSubLabel = createLabel('EndlessSub', endlessNode, '通关星际矿场解锁', 16, Colors.textSub, false, 168, 28);
+        this.homeEndlessSubLabel.node.setPosition(62, 0);
+        this.homeEndlessBadgeLabel = createLabel('EndlessBadge', endlessNode, `${ENDLESS_UNLOCK_LEVEL}关解锁`, 15, Colors.warning, true, 76, 24);
+        this.homeEndlessBadgeLabel.node.setPosition(186, 0);
+
+        // 底部单行 4 入口按钮（统一 2 字命名）：星区 / 图鉴 / 补给 / 榜单
+        const navDefs: Array<{
+            name: string;
+            label: string;
+            icon: UIIconType;
+            color: string;
+            stroke: string;
+            skin: UISkinKey;
+            onClick: () => void;
+        }> = [
+            {
+                name: 'OpenSelectBtn',
+                label: '星区',
+                icon: 'grid',
+                color: '#38BDF8',
+                stroke: Colors.secondary,
+                skin: 'btn_secondary',
+                onClick: () => {
+                    const curScene = getSceneForLevel(GameState.instance.save.currentLevel);
+                    this.showLevelSelect(curScene.id);
+                },
+            },
+            {
+                name: 'OpenCodexBtn',
+                label: '图鉴',
+                icon: 'book',
+                color: '#34D399',
+                stroke: '#6EE7B7',
+                skin: 'btn_success',
+                onClick: () => this.showCodex(),
+            },
+            {
+                name: 'OpenSupplyBtn',
+                label: '补给',
+                icon: 'bag',
+                color: '#FBBF24',
+                stroke: '#FFD08A',
+                skin: 'btn_primary',
+                onClick: () => this.showSupply(),
+            },
+            {
+                name: 'OpenRankBtn',
+                label: '榜单',
+                icon: 'trophy',
+                color: '#C084FC',
+                stroke: '#E9D5FF',
+                skin: 'btn_purple',
+                onClick: () => this.showRank(),
+            },
+        ];
+
+        const navW = 148;
+        const navH = 86;
+        const navStep = 160;
+        navDefs.forEach((def, idx) => {
+            const nx = (idx - 1.5) * navStep;
+            const node = createUINode(def.name, this.homeLayer, navW, navH);
+            node.setPosition(nx, navY);
+            UIKit.attachSkin(node, 'pill_hud', navW, navH, (fb) => {
+                drawRoundRect(fb, navW, navH, 20, '#0E1938EA', def.stroke, 2.2);
+            });
+            const iconNode = createUINode(`${def.name}_Icon`, node, 34, 34);
+            iconNode.setPosition(0, 14);
+            const ig = iconNode.addComponent(Graphics);
+            drawUIIcon(ig, def.icon, 28, def.color);
+            createLabel(`${def.name}_Label`, node, def.label, 20, Colors.textMain, true, navW - 12, 26).node.setPosition(0, -21);
+            const btn = node.addComponent(Button);
+            btn.transition = Button.Transition.SCALE;
+            btn.zoomScale = 0.93;
+            node.on(Button.EventType.CLICK, () => {
+                AudioManager.playClick();
+                def.onClick();
+            });
+        });
+    }
+
+    private hideAllLayers(): void {
+        this.homeLayer.active = false;
+        this.selectLayer.active = false;
+        this.codexLayer.active = false;
+        this.supplyLayer.active = false;
+        this.rankLayer.active = false;
+        this.playLayer.active = false;
+    }
+
+    private showHome(): void {
+        GameState.instance.phase = 'home';
+        this.session = null;
+        this.hideAllLayers();
+        this.homeLayer.active = true;
+        this.closeModal();
+        this.refreshHomeHUD();
+    }
+
+    private refreshHomeHUD(): void {
+        const gs = GameState.instance;
+        const lv = gs.save.currentLevel;
+        const scene = getSceneForLevel(lv);
+        const cleared = gs.save.maxClearedLevel;
+
+        this.homeStarsLabel.string = `${gs.getTotalStars()}/${TOTAL_CAMPAIGN_LEVELS * 3}`;
+        this.homeCoresLabel.string = `${gs.save.totalCoresCarried}`;
+        this.homeLevelHintLabel.string = `${scene.name} · 第 ${lv} / ${TOTAL_CAMPAIGN_LEVELS} 关（已通 ${cleared}）`;
+        this.homePlayBtnLabel.string = `第 ${lv} 关 · 开始闯关`;
+
+        const unlocked = gs.isEndlessUnlocked();
+        this.homeEndlessSkin.setSkin(unlocked ? 'btn_purple' : 'btn_disabled');
+        this.homeEndlessBtnGfx.clear();
+        this.homeEndlessBtnGfx.fillColor = new Color().fromHEX(unlocked ? '#3B1F6E' : '#1E2540');
+        this.homeEndlessBtnGfx.roundRect(-234, -36, 468, 72, 22);
+        this.homeEndlessBtnGfx.fill();
+        this.homeEndlessBtnGfx.strokeColor = new Color().fromHEX(unlocked ? Colors.purple : Colors.cardBorder);
+        this.homeEndlessBtnGfx.lineWidth = 3;
+        this.homeEndlessBtnGfx.roundRect(-234, -36, 468, 72, 22);
+        this.homeEndlessBtnGfx.stroke();
+
+        if (unlocked) {
+            drawUIIcon(this.homeEndlessIconGfx, 'infinity', 32, '#E9D5FF');
+            this.homeEndlessBadgeLabel.string = '已解锁';
+            this.homeEndlessBadgeLabel.color = new Color().fromHEX(Colors.success);
+            this.homeEndlessSubLabel.string =
+                gs.save.endlessBestWave > 0 ? `最高 第 ${gs.save.endlessBestWave} 波` : '22×22 极限挑战';
+            this.homeEndlessSubLabel.color = new Color().fromHEX('#E9D5FF');
+        } else {
+            drawUIIcon(this.homeEndlessIconGfx, 'lock', 26, Colors.warning);
+            const firstCleared = gs.getSceneClearedCount('star_mine');
+            this.homeEndlessBadgeLabel.string = `${firstCleared}/${ENDLESS_UNLOCK_LEVEL}`;
+            this.homeEndlessBadgeLabel.color = new Color().fromHEX(Colors.warning);
+            this.homeEndlessSubLabel.string = `通关星际矿场解锁`;
+            this.homeEndlessSubLabel.color = new Color().fromHEX(Colors.textSub);
+        }
+    }
+
+    private onEndlessEntryClick(): void {
+        const gs = GameState.instance;
+        if (!gs.isEndlessUnlocked()) {
+            const done = gs.getSceneClearedCount('star_mine');
+            const panel = this.clearAndShowModal(560, 400, '无尽裂隙 · 尚未解锁', Colors.purple);
+            createLabel(
+                'EndlessLockDesc',
+                panel,
+                `完成第 1 个场景【星际矿场】全部 ${ENDLESS_UNLOCK_LEVEL} 关后开启高难无尽循环模式！\n\n当前进度：${done} / ${ENDLESS_UNLOCK_LEVEL} 关`,
+                24,
+                Colors.textSub,
+                false,
+                480,
+                160,
+                true
+            ).node.setPosition(0, 18);
+            createButton('GoMineBtn', panel, '前往星际矿场', 300, 74, Colors.primary, Colors.textMain, 26, () => {
+                this.showLevelSelect('star_mine');
+            }, '#FFD08A', 'btn_primary', 'play').node.setPosition(0, -118);
+            return;
+        }
+        this.startEndlessWave(gs.save.endlessCurrentWave);
+    }
+
+    // =========================================================================
+    // 2. 三大场景 × 30 关 选关页（LevelSelectLayer）
+    // =========================================================================
+
+    private showLevelSelect(sceneId: SceneId): void {
+        this.selectedSceneId = sceneId;
+        GameState.instance.phase = 'select';
+        this.hideAllLayers();
+        this.selectLayer.active = true;
+        this.closeModal();
+        this.rebuildLevelSelectUI();
+    }
+
+    // =========================================================================
+    // 2B. 探险图鉴页（CodexLayer：晶核 / 机器人 / 规则卡片图文）
+    // =========================================================================
+
+    private buildSubPageHeader(layer: Node, title: string, accentHex: string): number {
+        const bgScale = Math.max(this.fullWidth / DESIGN_WIDTH, this.fullHeight / DESIGN_HEIGHT);
+        const bgImg = createUINode('SubBgImg', layer, Math.ceil(DESIGN_WIDTH * bgScale), Math.ceil(DESIGN_HEIGHT * bgScale));
+        const sp = bgImg.addComponent(Sprite);
+        sp.sizeMode = Sprite.SizeMode.CUSTOM;
+        const overlayNode = createUINode('SubBgOverlay', layer, this.fullWidth, this.fullHeight);
+        const ov = overlayNode.addComponent(Graphics);
+        this.applySceneBackground(sp, ov, 'star_mine', 165);
+
+        const capsuleBarY = this.fullHeight / 2 - this.capsuleCenterFromTop;
+        createIconButton(
+            'SubBackBtn',
+            layer,
+            64,
+            48,
+            Colors.card,
+            'back',
+            Colors.textMain,
+            26,
+            () => this.showHome(),
+            accentHex,
+            'pill_hud'
+        ).node.setPosition(-294, capsuleBarY);
+        createLabel('SubTitle', layer, title, 32, Colors.textMain, true, 240, 48).node.setPosition(0, capsuleBarY);
+        return Math.min(capsuleBarY - 62, this.fullHeight / 2 - this.safeTop - 22);
+    }
+
+    private showCodex(): void {
+        GameState.instance.phase = 'codex';
+        this.hideAllLayers();
+        this.codexLayer.active = true;
+        this.closeModal();
+        this.rebuildCodexUI();
+    }
+
+    private rebuildCodexUI(): void {
+        this.codexLayer.removeAllChildren();
+        const contentTop = this.buildSubPageHeader(this.codexLayer, '探险图鉴', '#6EE7B7');
+        const viewBottom = -this.fullHeight / 2 + this.safeBottom + 16;
+        const viewW = 684;
+        const viewH = Math.max(420, Math.floor(contentTop - viewBottom));
+        const viewCenterY = Math.round((contentTop + viewBottom) / 2);
+
+        const scrollNode = createUINode('CodexScrollView', this.codexLayer, viewW, viewH);
+        scrollNode.setPosition(0, viewCenterY);
+        const sv = scrollNode.addComponent(ScrollView);
+        sv.horizontal = false;
+        sv.vertical = true;
+        sv.elastic = true;
+        sv.inertia = true;
+        sv.brake = 0.62;
+
+        const vp = createUINode('Viewport', scrollNode, viewW, viewH);
+        vp.addComponent(Mask).type = Mask.Type.GRAPHICS_RECT;
+
+        type CodexKind =
+            | 'gem_normal'
+            | 'gem_ice'
+            | 'entry_bottom'
+            | 'bot_basic'
+            | 'bot_mystery'
+            | 'bot_link'
+            | 'rule_slot'
+            | 'rule_wait'
+            | 'rule_star';
+
+        const sections: Array<{
+            title: string;
+            accent: string;
+            cards: Array<{ kind: CodexKind; name: string; tag: string; desc: string; border: string }>;
+        }> = [
+            {
+                title: '晶核类型与入口',
+                accent: '#38BDF8',
+                cards: [
+                    {
+                        kind: 'gem_normal',
+                        name: '菱形星核',
+                        tag: 'HP 1',
+                        desc: '最基础的能量晶核，与同色机器人配对后 1 次即可回收。',
+                        border: '#38BDF8',
+                    },
+                    {
+                        kind: 'gem_ice',
+                        name: '冰封星核',
+                        tag: 'HP 2',
+                        desc: '包裹冰甲的强化晶核，需被同色机器人往返搬运 2 次才能清空。',
+                        border: '#7DD3FC',
+                    },
+                    {
+                        kind: 'entry_bottom',
+                        name: '底部连通入口',
+                        tag: '核心规则',
+                        desc: '机器人只能从棋盘最下方驶入，沿已清空的上下左右走廊向内剥离晶核。',
+                        border: '#34D399',
+                    },
+                ],
+            },
+            {
+                title: '探险机甲小队',
+                accent: '#FBBF24',
+                cards: [
+                    {
+                        kind: 'bot_basic',
+                        name: '履带搬运机',
+                        tag: '队列主力',
+                        desc: '卡片下方色条与机器人机身标识其颜色，数字代表最多可回收的晶核次数。',
+                        border: '#60A5FA',
+                    },
+                    {
+                        kind: 'bot_mystery',
+                        name: '黑金盲盒机',
+                        tag: '隐藏色',
+                        desc: '处于后排时外壳加密隐藏颜色（?），前进到第 1 排后自动揭晓真实色彩。',
+                        border: '#FBBF24',
+                    },
+                    {
+                        kind: 'bot_link',
+                        name: '连锁双机',
+                        tag: '双槽同步',
+                        desc: '两列之间由金色双环锁扣桥连接，必须同时位于第 1 排且至少有 2 个空槽才会一起出发。',
+                        border: '#FDE047',
+                    },
+                ],
+            },
+            {
+                title: '调度与星级规则',
+                accent: '#C084FC',
+                cards: [
+                    {
+                        kind: 'rule_slot',
+                        name: '停机调度槽',
+                        tag: '4~6 槽',
+                        desc: '普通关 4 槽、困难关与无尽模式 5 槽；使用扩槽道具最多可升至 6 槽。槽满且无目标则挑战失败。',
+                        border: '#A78BFA',
+                    },
+                    {
+                        kind: 'rule_wait',
+                        name: '待联动占位',
+                        tag: '视觉对齐',
+                        desc: '若第 2 排有连锁双机，派出其中一列第 1 排后会暂留虚线空位，待另一列派出后同步前移。',
+                        border: '#F59E0B',
+                    },
+                    {
+                        kind: 'rule_star',
+                        name: '收藏星级评级',
+                        tag: '3 种成色',
+                        desc: '零道具无复活为 3★「完美」，用 1 次为 2★「破损」，用 2 次及以上为 1★「残缺」。',
+                        border: '#FDE047',
+                    },
+                ],
+            },
+        ];
+
+        const secHeaderH = 44;
+        const cardH = 126;
+        const cardGap = 14;
+        const secGap = 20;
+        let totalH = 18;
+        for (const sec of sections) {
+            totalH += secHeaderH + sec.cards.length * (cardH + cardGap) + secGap;
+        }
+        totalH = Math.max(viewH, totalH);
+
+        const content = createUINode('Content', vp, viewW, totalH);
+        content.getComponent(UITransform)!.setAnchorPoint(new Vec2(0.5, 1));
+        content.setPosition(0, viewH / 2);
+        sv.content = content;
+
+        let cursorY = -12;
+        for (const sec of sections) {
+            const hLabel = createLabel(`Sec_${sec.title}`, content, `◆ ${sec.title}`, 23, sec.accent, true, viewW - 24, 34);
+            hLabel.horizontalAlign = Label.HorizontalAlign.LEFT;
+            hLabel.node.setPosition(0, cursorY - 18);
+            cursorY -= secHeaderH;
+
+            for (const c of sec.cards) {
+                const card = createUINode(`Card_${c.kind}`, content, 652, cardH);
+                card.setPosition(0, cursorY - cardH / 2);
+                drawRoundRect(card, 652, cardH, 20, '#0E1938F2', c.border, 2.2);
+
+                // 左侧图示展框
+                const thumb = createUINode(`Thumb_${c.kind}`, card, 104, 92);
+                thumb.setPosition(-258, 0);
+                drawRoundRect(thumb, 104, 92, 16, '#081026FF', c.border, 1.5);
+                const ig = createUINode('Gfx', thumb, 96, 84).addComponent(Graphics);
+                this.drawCodexIllustration(ig, c.kind);
+
+                // 标题与小标签
+                const titleLb = createLabel('Name', card, c.name, 23, Colors.textMain, true, 260, 32);
+                titleLb.horizontalAlign = Label.HorizontalAlign.LEFT;
+                titleLb.node.setPosition(-60, 28);
+
+                const tagNode = createUINode('Tag', card, 108, 28);
+                tagNode.setPosition(248, 28);
+                drawRoundRect(tagNode, 108, 28, 14, '#182A54FF', c.border, 1.4);
+                createLabel('TagText', tagNode, c.tag, 15, c.border, true, 98, 24);
+
+                const descLb = createLabel('Desc', card, c.desc, 18, Colors.textSub, false, 488, 62, true);
+                descLb.lineHeight = 25;
+                descLb.horizontalAlign = Label.HorizontalAlign.LEFT;
+                descLb.verticalAlign = Label.VerticalAlign.TOP;
+                descLb.node.setPosition(54, -18);
+
+                cursorY -= cardH + cardGap;
+            }
+            cursorY -= secGap;
+        }
+    }
+
+    private drawCodexIllustration(g: Graphics, kind: string): void {
+        g.clear();
+        const drawGem = (cx: number, cy: number, r: number, hex: string, iced = false): void => {
+            g.fillColor = new Color().fromHEX(hex);
+            g.moveTo(cx, cy + r * 1.1);
+            g.lineTo(cx + r, cy);
+            g.lineTo(cx, cy - r * 1.1);
+            g.lineTo(cx - r, cy);
+            g.close();
+            g.fill();
+            g.fillColor = new Color(255, 255, 255, 110);
+            g.moveTo(cx, cy + r * 1.1);
+            g.lineTo(cx + r * 0.48, cy + r * 0.08);
+            g.lineTo(cx - r * 0.9, cy);
+            g.close();
+            g.fill();
+            g.strokeColor = iced ? new Color(186, 230, 253, 255) : new Color(255, 255, 255, 210);
+            g.lineWidth = iced ? 3.2 : 1.6;
+            g.moveTo(cx, cy + r * 1.1);
+            g.lineTo(cx + r, cy);
+            g.lineTo(cx, cy - r * 1.1);
+            g.lineTo(cx - r, cy);
+            g.close();
+            g.stroke();
+        };
+
+        const drawMiniBot = (cx: number, cy: number, hex: string, mystery = false): void => {
+            g.fillColor = new Color(15, 23, 42, 230);
+            g.roundRect(cx - 17, cy - 14, 34, 28, 8);
+            g.fill();
+            g.fillColor = mystery ? new Color(46, 54, 72, 255) : new Color().fromHEX(hex);
+            g.roundRect(cx - 14, cy - 10, 28, 22, 6);
+            g.fill();
+            g.fillColor = new Color(11, 18, 38, 255);
+            g.roundRect(cx - 10, cy - 3, 20, 10, 4);
+            g.fill();
+            const eye = mystery ? new Color(253, 224, 71, 255) : new Color(186, 230, 253, 255);
+            g.fillColor = eye;
+            g.circle(cx - 4.5, cy + 2, 2.6);
+            g.fill();
+            g.circle(cx + 4.5, cy + 2, 2.6);
+            g.fill();
+        };
+
+        switch (kind) {
+            case 'gem_normal':
+                drawGem(0, 0, 24, '#38BDF8', false);
+                break;
+            case 'gem_ice':
+                // 冰封双层效果：外圈冰晶护罩 + 亮冰蓝菱形 + 醒目白色冰裂纹 + 小数字「2」
+                g.fillColor = new Color(186, 230, 253, 62);
+                g.roundRect(-30, -30, 60, 60, 14);
+                g.fill();
+                g.strokeColor = new Color(186, 230, 253, 245);
+                g.lineWidth = 2.6;
+                g.roundRect(-30, -30, 60, 60, 14);
+                g.stroke();
+                drawGem(-4, -2, 20, '#0284C7', true);
+                g.strokeColor = new Color(255, 255, 255, 245);
+                g.lineWidth = 2.2;
+                g.moveTo(-14, 12);
+                g.lineTo(-4, 0);
+                g.lineTo(6, -12);
+                g.moveTo(8, 8);
+                g.lineTo(-4, 0);
+                g.stroke();
+                // 右上角双层数字角标
+                g.fillColor = new Color(14, 165, 233, 255);
+                g.circle(22, 20, 11);
+                g.fill();
+                g.strokeColor = new Color(224, 242, 254, 255);
+                g.lineWidth = 1.6;
+                g.circle(22, 20, 11);
+                g.stroke();
+                g.fillColor = new Color(255, 255, 255, 255);
+                g.circle(22, 20, 3);
+                g.fill();
+                break;
+            case 'entry_bottom':
+                drawGem(-18, 16, 11, '#34D399');
+                drawGem(0, 16, 11, '#38BDF8');
+                drawGem(18, 16, 11, '#FACC15');
+                g.strokeColor = new Color(56, 189, 248, 235);
+                g.lineWidth = 3;
+                g.moveTo(-30, -14);
+                g.lineTo(30, -14);
+                g.stroke();
+                g.moveTo(-10, -24);
+                g.lineTo(0, -14);
+                g.lineTo(10, -24);
+                g.moveTo(0, -32);
+                g.lineTo(0, -14);
+                g.stroke();
+                break;
+            case 'bot_basic':
+                drawMiniBot(0, 4, '#38BDF8');
+                g.fillColor = new Color().fromHEX('#38BDF8');
+                g.roundRect(-24, -22, 48, 6, 3);
+                g.fill();
+                break;
+            case 'bot_mystery':
+                g.strokeColor = new Color(251, 191, 36, 130);
+                g.lineWidth = 1.6;
+                for (let sx = -32; sx <= 20; sx += 14) {
+                    g.moveTo(sx, -24);
+                    g.lineTo(sx + 16, 24);
+                }
+                g.stroke();
+                drawMiniBot(-10, 2, '#475569', true);
+                g.fillColor = new Color(253, 224, 71, 255);
+                g.circle(22, 10, 3.5);
+                g.fill();
+                g.strokeColor = new Color(253, 224, 71, 255);
+                g.lineWidth = 2.6;
+                g.arc(22, 12, 8, -0.4, Math.PI * 0.9, false);
+                g.stroke();
+                g.circle(22, -6, 2.5);
+                g.fill();
+                break;
+            case 'bot_link':
+                drawMiniBot(-24, 0, '#F472B6');
+                drawMiniBot(24, 0, '#38BDF8');
+                g.strokeColor = new Color(250, 204, 21, 255);
+                g.lineWidth = 4;
+                g.moveTo(-8, 0);
+                g.lineTo(8, 0);
+                g.stroke();
+                g.fillColor = new Color(15, 23, 42, 255);
+                g.roundRect(-8, -6, 16, 12, 6);
+                g.fill();
+                g.strokeColor = new Color(253, 224, 71, 255);
+                g.lineWidth = 2;
+                g.roundRect(-8, -6, 16, 12, 6);
+                g.stroke();
+                break;
+            case 'rule_slot':
+                for (let i = -1; i <= 1; i++) {
+                    g.strokeColor = new Color(i === 1 ? 253 : 167, i === 1 ? 224 : 139, i === 1 ? 71 : 250, 235);
+                    g.lineWidth = 2.2;
+                    g.roundRect(i * 26 - 10, -14, 20, 28, 5);
+                    g.stroke();
+                }
+                g.fillColor = new Color(56, 189, 248, 220);
+                g.circle(-26, 0, 5);
+                g.fill();
+                break;
+            case 'rule_wait':
+                g.strokeColor = new Color(251, 191, 36, 190);
+                g.lineWidth = 2;
+                g.roundRect(-30, 6, 22, 18, 5);
+                g.stroke();
+                drawMiniBot(-19, -16, '#F472B6');
+                drawMiniBot(19, 14, '#34D399');
+                drawMiniBot(19, -16, '#38BDF8');
+                g.strokeColor = new Color(250, 204, 21, 255);
+                g.lineWidth = 3;
+                g.moveTo(-4, -16);
+                g.lineTo(4, -16);
+                g.stroke();
+                break;
+            case 'rule_star':
+                drawUIIcon(g, 'trophy', 42, '#FDE047');
+                break;
+        }
+    }
+
+    // =========================================================================
+    // 2C. 道具补给页（SupplyLayer：道具图文 + 库存 + 广告免费领）
+    // =========================================================================
+
+    private showSupply(): void {
+        GameState.instance.phase = 'supply';
+        this.hideAllLayers();
+        this.supplyLayer.active = true;
+        this.closeModal();
+        this.rebuildSupplyUI();
+    }
+
+    private rebuildSupplyUI(): void {
+        this.supplyLayer.removeAllChildren();
+        this.supplyCountLabels = {};
+        const contentTop = this.buildSubPageHeader(this.supplyLayer, '道具补给', '#FFD08A');
+
+        const tip = createLabel(
+            'SupplyTip',
+            this.supplyLayer,
+            '领取的道具将存入背包，局内优先消耗库存使用',
+            19,
+            Colors.textSub,
+            false,
+            620,
+            34
+        );
+        tip.node.setPosition(0, contentTop - 10);
+
+        const defs: Array<{
+            key: InventoryPropKey;
+            adScene: 'prop_undo' | 'prop_shuffle' | 'prop_extra_slot' | 'prop_magnet';
+            title: string;
+            desc: string;
+            icon: UIIconType;
+            bg: string;
+            border: string;
+            skin: UISkinKey;
+        }> = [
+            {
+                key: 'undo',
+                adScene: 'prop_undo',
+                title: '战术回溯',
+                desc: '撤回上一步派出的机器人，恢复槽位与队列状态（每关自带 2 次）。',
+                icon: 'undo',
+                bg: '#114A40',
+                border: '#6EE7B7',
+                skin: 'btn_success',
+            },
+            {
+                key: 'shuffle',
+                adScene: 'prop_shuffle',
+                title: '队列洗牌',
+                desc: '重新打乱所有队列颜色顺序，并优先前置当前可回收的颜色。',
+                icon: 'shuffle',
+                bg: '#15366E',
+                border: Colors.secondary,
+                skin: 'btn_secondary',
+            },
+            {
+                key: 'extra_slot',
+                adScene: 'prop_extra_slot',
+                title: '槽位扩容',
+                desc: '本局临时增加 1 个停机调度槽位（最高可扩展至 6 槽）。',
+                icon: 'plus_slot',
+                bg: '#3B1F6E',
+                border: '#E9D5FF',
+                skin: 'btn_purple',
+            },
+            {
+                key: 'magnet',
+                adScene: 'prop_magnet',
+                title: '星核磁铁',
+                desc: '点选单个停机槽位，直接隔空吸满该队所需的全部同色晶核。',
+                icon: 'magnet',
+                bg: '#6B3410',
+                border: '#FFD08A',
+                skin: 'btn_primary',
+            },
+        ];
+
+        const cardH = 148;
+        const gap = 18;
+        let y = contentTop - 118;
+        for (const d of defs) {
+            const card = createUINode(`Supply_${d.key}`, this.supplyLayer, 652, cardH);
+            card.setPosition(0, y);
+            drawRoundRect(card, 652, cardH, 22, '#0E1938F4', d.border, 2.4);
+
+            // 左侧大号道具图标座（与局内底部完全同一套视觉）
+            const iconBg = createUINode('IconBg', card, 100, 100);
+            iconBg.setPosition(-248, 0);
+            UIKit.attachSkin(iconBg, d.skin, 100, 100, (fb) => {
+                drawRoundRect(fb, 100, 100, 22, d.bg, d.border, 2.5);
+            });
+            const ig = createUINode('IconGfx', iconBg, 76, 76).addComponent(Graphics);
+            drawUIIcon(ig, d.icon, 56, '#F8FAFC');
+
+            // 名称与库存角标
+            const nameLb = createLabel('Name', card, d.title, 25, Colors.textMain, true, 220, 34);
+            nameLb.horizontalAlign = Label.HorizontalAlign.LEFT;
+            nameLb.node.setPosition(-72, 34);
+
+            const cntPill = createUINode('CountPill', card, 108, 30);
+            cntPill.setPosition(62, 34);
+            drawRoundRect(cntPill, 108, 30, 15, '#081026FF', d.border, 1.4);
+            const cntLb = createLabel(
+                'CountText',
+                cntPill,
+                `持有 ${GameState.instance.getPropCount(d.key)}`,
+                16,
+                d.border,
+                true,
+                98,
+                24
+            );
+            this.supplyCountLabels[d.key] = cntLb;
+
+            const descLb = createLabel('Desc', card, d.desc, 17, Colors.textSub, false, 316, 60, true);
+            descLb.lineHeight = 24;
+            descLb.horizontalAlign = Label.HorizontalAlign.LEFT;
+            descLb.verticalAlign = Label.VerticalAlign.TOP;
+            descLb.node.setPosition(-24, -18);
+
+            // 右侧领取按钮（走统一 AdService，体验版免费）
+            createButton(
+                `Claim_${d.key}`,
+                card,
+                `${AdService.getActionTag()}\n+1`,
+                148,
+                84,
+                d.bg,
+                Colors.textMain,
+                20,
+                () => {
+                    AdService.showRewardedAd(d.adScene, () => {
+                        const next = GameState.instance.addProp(d.key, 1);
+                        if (this.supplyCountLabels[d.key]) {
+                            this.supplyCountLabels[d.key]!.string = `持有 ${next}`;
+                        }
+                        AudioManager.playProp();
+                        WechatAdapter.vibrateLight();
+                        this.showToast(`体验版免费 · 已获得【${d.title}】×1`);
+                    });
+                },
+                d.border,
+                d.skin
+            ).node.setPosition(230, 0);
+
+            y -= cardH + gap;
+        }
+    }
+
+    // =========================================================================
+    // 2D. 好友榜单页（RankLayer：一期单机本地展示 + 微信开放 API 头像/昵称/云同步）
+    // =========================================================================
+
+    private showRank(): void {
+        GameState.instance.phase = 'rank';
+        this.hideAllLayers();
+        this.rankLayer.active = true;
+        this.closeModal();
+        const gs = GameState.instance;
+        WechatAdapter.syncCloudRankData(
+            gs.save.maxClearedLevel,
+            gs.getTotalStars(),
+            gs.save.totalCoresCarried,
+            gs.save.endlessBestWave
+        );
+        this.rebuildRankUI();
+    }
+
+    private tryLoadRankAvatar(avatarUrl: string, targetSprite: Sprite, fallbackNode: Node): void {
+        if (!avatarUrl) return;
+        if (this.rankAvatarSf && this.rankAvatarUrlLoaded === avatarUrl) {
+            targetSprite.spriteFrame = this.rankAvatarSf;
+            targetSprite.node.active = true;
+            fallbackNode.active = false;
+            return;
+        }
+        try {
+            assetManager.loadRemote<ImageAsset>(avatarUrl, { ext: '.png' }, (err, imgAsset) => {
+                if (err || !imgAsset || !targetSprite.isValid) return;
+                const tex = new Texture2D();
+                tex.image = imgAsset;
+                const sf = new SpriteFrame();
+                sf.texture = tex;
+                this.rankAvatarSf = sf;
+                this.rankAvatarUrlLoaded = avatarUrl;
+                targetSprite.spriteFrame = sf;
+                targetSprite.node.active = true;
+                if (fallbackNode.isValid) fallbackNode.active = false;
+            });
+        } catch {
+            // 预览/异常时保留默认头像
+        }
+    }
+
+    private rebuildRankUI(): void {
+        this.rankLayer.removeAllChildren();
+        const gs = GameState.instance;
+        const contentTop = this.buildSubPageHeader(this.rankLayer, '好友榜单', '#E9D5FF');
+
+        // 3 个榜单维度切换 Tab
+        const tabY = contentTop - 16;
+        const tabs: Array<{ key: 'level' | 'stars' | 'endless'; label: string }> = [
+            { key: 'level', label: '闯关进度' },
+            { key: 'stars', label: '星级总数' },
+            { key: 'endless', label: '无尽波次' },
+        ];
+        tabs.forEach((t, idx) => {
+            const active = this.rankTab === t.key;
+            createButton(
+                `RankTab_${t.key}`,
+                this.rankLayer,
+                t.label,
+                196,
+                56,
+                active ? '#3B1F6E' : '#142044',
+                active ? Colors.textMain : Colors.textSub,
+                20,
+                () => {
+                    this.rankTab = t.key;
+                    this.rebuildRankUI();
+                },
+                active ? '#E9D5FF' : Colors.cardBorder,
+                active ? 'btn_purple' : 'btn_disabled'
+            ).node.setPosition((idx - 1) * 212, tabY);
+        });
+
+        const metricVal =
+            this.rankTab === 'level'
+                ? `第 ${gs.save.maxClearedLevel} 关`
+                : this.rankTab === 'stars'
+                    ? `${gs.getTotalStars()} ★`
+                    : `第 ${gs.save.endlessBestWave} 波`;
+        const metricSub =
+            this.rankTab === 'level'
+                ? '最高已通关卡'
+                : this.rankTab === 'stars'
+                    ? `满分 ${TOTAL_CAMPAIGN_LEVELS * 3} ★`
+                    : '无尽裂隙纪录';
+
+        // 榜单主面板（一期单机版只显示自己本地数据）
+        const panelY = tabY - 176;
+        const rankPanel = createUINode('RankListPanel', this.rankLayer, 652, 236);
+        rankPanel.setPosition(0, panelY);
+        drawRoundRect(rankPanel, 652, 236, 24, '#0E1938F5', '#C084FC', 2.4);
+
+        createLabel('RankPanelHead', rankPanel, '本期榜单（本地本人战绩）', 18, '#E9D5FF', true, 580, 28).node.setPosition(0, 86);
+
+        // 第 1 名本人行卡片
+        const row = createUINode('MyRankRow', rankPanel, 608, 126);
+        row.setPosition(0, -10);
+        drawRoundRect(row, 608, 126, 20, '#1B2852FF', '#FDE047', 2.4);
+
+        // 名次徽章
+        const badge = createUINode('RankBadge', row, 52, 52);
+        badge.setPosition(-256, 0);
+        drawRoundRect(badge, 52, 52, 26, '#F59E0B', '#FEF08A', 2);
+        createLabel('BadgeNum', badge, '1', 26, '#0F172A', true, 46, 36);
+
+        // 圆形头像框（默认显示机甲头像，微信授权后替换为真实头像）
+        const avFrame = createUINode('AvatarFrame', row, 78, 78);
+        avFrame.setPosition(-172, 0);
+        drawRoundRect(avFrame, 78, 78, 39, '#0A1228FF', '#38BDF8', 2.4);
+
+        const avMask = createUINode('AvatarMask', avFrame, 70, 70);
+        const mask = avMask.addComponent(Mask);
+        mask.type = Mask.Type.GRAPHICS_ELLIPSE;
+        const avSpriteNode = createUINode('AvatarSprite', avMask, 70, 70);
+        const avSprite = avSpriteNode.addComponent(Sprite);
+        avSprite.sizeMode = Sprite.SizeMode.CUSTOM;
+        avSpriteNode.active = false;
+
+        const avFallback = createUINode('AvatarFallback', avMask, 70, 70);
+        const fbGfx = avFallback.addComponent(Graphics);
+        // 居中绘制星核队长头像（避免整张全身立绘被圆框裁到下巴）
+        fbGfx.fillColor = new Color(14, 29, 64, 255);
+        fbGfx.circle(0, 0, 35);
+        fbGfx.fill();
+        // 头盔外轮廓
+        fbGfx.fillColor = new Color(241, 245, 249, 255);
+        fbGfx.roundRect(-22, -17, 44, 34, 13);
+        fbGfx.fill();
+        // 橙色耳罩
+        fbGfx.fillColor = new Color(249, 115, 22, 255);
+        fbGfx.roundRect(-27, -8, 7, 16, 3.5);
+        fbGfx.fill();
+        fbGfx.roundRect(20, -8, 7, 16, 3.5);
+        fbGfx.fill();
+        // 深蓝面罩
+        fbGfx.fillColor = new Color(15, 23, 42, 255);
+        fbGfx.roundRect(-16, -10, 32, 20, 8);
+        fbGfx.fill();
+        // 发光双眼 + 微笑
+        fbGfx.fillColor = new Color(56, 189, 248, 255);
+        fbGfx.circle(-6.5, 1.5, 4.2);
+        fbGfx.fill();
+        fbGfx.circle(6.5, 1.5, 4.2);
+        fbGfx.fill();
+        fbGfx.strokeColor = new Color(125, 211, 252, 235);
+        fbGfx.lineWidth = 2;
+        fbGfx.arc(0, -3.5, 5, Math.PI * 1.15, Math.PI * 1.85, false);
+        fbGfx.stroke();
+
+        const profile = gs.save.userProfile;
+        if (profile && profile.avatarUrl) {
+            this.tryLoadRankAvatar(profile.avatarUrl, avSprite, avFallback);
+        }
+
+        // 昵称与汇总
+        const nick = profile?.nickName || '星核队长';
+        const nickLb = createLabel('MyNick', row, nick, 25, Colors.textMain, true, 220, 34);
+        nickLb.horizontalAlign = Label.HorizontalAlign.LEFT;
+        nickLb.node.setPosition(-6, 18);
+
+        const subInfo = createLabel(
+            'MySub',
+            row,
+            `累计搬运 ${gs.save.totalCoresCarried} 晶核`,
+            17,
+            Colors.textSub,
+            false,
+            230,
+            26
+        );
+        subInfo.horizontalAlign = Label.HorizontalAlign.LEFT;
+        subInfo.node.setPosition(-6, -18);
+
+        // 右侧主排行指标
+        createLabel('MyScore', row, metricVal, 28, '#FEF08A', true, 168, 36).node.setPosition(208, 16);
+        createLabel('MyScoreSub', row, metricSub, 15, Colors.textSub, false, 168, 22).node.setPosition(208, -18);
+
+        // 微信开放 API 说明与授权按钮
+        const infoCard = createUINode('RankNoteCard', this.rankLayer, 652, 128);
+        infoCard.setPosition(0, panelY - 216);
+        drawRoundRect(infoCard, 652, 128, 20, '#0C1530EB', Colors.cardBorder, 1.8);
+        createLabel(
+            'RankNoteText',
+            infoCard,
+            '已接入微信开放数据域接口（wx.setUserCloudStorage），\n单机一期仅显示本人本地数据，后续升级即可解锁真实好友同榜PK！',
+            18,
+            Colors.textSub,
+            false,
+            592,
+            82,
+            true
+        ).node.setPosition(0, 2);
+
+        createButton(
+            'AuthProfileBtn',
+            this.rankLayer,
+            profile ? '刷新微信头像昵称' : '授权显示微信头像昵称',
+            380,
+            68,
+            Colors.primary,
+            Colors.textMain,
+            22,
+            () => {
+                if (!WechatAdapter.isWechat) {
+                    this.showToast('预览环境使用默认星核队长头像');
+                    return;
+                }
+                void WechatAdapter.fetchWechatUserProfile(true).then((res) => {
+                    if (res) {
+                        gs.setUserProfile(res.nickName, res.avatarUrl);
+                        WechatAdapter.syncCloudRankData(
+                            gs.save.maxClearedLevel,
+                            gs.getTotalStars(),
+                            gs.save.totalCoresCarried,
+                            gs.save.endlessBestWave
+                        );
+                        this.showToast(`已同步：${res.nickName}`);
+                        this.rebuildRankUI();
+                    } else {
+                        this.showToast('未获取到头像昵称，已保留默认形象');
+                    }
+                });
+            },
+            '#FFD08A',
+            'btn_primary',
+            'share'
+        ).node.setPosition(0, panelY - 344);
+    }
+
+    private rebuildLevelSelectUI(): void {
+        this.selectLayer.removeAllChildren();
+        const gs = GameState.instance;
+        const scene = getSceneById(this.selectedSceneId);
+
+        const bgScale = Math.max(this.fullWidth / DESIGN_WIDTH, this.fullHeight / DESIGN_HEIGHT);
+        const bgImg = createUINode('SelectBgImg', this.selectLayer, Math.ceil(DESIGN_WIDTH * bgScale), Math.ceil(DESIGN_HEIGHT * bgScale));
+        this.selectBgSprite = bgImg.addComponent(Sprite);
+        this.selectBgSprite.sizeMode = Sprite.SizeMode.CUSTOM;
+        const overlayNode = createUINode('SelectBgOverlay', this.selectLayer, this.fullWidth, this.fullHeight);
+        this.selectBgOverlay = overlayNode.addComponent(Graphics);
+        this.applySceneBackground(this.selectBgSprite, this.selectBgOverlay, scene.id, scene.tintAlpha);
+
+        // 与微信右上角胶囊按钮水平居中对齐的顶栏 Y 坐标
+        const capsuleBarY = this.fullHeight / 2 - this.capsuleCenterFromTop;
+
+        createIconButton(
+            'SelectBackBtn',
+            this.selectLayer,
+            64,
+            48,
+            Colors.card,
+            'back',
+            Colors.textMain,
+            26,
+            () => this.showHome(),
+            Colors.cardBorder,
+            'pill_hud'
+        ).node.setPosition(-294, capsuleBarY);
+        createLabel('SelectTitle', this.selectLayer, '选择关卡', 32, Colors.textMain, true, 200, 48).node.setPosition(0, capsuleBarY);
+
+        // 4 个场景切换 Tab（单行排布，保证不撞到右侧胶囊底部安全线）
+        const tabY = Math.min(capsuleBarY - 76, this.fullHeight / 2 - this.safeTop - 46);
+        const tabW = 162;
+        const tabStep = 172;
+        SCENES.forEach((sc, idx) => {
+            const active = sc.id === this.selectedSceneId;
+            const tx = (idx - (SCENES.length - 1) / 2) * tabStep;
+            const tabSkin: UISkinKey = active
+                ? sc.id === 'cyber_city'
+                    ? 'btn_purple'
+                    : sc.id === 'deep_lab'
+                        ? 'btn_success'
+                        : sc.id === 'star_fortress'
+                            ? 'btn_primary'
+                            : 'btn_secondary'
+                : 'btn_disabled';
+            const btn = createButton(
+                `Tab_${sc.id}`,
+                this.selectLayer,
+                `${sc.name}\n${sc.startLevel}-${sc.endLevel}关`,
+                tabW,
+                68,
+                active ? sc.accentHex : '#162244',
+                active ? Colors.textMain : Colors.textSub,
+                17,
+                () => this.showLevelSelect(sc.id),
+                active ? '#FFFFFF' : Colors.cardBorder,
+                tabSkin
+            );
+            btn.node.setPosition(tx, tabY);
+        });
+
+        // 自适应高度 ScrollView + Mask 滚动像素画廊（支持任意屏高滑动查看全部 50 关）
+        const viewTop = tabY - 46;
+        const viewBottom = -this.fullHeight / 2 + this.safeBottom + 12;
+        const viewW = 684;
+        const viewH = Math.max(360, Math.floor(viewTop - viewBottom));
+        const viewCenterY = Math.round((viewTop + viewBottom) / 2);
+
+        const scrollNode = createUINode('LevelScrollView', this.selectLayer, viewW, viewH);
+        scrollNode.setPosition(0, viewCenterY);
+        const scrollView = scrollNode.addComponent(ScrollView);
+        scrollView.horizontal = false;
+        scrollView.vertical = true;
+        scrollView.elastic = true;
+        scrollView.inertia = true;
+        scrollView.brake = 0.62;
+        scrollView.cancelInnerEvents = true;
+
+        const viewportNode = createUINode('Viewport', scrollNode, viewW, viewH);
+        const mask = viewportNode.addComponent(Mask);
+        mask.type = Mask.Type.GRAPHICS_RECT;
+
+        const levelCount = scene.endLevel - scene.startLevel + 1;
+        const gridCols = 5;
+        const gridRows = Math.ceil(levelCount / gridCols);
+        const cellW = 124;
+        const cellH = 112;
+        const gapX = 10;
+        const gapY = 10;
+        const topPad = 10;
+        const botPad = 24;
+        const contentH = Math.max(viewH, topPad + gridRows * cellH + (gridRows - 1) * gapY + botPad);
+        const startX = -((gridCols - 1) * (cellW + gapX)) / 2;
+
+        const contentNode = createUINode('Content', viewportNode, viewW, contentH);
+        const contentTf = contentNode.getComponent(UITransform)!;
+        contentTf.setAnchorPoint(0.5, 1);
+        contentNode.setPosition(0, viewH / 2);
+        this.selectContentNode = contentNode;
+
+        for (let i = 0; i < levelCount; i++) {
+            const lv = scene.startLevel + i;
+            const col = i % gridCols;
+            const row = Math.floor(i / gridCols);
+            const x = startX + col * (cellW + gapX);
+            const y = -topPad - row * (cellH + gapY) - cellH / 2;
+
+            const unlocked = gs.isLevelUnlocked(lv);
+            const stars = gs.getLevelStars(lv);
+            const cleared = stars > 0;
+            const isCurrent = lv === gs.save.currentLevel && !cleared;
+            const isBoss = lv % 10 === 0;
+            const pattern = getCampaignLevel(lv);
+
+            const bgHex = isCurrent ? Colors.primary : cleared ? '#1D3366' : unlocked ? '#182A54' : '#141B33';
+            const strokeHex = isCurrent ? '#FDE047' : cleared ? scene.accentHex : isBoss ? '#F59E0B' : unlocked ? '#60A5FA' : '#2D3A61';
+            const cellSkin: UISkinKey = isCurrent ? 'btn_primary' : unlocked ? 'btn_secondary' : 'btn_disabled';
+
+            const cell = createUINode(`LvBtn_${lv}`, this.selectContentNode, cellW, cellH);
+            cell.setPosition(x, y);
+            UIKit.attachSkin(cell, cellSkin, cellW, cellH, (fb) => {
+                drawRoundRect(fb, cellW, cellH, 18, bgHex, strokeHex, isCurrent ? 3 : 2);
+            });
+
+            // 居中像素画缩略图（暗剪影 / 通关点亮）
+            const thumbNode = createUINode(`LvThumb_${lv}`, cell, 58, 58);
+            thumbNode.setPosition(0, 6);
+            const tg = thumbNode.addComponent(Graphics);
+            this.drawLevelThumbnail(tg, pattern, cleared, unlocked, isCurrent, scene.accentHex);
+
+            // 左上角关号徽章（不遮挡图案主体）
+            const badgeW = lv >= 100 ? 40 : 32;
+            const badgeNode = createUINode(`LvBadge_${lv}`, cell, badgeW, 20);
+            badgeNode.setPosition(-cellW / 2 + badgeW / 2 + 6, 41);
+            drawRoundRect(
+                badgeNode,
+                badgeW,
+                20,
+                8,
+                isCurrent ? '#B45309EE' : cleared ? '#0D1736EE' : isBoss ? '#7C2D12EE' : '#0B1228DD',
+                isCurrent ? '#FEF08A' : isBoss ? '#FBBF24' : cleared ? scene.accentHex : '#475569',
+                1.4
+            );
+            const numColor = cleared || isCurrent ? Colors.textMain : unlocked ? '#CBD5E1' : '#64748B';
+            createLabel(`LvNum_${lv}`, badgeNode, `${lv}`, 14, numColor, true, badgeW - 4, 18);
+
+            if (isBoss) {
+                createLabel(`LvBoss_${lv}`, cell, '守', 13, '#FDE047', true, 22, 18).node.setPosition(44, 41);
+            }
+
+            if (unlocked) {
+                const starText = cleared ? '★'.repeat(stars) + '☆'.repeat(3 - stars) : isCurrent ? '当前' : '待闯';
+                const starColor = cleared ? Colors.warning : isCurrent ? '#FEF08A' : Colors.textSub;
+                createLabel(`LvStar_${lv}`, cell, starText, 16, starColor, true, cellW - 10, 24).node.setPosition(0, -39);
+
+                const b = cell.addComponent(Button);
+                b.transition = Button.Transition.SCALE;
+                b.zoomScale = 0.92;
+                cell.on(Button.EventType.CLICK, () => {
+                    AudioManager.playClick();
+                    this.startCampaignLevel(lv);
+                });
+            } else {
+                createLabel(`LvLock_${lv}`, cell, '未解锁', 15, '#64748B', false, cellW - 10, 24).node.setPosition(0, -39);
+            }
+        }
+
+        scrollView.content = contentNode;
+
+        // 自动滚动定位至当前关卡所在行
+        if (gs.save.currentLevel >= scene.startLevel && gs.save.currentLevel <= scene.endLevel) {
+            const localIdx = gs.save.currentLevel - scene.startLevel;
+            const curRow = Math.floor(localIdx / gridCols);
+            const maxOffset = Math.max(0, contentH - viewH);
+            const rawOffset = Math.max(0, topPad + curRow * (cellH + gapY) - viewH * 0.35);
+            scrollView.scrollToOffset(new Vec2(0, Math.min(maxOffset, rawOffset)), 0);
+        } else {
+            scrollView.scrollToTop(0);
+        }
+    }
+
+    /**
+     * 选关卡片 12×12 像素画缩略图：
+     * - 通关（cleared）：全彩点亮
+     * - 已解锁未通（unlocked）：暮蓝剪影预告轮廓
+     * - 未解锁（!unlocked）：暗剪影 + 右下角小锁
+     */
+    private drawLevelThumbnail(
+        g: Graphics,
+        pattern: PixelArtLevelDef,
+        cleared: boolean,
+        unlocked: boolean,
+        isCurrent: boolean,
+        accentHex: string
+    ): void {
+        g.clear();
+        const frameSize = 58;
+        const half = frameSize / 2;
+        g.fillColor = new Color(9, 14, 30, 242);
+        g.roundRect(-half, -half, frameSize, frameSize, 8);
+        g.fill();
+
+        const rows = pattern.grid.length;
+        const cols = pattern.grid[0].length;
+        const borderCount = new Map<string, number>();
+        for (let r = 0; r < rows; r++) {
+            for (let c = 0; c < cols; c++) {
+                if (r === 0 || r === rows - 1 || c === 0 || c === cols - 1) {
+                    const ch = pattern.grid[r][c];
+                    borderCount.set(ch, (borderCount.get(ch) || 0) + 1);
+                }
+            }
+        }
+        let bgChar = '';
+        let maxCnt = -1;
+        borderCount.forEach((cnt, ch) => {
+            if (cnt > maxCnt) {
+                maxCnt = cnt;
+                bgChar = ch;
+            }
+        });
+
+        const artSize = 54;
+        const pxW = artSize / cols;
+        const pxH = artSize / rows;
+        const startX = -artSize / 2;
+        const topY = artSize / 2;
+
+        const unlitBg = new Color(16, 26, 54, 255);
+        const unlitFg = new Color(90, 116, 168, 255);
+        const lockedBg = new Color(11, 17, 36, 255);
+        const lockedFg = new Color(45, 59, 94, 255);
+
+        for (let r = 0; r < rows; r++) {
+            for (let c = 0; c < cols; c++) {
+                const ch = pattern.grid[r][c];
+                if (cleared) {
+                    g.fillColor = new Color().fromHEX(pattern.palette[ch] || '#38BDF8');
+                } else if (unlocked) {
+                    g.fillColor = ch === bgChar ? unlitBg : unlitFg;
+                } else {
+                    g.fillColor = ch === bgChar ? lockedBg : lockedFg;
+                }
+                g.rect(startX + c * pxW, topY - (r + 1) * pxH, pxW + 0.3, pxH + 0.3);
+                g.fill();
+            }
+        }
+
+        // 未解锁缩略图右下角迷你锁图标
+        if (!unlocked) {
+            const lx = 17;
+            const ly = -16;
+            g.fillColor = new Color(10, 15, 32, 220);
+            g.circle(lx, ly, 10);
+            g.fill();
+            g.strokeColor = new Color(148, 163, 184, 230);
+            g.lineWidth = 1.6;
+            g.arc(lx, ly + 1.5, 3.6, 0, Math.PI, false);
+            g.stroke();
+            g.fillColor = new Color(148, 163, 184, 235);
+            g.roundRect(lx - 4.8, ly - 5, 9.6, 7.2, 1.5);
+            g.fill();
+        }
+
+        // 画框描边
+        const frameStroke = cleared
+            ? new Color().fromHEX(accentHex)
+            : isCurrent
+                ? new Color(253, 224, 71, 240)
+                : unlocked
+                    ? new Color(96, 165, 250, 175)
+                    : new Color(51, 65, 85, 190);
+        g.strokeColor = frameStroke;
+        g.lineWidth = cleared || isCurrent ? 2 : 1.4;
+        g.roundRect(-half, -half, frameSize, frameSize, 8);
+        g.stroke();
+    }
+
+    // =========================================================================
+    // 3. 未来科技闯关/无尽局内页（PlayLayer）
+    // =========================================================================
+
+    private buildPlayLayer(): void {
+        this.playLayer = createUINode('PlayLayer', this.rootNode, this.fullWidth, this.fullHeight);
+
+        const bgScale = Math.max(this.fullWidth / DESIGN_WIDTH, this.fullHeight / DESIGN_HEIGHT);
+        const playBgImg = createUINode('PlayBgImage', this.playLayer, Math.ceil(DESIGN_WIDTH * bgScale), Math.ceil(DESIGN_HEIGHT * bgScale));
+        this.playBgSprite = playBgImg.addComponent(Sprite);
+        this.playBgSprite.sizeMode = Sprite.SizeMode.CUSTOM;
+        playBgImg.active = false;
+
+        const playBgNode = createUINode('PlayThemeBg', this.playLayer, this.fullWidth, this.fullHeight);
+        this.playBgGraphics = playBgNode.addComponent(Graphics);
+
+        // 顶部操作栏与微信胶囊按钮水平居中对齐，下方精简为「标题 + 一句话修复作用」（去掉进度条）
+        const capsuleBarY = this.fullHeight / 2 - this.capsuleCenterFromTop;
+        const titleCenterY = capsuleBarY - 62;
+        const propY = -this.fullHeight / 2 + this.safeBottom + 48;
+        this.queueTopY = propY + 188;
+        this.dockY = this.queueTopY + 90;
+        const boardTop = titleCenterY - 40;
+        const boardBottom = this.dockY + 58;
+        this.boardMaxW = 704;
+        this.boardMaxH = Math.min(720, Math.max(480, Math.floor(boardTop - boardBottom)));
+        this.boardCenterY = Math.round((boardTop + boardBottom) / 2);
+
+        // 顶部左侧（与胶囊对齐）：返回首页 + 设置 + 倍速切换
+        createIconButton(
+            'PlayBackBtn',
+            this.playLayer,
+            54,
+            48,
+            '#0D1736E6',
+            'home',
+            Colors.textMain,
+            24,
+            () => this.showHome(),
+            Colors.cardBorder,
+            'pill_hud'
+        ).node.setPosition(-302, capsuleBarY);
+        createIconButton(
+            'PlaySettingsBtn',
+            this.playLayer,
+            54,
+            48,
+            '#0D1736E6',
+            'settings',
+            Colors.secondary,
+            24,
+            () => this.showSettingsModal(),
+            Colors.secondary,
+            'pill_hud'
+        ).node.setPosition(-238, capsuleBarY);
+
+        const speedNode = createUINode('SpeedBtn', this.playLayer, 96, 48);
+        speedNode.setPosition(-153, capsuleBarY);
+        UIKit.attachSkin(speedNode, 'pill_hud', 96, 48, (fb) => {
+            drawRoundRect(fb, 96, 48, 24, '#182852', Colors.warning, 2);
+        });
+        const speedIconNode = createUINode('SpeedIcon', speedNode, 34, 28);
+        speedIconNode.setPosition(-18, 0);
+        this.speedBtnIconGfx = speedIconNode.addComponent(Graphics);
+        drawUIIcon(this.speedBtnIconGfx, 'speed_1', 22, Colors.warning);
+        this.speedBtnLabel = createLabel('SpeedNum', speedNode, '1×', 21, Colors.warning, true, 38, 28);
+        this.speedBtnLabel.node.setPosition(20, 0);
+        const speedBtnComp = speedNode.addComponent(Button);
+        speedBtnComp.transition = Button.Transition.SCALE;
+        speedBtnComp.zoomScale = 0.92;
+        speedNode.on(Button.EventType.CLICK, () => {
+            AudioManager.playClick();
+            this.speedMultiplier = this.speedMultiplier === 1 ? 2 : this.speedMultiplier === 2 ? 3 : 1;
+            const iconKey: UIIconType =
+                this.speedMultiplier === 1 ? 'speed_1' : this.speedMultiplier === 2 ? 'speed_2' : 'speed_3';
+            drawUIIcon(this.speedBtnIconGfx, iconKey, 22, Colors.warning);
+            this.speedBtnLabel.string = `${this.speedMultiplier}×`;
+        });
+
+        // 关卡标题信息：居中显示在胶囊栏下方（副标题为单行母星修复激励文案）
+        this.playTitleLabel = createLabel('PlayTitle', this.playLayer, '第 1 关 · 菱形晶核', 28, Colors.textMain, true, 640, 38);
+        this.playTitleLabel.horizontalAlign = Label.HorizontalAlign.CENTER;
+        this.playTitleLabel.node.setPosition(0, titleCenterY + 12);
+        this.playSubLabel = createLabel('PlaySub', this.playLayer, '激活母星能量中枢，重启沉睡星核', 18, '#BAE6FD', false, 668, 28);
+        this.playSubLabel.horizontalAlign = Label.HorizontalAlign.CENTER;
+        this.playSubLabel.node.setPosition(0, titleCenterY - 20);
+
+        // 画板与机器人渲染层（支持全屏宽高）
+        const boardNode = createUINode('TransportBoardGfx', this.playLayer, this.fullWidth, this.fullHeight);
+        this.boardGraphics = boardNode.addComponent(Graphics);
+        const dockNode = createUINode('DockAndQueueGfx', this.playLayer, this.fullWidth, this.fullHeight);
+        this.dockQueueGraphics = dockNode.addComponent(Graphics);
+
+        // 动态提示仅在需要时短暂显现，平时隐藏让底部区域清爽利落
+        this.playHintLabel = createLabel('PlayHint', this.playLayer, '', 18, '#FEF08A', true, 640, 28);
+        this.playHintLabel.node.setPosition(0, this.dockY + 50);
+        this.playHintLabel.node.active = false;
+
+        // 调度槽容量文字池与磁铁点选热区（最多 MAX_DOCK_SLOTS = 5 槽）
+        for (let i = 0; i < MAX_DOCK_SLOTS; i++) {
+            const slotIdx = i;
+            const lb = createLabel(`SlotCap_${i}`, this.playLayer, '', 18, Colors.textMain, true, 92, 24);
+            this.slotLabels.push(lb);
+
+            const slotHit = createUINode(`SlotHitBtn_${i}`, this.playLayer, 146, 76);
+            const sb = slotHit.addComponent(Button);
+            sb.transition = Button.Transition.SCALE;
+            sb.zoomScale = 0.94;
+            slotHit.on(Button.EventType.CLICK, () => this.onMagnetSlotPick(slotIdx));
+            slotHit.active = false;
+            this.slotHitButtons.push(slotHit);
+        }
+
+        // 4 列队列点击热区与标签（纯决策无辅助提示点）
+        for (let i = 0; i < 4; i++) {
+            const colIndex = i;
+            const hitNode = createUINode(`QueueHitBtn_${i}`, this.playLayer, 152, 68);
+            const btn = hitNode.addComponent(Button);
+            btn.transition = Button.Transition.SCALE;
+            btn.zoomScale = 0.94;
+            hitNode.on(Button.EventType.CLICK, () => this.onQueueColumnClick(colIndex));
+            this.queueHitButtons.push(hitNode);
+
+            const lb = createLabel(`QueueCap_${i}`, hitNode, '', 22, Colors.textMain, true, 80, 28);
+            lb.node.setPosition(28, 0);
+            this.queueFrontLabels.push(lb);
+
+            const subRow: Label[] = [];
+            for (let d = 1; d <= 2; d++) {
+                const subLb = createLabel(`QueueSub_${i}_${d}`, this.playLayer, '', 17, Colors.textSub, true, 68, 24);
+                subRow.push(subLb);
+            }
+            this.queueSubLabels.push(subRow);
+
+            const depthLb = createLabel(`QueueDepth_${i}`, this.playLayer, '', 13, '#CBD5E1', true, 48, 20);
+            this.queueDepthLabels.push(depthLb);
+        }
+
+        // 底部 4 个纯图形道具按钮（看图知意，去掉文字描述，仅右上角展示可用数量角标）
+        const makePropIconBtn = (
+            nodeName: string,
+            x: number,
+            bgHex: string,
+            strokeHex: string,
+            skin: UISkinKey,
+            icon: UIIconType,
+            onClick: () => void
+        ): { node: Node; badgeLabel: Label; ringGfx: Graphics } => {
+            const node = createUINode(nodeName, this.playLayer, 152, 78);
+            node.setPosition(x, propY);
+            UIKit.attachSkin(node, skin, 152, 78, (fb) => {
+                drawRoundRect(fb, 152, 78, 22, bgHex, strokeHex, 2.8);
+            });
+
+            // 高亮脉冲环（用于磁铁选槽激活提示）
+            const ringGfx = createUINode(`${nodeName}_Ring`, node, 166, 92).addComponent(Graphics);
+            ringGfx.clear();
+
+            const iconNode = createUINode(`${nodeName}_Icon`, node, 68, 60);
+            iconNode.setPosition(0, 0);
+            const ig = iconNode.addComponent(Graphics);
+            drawUIIcon(ig, icon, 52, '#F8FAFC');
+
+            const badgeNode = createUINode(`${nodeName}_Badge`, node, 38, 24);
+            badgeNode.setPosition(54, 21);
+            drawRoundRect(badgeNode, 38, 24, 12, '#0B132BF5', strokeHex, 1.8);
+            const badgeLabel = createLabel(`${nodeName}_Count`, badgeNode, '', 15, '#FEF08A', true, 32, 20);
+
+            const btn = node.addComponent(Button);
+            btn.transition = Button.Transition.SCALE;
+            btn.zoomScale = 0.92;
+            node.on(Button.EventType.CLICK, () => {
+                AudioManager.playClick();
+                onClick();
+            });
+            return { node, badgeLabel, ringGfx };
+        };
+
+        const undoBtn = makePropIconBtn('UndoBtn', -246, Colors.success, '#6EE7B7', 'btn_success', 'undo', () =>
+            this.onUseUndo()
+        );
+        this.undoBtnNode = undoBtn.node;
+        this.undoBadgeLabel = undoBtn.badgeLabel;
+
+        // 教学关专属提示条（替代底部道具栏，保持界面清爽聚焦）
+        this.tutorialTipLabel = createLabel(
+            'TutorialTipLabel',
+            this.playLayer,
+            '点击上方任意机器人队伍，随便点都能通关！',
+            22,
+            '#FEF08A',
+            true,
+            640,
+            56
+        );
+        this.tutorialTipLabel.node.setPosition(0, propY);
+        this.tutorialTipLabel.node.active = false;
+
+        // 教学关跳动引导指针（自动指向下一个待派出的队列）
+        this.tutorialPointerNode = createUINode('TutorialPointer', this.playLayer, 120, 56);
+        const pbg = this.tutorialPointerNode.addComponent(Graphics);
+        pbg.fillColor = new Color(251, 191, 36, 245);
+        pbg.roundRect(-48, 8, 96, 30, 15);
+        pbg.fill();
+        pbg.moveTo(-10, 9);
+        pbg.lineTo(10, 9);
+        pbg.lineTo(0, -6);
+        pbg.close();
+        pbg.fill();
+        const plb = createLabel('TutorialPointerText', this.tutorialPointerNode, '点我出击', 16, '#0F172A', true, 90, 26);
+        plb.node.setPosition(0, 23);
+        this.tutorialPointerNode.active = false;
+
+        const propDefs: Array<{ key: PropType; x: number; color: string; stroke: string; skin: UISkinKey; icon: UIIconType }> = [
+            { key: 'shuffle', x: -82, color: Colors.secondary, stroke: '#7DD3FC', skin: 'btn_secondary', icon: 'shuffle' },
+            { key: 'extra_slot', x: 82, color: Colors.purple, stroke: '#E9D5FF', skin: 'btn_purple', icon: 'plus_slot' },
+            { key: 'magnet', x: 246, color: Colors.primary, stroke: '#FFD08A', skin: 'btn_primary', icon: 'magnet' },
+        ];
+
+        for (const p of propDefs) {
+            const btn = makePropIconBtn(`Prop_${p.key}`, p.x, p.color, p.stroke, p.skin, p.icon, () =>
+                this.onUseProp(p.key)
+            );
+            this.propButtons[p.key] = { node: btn.node, badgeLabel: btn.badgeLabel };
+            if (p.key === 'magnet') {
+                this.magnetActiveRing = btn.ringGfx;
+            }
+        }
+    }
+
+    private startTutorialLevel(): void {
+        const stage = generateTutorialStage();
+        this.enterPlayStage(stage, true);
+    }
+
+    private startCampaignLevel(levelNumber: number): void {
+        const clamped = Math.max(1, Math.min(TOTAL_CAMPAIGN_LEVELS, levelNumber));
+        const stage = generateCampaignStage(clamped);
+        this.enterPlayStage(stage, false);
+    }
+
+    private startEndlessWave(wave: number): void {
+        const clamped = Math.max(1, wave);
+        const stage = generateEndlessStage(clamped);
+        this.enterPlayStage(stage, false);
+    }
+
+    private enterPlayStage(stage: ReturnType<typeof generateCampaignStage>, isTutorial = false): void {
+        this.closeModal();
+        this.board.loadStage(stage, 0, this.boardCenterY, this.boardMaxW, this.boardMaxH);
+
+        this.session = {
+            mode: stage.mode,
+            sceneId: stage.sceneId,
+            levelOrWave: stage.levelOrWave,
+            patternName: stage.patternName,
+            finished: false,
+            stuckShown: false,
+            usedPropCount: 0,
+            usedRevive: false,
+            isTutorial,
+        };
+
+        GameState.instance.phase = 'playing';
+        this.hideAllLayers();
+        this.playLayer.active = true;
+
+        const sc = getSceneById(stage.sceneId);
+        this.applySceneBackground(this.playBgSprite, this.playBgGraphics, sc.id, sc.tintAlpha);
+
+        const lore = getPartRepairLore(stage.patternName, stage.sceneId);
+        if (isTutorial) {
+            this.playTitleLabel.string = `新手教学 · ${stage.patternName}`;
+            this.playSubLabel.string = lore;
+            this.playSubLabel.color = new Color().fromHEX('#FDE047');
+        } else if (stage.mode === 'endless') {
+            this.playTitleLabel.string = `无尽第 ${stage.levelOrWave} 波 · ${stage.patternName}`;
+            this.playSubLabel.string = lore;
+            this.playSubLabel.color = new Color().fromHEX('#E9D5FF');
+        } else {
+            this.playTitleLabel.string = `第 ${stage.levelOrWave} 关 · ${stage.patternName}`;
+            this.playSubLabel.string = lore;
+            this.playSubLabel.color = new Color().fromHEX('#BAE6FD');
+        }
+        this.clearPlayHint();
+
+        // 教学关隐藏底部道具栏，聚焦核心搬运体验
+        if (this.undoBtnNode) this.undoBtnNode.active = !isTutorial;
+        for (const k of Object.keys(this.propButtons) as PropType[]) {
+            if (this.propButtons[k]?.node) {
+                this.propButtons[k].node.active = !isTutorial;
+            }
+        }
+        if (this.tutorialTipLabel) this.tutorialTipLabel.node.active = isTutorial;
+        if (this.tutorialPointerNode) this.tutorialPointerNode.active = false;
+
+        this.magnetSelectMode = false;
+        this.refreshPropLabels();
+        this.redrawPlayScene();
+    }
+
+    private setPlayHint(msg: string, duration = 2.0): void {
+        if (!this.playHintLabel || !this.playHintLabel.node) return;
+        this.playHintLabel.string = msg;
+        this.playHintLabel.node.active = true;
+        this.playHintTimer = duration;
+    }
+
+    private clearPlayHint(): void {
+        this.playHintTimer = 0;
+        if (this.playHintLabel && this.playHintLabel.node) {
+            this.playHintLabel.string = '';
+            this.playHintLabel.node.active = false;
+        }
+    }
+
+    private setMagnetSelectMode(active: boolean): void {
+        this.magnetSelectMode = active;
+        if (this.magnetActiveRing) {
+            this.magnetActiveRing.clear();
+            if (active) {
+                this.magnetActiveRing.strokeColor = new Color(253, 224, 71, 255);
+                this.magnetActiveRing.lineWidth = 4;
+                this.magnetActiveRing.roundRect(-81, -44, 162, 88, 24);
+                this.magnetActiveRing.stroke();
+            }
+        }
+        if (active) {
+            this.setPlayHint('点击高亮槽位使用磁铁（再点磁铁取消）', 8.0);
+        } else {
+            this.clearPlayHint();
+        }
+        this.refreshPropLabels();
+    }
+
+    private applyMagnetToSlot(slotIdx: number): void {
+        if (!this.session || this.session.finished) return;
+        const usedStock = GameState.instance.consumeProp('magnet');
+        const exec = (): void => {
+            const res = this.board.useMagnetProp(slotIdx, this.dockY);
+            this.setMagnetSelectMode(false);
+            if (!res.ok) {
+                if (usedStock) GameState.instance.addProp('magnet', 1);
+                const msg = '该槽位当前无法使用磁铁';
+                this.setPlayHint(msg);
+                this.showToast(msg);
+                this.redrawPlayScene();
+                return;
+            }
+            this.session!.usedPropCount += 1;
+            this.session!.stuckShown = false;
+            AudioManager.playProp();
+            WechatAdapter.vibrateLight();
+            const prefix = usedStock ? '消耗库存' : '体验版免费';
+            const tip = `${prefix} · 已为 ${res.slotIndex + 1}号槽 吸走 ${res.count} 颗晶核`;
+            this.setPlayHint(`磁铁生效：已为 ${res.slotIndex + 1}号槽 吸走 ${res.count} 颗晶核`);
+            this.showToast(tip);
+            this.refreshPropLabels();
+            this.redrawPlayScene();
+        };
+        if (usedStock) {
+            exec();
+        } else {
+            AdService.showRewardedAd('prop_magnet', exec);
+        }
+    }
+
+    private onMagnetSlotPick(slotIdx: number): void {
+        if (!this.magnetSelectMode || !this.session || this.session.finished || this.modalLayer.active) {
+            return;
+        }
+        this.applyMagnetToSlot(slotIdx);
+    }
+
+    private onQueueColumnClick(colIdx: number): void {
+        if (GameState.instance.phase !== 'playing' || !this.session || this.session.finished || this.modalLayer.active) {
+            return;
+        }
+        if (this.magnetSelectMode) {
+            this.setMagnetSelectMode(false);
+        }
+        const res = this.board.dispatchFromQueue(colIdx);
+        if (res.ok) {
+            AudioManager.playDispatch();
+            this.board.stepStreamDispatch(0.2, this.dockY);
+            WechatAdapter.vibrateLight();
+            this.refreshPropLabels();
+            this.redrawPlayScene();
+        } else {
+            AudioManager.playFail();
+            if (res.reason) {
+                this.setPlayHint(res.reason);
+            }
+        }
+    }
+
+    private onUseUndo(): void {
+        if (!this.session || this.session.finished) return;
+        if (this.magnetSelectMode) {
+            this.setMagnetSelectMode(false);
+        }
+        let usedStock = false;
+        if (this.board.undoRemaining <= 0) {
+            if (GameState.instance.consumeProp('undo')) {
+                this.board.undoRemaining += 1;
+                usedStock = true;
+            } else {
+                const msg = '本局回溯次数已用完，可在首页【补给】领取';
+                this.setPlayHint(msg);
+                this.showToast(msg);
+                return;
+            }
+        }
+        if (!this.board.canUndo()) {
+            if (usedStock) {
+                this.board.undoRemaining = Math.max(0, this.board.undoRemaining - 1);
+                GameState.instance.addProp('undo', 1);
+            }
+            const msg = '还没有可撤销的操作';
+            this.setPlayHint(msg);
+            this.showToast(msg);
+            return;
+        }
+        if (this.board.useUndo()) {
+            this.session.stuckShown = false;
+            AudioManager.playProp();
+            WechatAdapter.vibrateLight();
+            const avail = this.board.undoRemaining + GameState.instance.getPropCount('undo');
+            this.setPlayHint(`已回溯上一步（可用 ${avail} 次）`);
+            this.showToast(usedStock ? '消耗库存 · 已回溯上一步' : '已回溯上一步');
+            this.refreshPropLabels();
+            this.redrawPlayScene();
+        }
+    }
+
+    private onUseProp(prop: PropType): void {
+        if (!this.session || this.session.finished) return;
+        if (prop === 'magnet') {
+            if (this.magnetSelectMode) {
+                this.setMagnetSelectMode(false);
+                this.showToast('已取消磁铁');
+                this.redrawPlayScene();
+                return;
+            }
+            const candidates = this.board.getMagnetCandidateSlotIndices();
+            if (candidates.length === 0) {
+                const msg = '请先派一台机器人入槽后再使用磁铁';
+                this.setPlayHint(msg);
+                this.showToast(msg);
+                return;
+            }
+            if (candidates.length === 1) {
+                this.applyMagnetToSlot(candidates[0]);
+                return;
+            }
+            this.setMagnetSelectMode(true);
+            AudioManager.playClick();
+            this.showToast('请点击高亮槽位，仅对该槽位生效');
+            this.redrawPlayScene();
+            return;
+        }
+
+        if (this.magnetSelectMode) {
+            this.setMagnetSelectMode(false);
+        }
+
+        const adSceneMap = {
+            shuffle: 'prop_shuffle',
+            extra_slot: 'prop_extra_slot',
+        } as const;
+
+        if (prop === 'extra_slot' && this.board.maxSlots >= MAX_DOCK_SLOTS) {
+            const msg = `已达到本局最大 ${MAX_DOCK_SLOTS} 个调度槽位`;
+            this.setPlayHint(msg);
+            this.showToast(msg);
+            return;
+        }
+
+        const usedStock = GameState.instance.consumeProp(prop);
+        const exec = (): void => {
+            if (prop === 'shuffle') {
+                this.board.useShuffleProp();
+                this.setPlayHint('队列已洗牌，急需颜色已调至前排！');
+            } else if (prop === 'extra_slot') {
+                if (!this.board.useExtraSlotProp()) {
+                    if (usedStock) GameState.instance.addProp('extra_slot', 1);
+                    const msg = `已达到本局最大 ${MAX_DOCK_SLOTS} 个调度槽位`;
+                    this.setPlayHint(msg);
+                    this.showToast(msg);
+                    return;
+                }
+                this.setPlayHint(`已扩容至 ${this.board.maxSlots} 个调度槽位！`);
+            }
+            this.session!.usedPropCount += 1;
+            this.session!.stuckShown = false;
+            this.board.stepStreamDispatch(0.2, this.dockY);
+            AudioManager.playProp();
+            WechatAdapter.vibrateLight();
+            this.showToast(usedStock ? '消耗库存 · 道具已生效' : '体验版免费 · 道具已生效');
+            this.refreshPropLabels();
+            this.redrawPlayScene();
+        };
+        if (usedStock) {
+            exec();
+        } else {
+            AdService.showRewardedAd(adSceneMap[prop], exec);
+        }
+    }
+
+    private refreshPropLabels(): void {
+        const gs = GameState.instance;
+        const undoTotal = this.board.undoRemaining + gs.getPropCount('undo');
+        if (this.undoBadgeLabel) {
+            this.undoBadgeLabel.string = `${undoTotal}`;
+            this.undoBadgeLabel.color = new Color().fromHEX(undoTotal > 0 ? '#6EE7B7' : '#94A3B8');
+        }
+        const shufCount = gs.getPropCount('shuffle');
+        if (this.propButtons.shuffle) {
+            this.propButtons.shuffle.badgeLabel.string = shufCount > 0 ? `${shufCount}` : '+';
+            this.propButtons.shuffle.badgeLabel.color = new Color().fromHEX(shufCount > 0 ? '#7DD3FC' : '#FEF08A');
+        }
+        const slotCount = gs.getPropCount('extra_slot');
+        if (this.propButtons.extra_slot) {
+            if (this.board.maxSlots >= MAX_DOCK_SLOTS) {
+                this.propButtons.extra_slot.badgeLabel.string = '满';
+                this.propButtons.extra_slot.badgeLabel.color = new Color().fromHEX('#94A3B8');
+            } else {
+                this.propButtons.extra_slot.badgeLabel.string = slotCount > 0 ? `${slotCount}` : '+';
+                this.propButtons.extra_slot.badgeLabel.color = new Color().fromHEX(slotCount > 0 ? '#E9D5FF' : '#FEF08A');
+            }
+        }
+        const magCount = gs.getPropCount('magnet');
+        if (this.propButtons.magnet) {
+            this.propButtons.magnet.badgeLabel.string = this.magnetSelectMode ? '×' : magCount > 0 ? `${magCount}` : '+';
+            this.propButtons.magnet.badgeLabel.color = new Color().fromHEX(
+                this.magnetSelectMode ? '#FDE047' : magCount > 0 ? '#FFD08A' : '#FEF08A'
+            );
+        }
+    }
+
+    private redrawPlayScene(): void {
+        const sc = this.session ? getSceneById(this.session.sceneId) : SCENES[0];
+        this.board.drawBoard(this.boardGraphics, sc.accentHex);
+        this.board.drawDockAndQueues(
+            this.dockQueueGraphics,
+            this.dockY,
+            this.queueTopY,
+            this.magnetSelectMode,
+            this.animTime
+        );
+
+        const slotW =
+            this.board.maxSlots <= 3
+                ? 146
+                : this.board.maxSlots === 4
+                    ? 140
+                    : this.board.maxSlots === 5
+                        ? 122
+                        : 104;
+        const slotFontSize = this.board.maxSlots >= 6 ? 19 : 22;
+        for (let i = 0; i < this.slotLabels.length; i++) {
+            const lb = this.slotLabels[i];
+            const hit = this.slotHitButtons[i];
+            const bot = i < this.board.maxSlots ? this.board.slots[i] : null;
+            if (bot) {
+                const pos = this.board.getSlotWorldPos(i, this.dockY);
+                lb.node.active = true;
+                lb.fontSize = slotFontSize;
+                lb.node.setPosition(pos.x, pos.y - 20);
+                lb.string = `×${bot.remaining}`;
+
+                if (hit) {
+                    const tf = hit.getComponent(UITransform);
+                    if (tf) tf.setContentSize(slotW + 8, 84);
+                    hit.setPosition(pos.x, pos.y);
+                    hit.active = this.magnetSelectMode && bot.dispatchLeft > 0;
+                }
+            } else {
+                lb.node.active = false;
+                if (hit) hit.active = false;
+            }
+        }
+
+        for (let colIdx = 0; colIdx < this.queueHitButtons.length; colIdx++) {
+            const hitNode = this.queueHitButtons[colIdx];
+            const lb = this.queueFrontLabels[colIdx];
+            const q = this.board.queues[colIdx];
+            if (q && q.length > 0) {
+                const pos = this.board.getQueueItemWorldPos(colIdx, 0, this.queueTopY);
+                hitNode.active = true;
+                hitNode.setPosition(pos.x, pos.y);
+                const front = q[0];
+                if (front) {
+                    lb.node.setPosition(28, 0);
+                    lb.fontSize = 22;
+                    lb.string = `×${front.capacity}`;
+                    lb.color = new Color().fromHEX(front.linkId > 0 ? '#FDE047' : Colors.textMain);
+                } else {
+                    lb.node.setPosition(0, 0);
+                    lb.fontSize = 16;
+                    lb.string = '待联动';
+                    lb.color = new Color().fromHEX('#FBBF24');
+                }
+            } else {
+                hitNode.active = false;
+            }
+
+            const subRow = this.queueSubLabels[colIdx];
+            for (let d = 1; d <= 2; d++) {
+                const slb = subRow[d - 1];
+                const sub = q && q[d];
+                if (sub) {
+                    const pos = this.board.getQueueItemWorldPos(colIdx, d, this.queueTopY);
+                    slb.node.active = true;
+                    slb.node.setPosition(pos.x + 22, pos.y + 1);
+                    slb.string = sub.mystery ? '?' : `×${sub.capacity}`;
+                    slb.color = new Color().fromHEX(
+                        sub.mystery || sub.linkId > 0 ? '#FDE047' : Colors.textMain
+                    );
+                } else {
+                    slb.node.active = false;
+                }
+            }
+
+            const depthLb = this.queueDepthLabels[colIdx];
+            if (q && q.length > 3) {
+                const hiddenCount = q.slice(3).filter((it) => it !== null).length;
+                if (hiddenCount > 0) {
+                    const pos = this.board.getQueueItemWorldPos(colIdx, 2, this.queueTopY);
+                    depthLb.node.active = true;
+                    // 紧贴第 3 排底缘低调显示（不再另占一整行明黄文字）
+                    depthLb.node.setPosition(pos.x, pos.y - 24);
+                    depthLb.string = `+${hiddenCount}`;
+                } else {
+                    depthLb.node.active = false;
+                }
+            } else {
+                depthLb.node.active = false;
+            }
+        }
+    }
+
+    private handlePlayVictory(): void {
+        if (!this.session || this.session.finished) return;
+        this.session.finished = true;
+
+        const gs = GameState.instance;
+        const ses = this.session;
+        gs.addCarriedCores(this.board.totalWork);
+        AudioManager.playVictory();
+        WechatAdapter.vibrateLight();
+
+        // 新手教学关完成后：标记已完成 → 回到首页 → 自动弹出背景故事弹窗
+        if (ses.isTutorial) {
+            gs.completeTutorial();
+            if (this.tutorialPointerNode) this.tutorialPointerNode.active = false;
+            this.showHome();
+            this.showStoryModal();
+            this.showToast('教学完成！欢迎加入星核奇兵', 2.8);
+            return;
+        }
+
+        if (ses.mode === 'endless') {
+            gs.recordEndlessWin(ses.levelOrWave);
+            const panel = this.clearAndShowModal(
+                560,
+                636,
+                `无尽第 ${ses.levelOrWave} 波通关！`,
+                Colors.purple,
+                () => this.showHome()
+            );
+
+            this.createVictoryThumbnail('WinEndlessThumb', panel, 144, 3, Colors.purple).setPosition(0, 158);
+
+            createLabel(
+                'WinEndlessDesc',
+                panel,
+                `成功回收「${ses.patternName}」\n历史最高：第 ${gs.save.endlessBestWave} 波\n累计搬运：${gs.save.totalCoresCarried} 晶核`,
+                22,
+                Colors.textMain,
+                false,
+                480,
+                118,
+                true
+            ).node.setPosition(0, 12);
+
+            createButton('NextWaveBtn', panel, `挑战第 ${ses.levelOrWave + 1} 波`, 340, 74, Colors.primary, Colors.textMain, 26, () => {
+                this.startEndlessWave(ses.levelOrWave + 1);
+            }, '#FFD08A', 'btn_primary', 'play').node.setPosition(0, -102);
+
+            createButton('WinEndlessShareBtn', panel, '分享战绩', 204, 60, Colors.success, Colors.textMain, 22, () => {
+                this.onShareClick('win');
+            }, '#6EE7B7', 'btn_success', 'share').node.setPosition(-112, -186);
+
+            createButton('BackHomeBtn', panel, '返回首页', 204, 60, Colors.slotEmpty, Colors.textMain, 22, () => {
+                this.showHome();
+            }, Colors.cardBorder, 'btn_disabled', 'home').node.setPosition(112, -186);
+
+            this.createUnderlinedLinkButton('WinEndlessGameClubBtn', panel, '晒到游戏圈', 200, 40, () => {
+                this.onGameClubClick('win');
+            }).setPosition(0, -256);
+            return;
+        }
+
+        // 闯关模式星级评定：0道具且未复活 3星 / 用1次 2星 / 更多 1星
+        const penalty = ses.usedPropCount + (ses.usedRevive ? 1 : 0);
+        const stars = penalty === 0 ? 3 : penalty === 1 ? 2 : 1;
+        const { unlockedEndlessNow } = gs.recordCampaignWin(ses.levelOrWave, stars);
+
+        const starStr = '★'.repeat(stars) + '☆'.repeat(3 - stars);
+        const tier = stars === 3
+            ? {
+                word: '完美',
+                accent: '#FDE047',
+                titleColor: '#FEF08A',
+                sub: `零道具无伤回收 · 本关 ${this.board.totalWork} 颗菱形晶核`,
+            }
+            : stars === 2
+                ? {
+                    word: '破损',
+                    accent: '#38BDF8',
+                    titleColor: '#7DD3FC',
+                    sub: `略有磕碰仍顺利回收 · 本关 ${this.board.totalWork} 颗菱形晶核`,
+                }
+                : {
+                    word: '残缺',
+                    accent: '#FB923C',
+                    titleColor: '#FDBA74',
+                    sub: `勉强拼回核心碎片 · 本关 ${this.board.totalWork} 颗菱形晶核`,
+                };
+
+        const extraH = unlockedEndlessNow ? 40 : 0;
+        const panelH = 668 + extraH;
+        const panel = this.clearAndShowModal(
+            560,
+            panelH,
+            `第 ${ses.levelOrWave} 关通关！`,
+            stars === 3 ? Colors.warning : stars === 2 ? Colors.success : '#FB923C',
+            () => this.showHome()
+        );
+        const topShift = extraH / 2;
+
+        createLabel('WinStars', panel, starStr, 46, Colors.warning, true, 400, 56).node.setPosition(0, 222 + topShift);
+
+        this.createVictoryThumbnail('WinThumb', panel, 152, stars, tier.accent).setPosition(0, 108 + topShift);
+
+        createLabel(
+            'WinCollectTitle',
+            panel,
+            `收集到${tier.word}的「${ses.patternName}」`,
+            25,
+            tier.titleColor,
+            true,
+            496,
+            40
+        ).node.setPosition(0, -6 + topShift);
+
+        const detailText = unlockedEndlessNow
+            ? `${tier.sub}\n🎉 恭喜！已解锁【无尽裂隙】高难模式！`
+            : tier.sub;
+        const detailLb = createLabel(
+            'WinDetail',
+            panel,
+            detailText,
+            19,
+            Colors.textSub,
+            false,
+            496,
+            unlockedEndlessNow ? 64 : 34,
+            true
+        );
+        detailLb.lineHeight = 28;
+        detailLb.node.setPosition(0, (unlockedEndlessNow ? -58 : -46) + topShift);
+
+        const btnShift = unlockedEndlessNow ? -24 : 0;
+        const hasNext = ses.levelOrWave < TOTAL_CAMPAIGN_LEVELS;
+        if (hasNext) {
+            createButton('NextLvBtn', panel, `第 ${ses.levelOrWave + 1} 关`, 340, 74, Colors.primary, Colors.textMain, 27, () => {
+                this.startCampaignLevel(ses.levelOrWave + 1);
+            }, '#FFD08A', 'btn_primary', 'play').node.setPosition(0, -124 + btnShift);
+        } else {
+            createButton('AllClearBtn', panel, '进入无尽裂隙', 340, 74, Colors.purple, Colors.textMain, 27, () => {
+                this.startEndlessWave(gs.save.endlessCurrentWave);
+            }, '#E9D5FF', 'btn_purple', 'infinity').node.setPosition(0, -124 + btnShift);
+        }
+
+        createButton('WinShareBtn', panel, '分享战绩', 204, 60, Colors.success, Colors.textMain, 22, () => {
+            this.onShareClick('win');
+        }, '#6EE7B7', 'btn_success', 'share').node.setPosition(-112, -208 + btnShift);
+
+        createButton('WinHomeBtn', panel, '返回首页', 204, 60, Colors.slotEmpty, Colors.textMain, 22, () => {
+            this.showHome();
+        }, Colors.cardBorder, 'btn_disabled', 'home').node.setPosition(112, -208 + btnShift);
+
+        this.createUnderlinedLinkButton('WinGameClubBtn', panel, '晒到游戏圈', 200, 40, () => {
+            this.onGameClubClick('win');
+        }).setPosition(0, -278 + btnShift);
+    }
+
+    /**
+     * 绘制通关弹窗里的本关像素画缩略图（直接读取当前棋盘数据，兼容闯关与无尽；按星级叠加完美光晕 / 破损裂纹 / 残缺效果）
+     */
+    private createVictoryThumbnail(
+        name: string,
+        parent: Node,
+        frameSize: number,
+        stars: number,
+        accentHex: string
+    ): Node {
+        const node = createUINode(name, parent, frameSize + 24, frameSize + 24);
+        const g = node.addComponent(Graphics);
+        const half = frameSize / 2;
+        const ac = new Color().fromHEX(accentHex);
+
+        // 外圈微光底晕（3 星更醒目）
+        g.fillColor = new Color(ac.r, ac.g, ac.b, stars === 3 ? 42 : 24);
+        g.roundRect(-half - 8, -half - 8, frameSize + 16, frameSize + 16, 18);
+        g.fill();
+
+        // 深色展柜背板
+        g.fillColor = new Color(9, 14, 30, 248);
+        g.roundRect(-half, -half, frameSize, frameSize, 14);
+        g.fill();
+
+        const rows = Math.max(1, this.board.rows);
+        const cols = Math.max(1, this.board.cols);
+        const artSize = frameSize - 22;
+        const pxW = artSize / cols;
+        const pxH = artSize / rows;
+        const startX = -artSize / 2;
+        const topY = artSize / 2;
+
+        for (const cell of this.board.cells) {
+            // 1 星残缺效果：右上角/左下角少量边角像素呈缺失半透明态，呼应文案
+            const isMissingCorner =
+                stars === 1 &&
+                ((cell.row + cell.col <= 2 && (cell.row * 7 + cell.col * 13) % 3 !== 0) ||
+                    (cell.row >= rows - 3 && cell.col >= cols - 3 && (cell.row + cell.col) % 2 === 0));
+            if (isMissingCorner) {
+                g.fillColor = new Color(18, 28, 54, 110);
+            } else {
+                const cc = new Color().fromHEX(cell.colorHex || '#38BDF8');
+                if (stars === 1) {
+                    // 略微降饱和暗化，体现残缺感
+                    cc.r = Math.round(cc.r * 0.86);
+                    cc.g = Math.round(cc.g * 0.86);
+                    cc.b = Math.round(cc.b * 0.88);
+                }
+                g.fillColor = cc;
+            }
+            g.rect(startX + cell.col * pxW, topY - (cell.row + 1) * pxH, pxW + 0.35, pxH + 0.35);
+            g.fill();
+        }
+
+        // 2 星破损 / 1 星残缺：叠加克制的裂纹细线，不遮挡图案主体
+        if (stars <= 2) {
+            g.strokeColor = new Color(8, 12, 26, stars === 1 ? 215 : 175);
+            g.lineWidth = stars === 1 ? 2.6 : 2;
+            g.lineCap = Graphics.LineCap.ROUND;
+            g.lineJoin = Graphics.LineJoin.ROUND;
+            g.moveTo(half - 44, half - 4);
+            g.lineTo(half - 34, half - 22);
+            g.lineTo(half - 20, half - 28);
+            g.lineTo(half - 10, half - 46);
+            g.stroke();
+            if (stars === 1) {
+                g.moveTo(-half + 10, -half + 44);
+                g.lineTo(-half + 26, -half + 30);
+                g.lineTo(-half + 34, -half + 12);
+                g.stroke();
+            }
+        } else {
+            // 3 星完美：四角星光点缀
+            const drawSpark = (sx: number, sy: number, r: number): void => {
+                g.fillColor = new Color(254, 240, 138, 245);
+                g.moveTo(sx, sy + r);
+                g.lineTo(sx + r * 0.28, sy + r * 0.28);
+                g.lineTo(sx + r, sy);
+                g.lineTo(sx + r * 0.28, sy - r * 0.28);
+                g.lineTo(sx, sy - r);
+                g.lineTo(sx - r * 0.28, sy - r * 0.28);
+                g.lineTo(sx - r, sy);
+                g.lineTo(sx - r * 0.28, sy + r * 0.28);
+                g.close();
+                g.fill();
+            };
+            drawSpark(-half + 6, half - 6, 9);
+            drawSpark(half - 6, half - 10, 7);
+            drawSpark(half - 8, -half + 8, 8);
+        }
+
+        // 外边框
+        g.strokeColor = ac;
+        g.lineWidth = stars === 3 ? 3 : 2.4;
+        g.roundRect(-half, -half, frameSize, frameSize, 14);
+        g.stroke();
+
+        return node;
+    }
+
+    private buildShareTitle(kind: 'win' | 'fail'): string {
+        const ses = this.session;
+        if (!ses) return '《星核奇兵》收集星核，修复母星，拯救世界！';
+        const gs = GameState.instance;
+        if (kind === 'win') {
+            return ses.mode === 'endless'
+                ? `我在《星核奇兵》无尽裂隙打通第${ses.levelOrWave}波，最高纪录第${gs.save.endlessBestWave}波！`
+                : `我已通关《星核奇兵》第${ses.levelOrWave}关「${ses.patternName}」，搬回${this.board.totalWork}颗星核！`;
+        }
+        return ses.mode === 'endless'
+            ? `我在《星核奇兵》无尽裂隙第${ses.levelOrWave}波槽位满了，快来替我一战！`
+            : `卡在《星核奇兵》第${ses.levelOrWave}关「${ses.patternName}」了，谁能来帮我破局？`;
+    }
+
+    private onShareClick(kind: 'win' | 'fail'): void {
+        if (!this.session) return;
+        const ses = this.session;
+        const isWin = kind === 'win';
+        const title = this.buildShareTitle(kind);
+        const imageUrl = isWin ? SHARE_IMAGE_WIN : SHARE_IMAGE_FAIL;
+        const query = `mode=${ses.mode}&lv=${ses.levelOrWave}&from=${kind}`;
+
+        const invoked = WechatAdapter.shareAppMessage({ title, imageUrl, query });
+        if (invoked) {
+            this.showToast('已唤起微信分享');
+        } else if (WechatAdapter.isWechat) {
+            this.showToast('唤起分享失败，请重试');
+        } else {
+            this.showToast(isWin ? '已生成战绩分享卡（预览）' : '已生成求助分享卡（预览）');
+        }
+    }
+
+    private onGameClubClick(kind: 'win' | 'fail'): void {
+        if (!this.session) return;
+        const isWin = kind === 'win';
+        const title = this.buildShareTitle(kind);
+        const imageSrc = isWin ? SHARE_IMAGE_WIN : SHARE_IMAGE_FAIL;
+        const imageDestName = isWin ? 'gc_share_win.jpg' : 'gc_share_fail.jpg';
+
+        if (!WechatAdapter.isWechat) {
+            this.showToast(isWin ? '预览环境：已生成游戏圈战绩帖' : '预览环境：已生成游戏圈求助帖');
+            return;
+        }
+        WechatAdapter.shareToGameClub({
+            imageSrc,
+            imageDestName,
+            title,
+            content: GAME_CLUB_CONTENT,
+        }).then((res) => {
+            this.showToast(res.message, res.status === 'error' ? 2.8 : 2.2);
+        });
+    }
+
+    private createUnderlinedLinkButton(
+        name: string,
+        parent: Node,
+        text: string,
+        width: number,
+        height: number,
+        onClick: () => void,
+        colorHex = '#7DD3FC'
+    ): Node {
+        const node = createUINode(name, parent, width, height);
+        const fontSize = 21;
+        const lb = createLabel(`${name}_Label`, node, text, fontSize, colorHex, true, width, height - 6);
+        lb.node.setPosition(0, 2);
+
+        const g = node.addComponent(Graphics);
+        const lineW = Math.min(width - 20, Math.max(84, text.length * fontSize));
+        g.strokeColor = new Color().fromHEX(colorHex);
+        g.lineWidth = 2;
+        g.moveTo(-lineW / 2, -fontSize * 0.52);
+        g.lineTo(lineW / 2, -fontSize * 0.52);
+        g.stroke();
+
+        const btn = node.addComponent(Button);
+        btn.transition = Button.Transition.SCALE;
+        btn.zoomScale = 0.94;
+        node.on(Button.EventType.CLICK, () => {
+            AudioManager.playClick();
+            onClick();
+        });
+        return node;
+    }
+
+    private handlePlayStuck(): void {
+        if (!this.session || this.session.stuckShown) return;
+        this.session.stuckShown = true;
+        AudioManager.playFail();
+
+        const panel = this.clearAndShowModal(560, 462, '调度槽已满！', Colors.danger);
+        createLabel(
+            'StuckDesc',
+            panel,
+            '槽位已满，暂无可搬运晶核。\n复活可自动回溯一个槽位继续。',
+            22,
+            Colors.textSub,
+            false,
+            490,
+            88,
+            true
+        ).node.setPosition(0, 86);
+
+        createButton(
+            'ReviveBtn',
+            panel,
+            '复活',
+            340,
+            76,
+            Colors.primary,
+            Colors.textMain,
+            26,
+            () => {
+                AdService.showRewardedAd('revive_clear', () => {
+                    const res = this.board.reviveRollbackOneSlot();
+                    this.session!.usedRevive = true;
+                    this.session!.stuckShown = false;
+                    this.closeModal();
+                    if (res.ok) {
+                        this.setPlayHint(`已复活：已自动回溯 ${res.slotIndex + 1}号槽`);
+                        this.showToast(`体验版免费 · 已回溯 ${res.slotIndex + 1}号槽`);
+                    } else {
+                        this.showToast('体验版免费 · 暂无可回溯槽位');
+                    }
+                    this.refreshPropLabels();
+                    this.redrawPlayScene();
+                });
+            },
+            '#FFD08A',
+            'btn_primary',
+            'revive'
+        ).node.setPosition(0, -8);
+
+        createButton('FailShareBtn', panel, '分享求助', 204, 60, '#18305E', Colors.textMain, 20, () => {
+            this.onShareClick('fail');
+        }, Colors.secondary, 'btn_secondary', 'share').node.setPosition(-112, -108);
+
+        createButton('GiveUpBtn', panel, '重开本关', 204, 60, Colors.slotEmpty, Colors.textMain, 20, () => {
+            if (this.session!.mode === 'endless') {
+                this.startEndlessWave(this.session!.levelOrWave);
+            } else {
+                this.startCampaignLevel(this.session!.levelOrWave);
+            }
+        }, Colors.cardBorder, 'btn_disabled', 'replay').node.setPosition(112, -108);
+
+        this.createUnderlinedLinkButton('FailGameClubBtn', panel, '晒到游戏圈', 200, 40, () => {
+            this.onGameClubClick('fail');
+        }).setPosition(0, -182);
+    }
+
+    // =========================================================================
+    // 4. 通用弹窗与绘制辅助
+    // =========================================================================
+
+    private clearAndShowModal(
+        width: number,
+        height: number,
+        title: string,
+        borderHex = Colors.secondary,
+        onClose?: () => void
+    ): Node {
+        this.modalLayer.removeAllChildren();
+        this.modalLayer.active = true;
+
+        const mask = createUINode('ModalMask', this.modalLayer, this.fullWidth, this.fullHeight);
+        const mg = mask.addComponent(Graphics);
+        mg.fillColor = new Color(8, 12, 28, 195);
+        mg.rect(-this.fullWidth / 2, -this.fullHeight / 2, this.fullWidth, this.fullHeight);
+        mg.fill();
+        mask.on(Input.EventType.TOUCH_START, () => {
+            // 阻止事件穿透
+        });
+
+        const panel = createUINode('ModalPanel', this.modalLayer, width, height);
+        UIKit.attachSkin(panel, 'panel_modal', width, height, (fb) => {
+            drawRoundRect(fb, width, height, 30, Colors.card, borderHex, 3);
+        });
+
+        createLabel('ModalTitle', panel, title, 32, Colors.textMain, true, width - 88, 50).node.setPosition(0, height / 2 - 48);
+
+        createIconButton(
+            'ModalClose',
+            panel,
+            48,
+            48,
+            Colors.slotEmpty,
+            'close',
+            Colors.textMain,
+            22,
+            () => {
+                if (onClose) {
+                    onClose();
+                } else {
+                    this.closeModal();
+                }
+            },
+            Colors.cardBorder,
+            'pill_hud'
+        ).node.setPosition(width / 2 - 42, height / 2 - 44);
+        return panel;
+    }
+
+    private closeModal(): void {
+        this.modalLayer.removeAllChildren();
+        this.modalLayer.active = false;
+    }
+
+    private buildToastLayer(): void {
+        this.toastNode = createUINode('ToastPill', this.rootNode, 460, 56);
+        this.toastNode.setPosition(0, 120);
+        UIKit.attachSkin(this.toastNode, 'pill_hud', 460, 56, (fb) => {
+            drawRoundRect(fb, 460, 56, 28, '#0D1736F5', Colors.warning, 2.4);
+        });
+        this.toastLabel = createLabel('ToastText', this.toastNode, '', 21, '#FEF08A', true, 430, 42);
+        this.toastNode.active = false;
+    }
+
+    private showToast(msg: string, duration = 2.0): void {
+        if (!this.toastNode || !this.toastNode.isValid) return;
+        this.toastLabel.string = msg;
+        this.toastNode.active = true;
+        this.toastNode.setSiblingIndex(this.rootNode.children.length - 1);
+        this.toastTimer = duration;
+    }
+
+    // ==================== 系统设置弹窗 & 拯救母星背景故事弹窗 ====================
+
+    private showSettingsModal(): void {
+        const panel = this.clearAndShowModal(560, 480, '系统设置', Colors.secondary);
+
+        const rows: Array<{
+            name: string;
+            y: number;
+            icon: UIIconType;
+            title: string;
+            getOn: () => boolean;
+            toggle: () => boolean;
+        }> = [
+            {
+                name: 'Bgm',
+                y: 96,
+                icon: 'music',
+                title: '背景音乐',
+                getOn: () => AudioManager.isBgmEnabled(),
+                toggle: () => AudioManager.toggleBgm(),
+            },
+            {
+                name: 'Sfx',
+                y: 12,
+                icon: 'speaker_on',
+                title: '游戏音效',
+                getOn: () => AudioManager.isSfxEnabled(),
+                toggle: () => AudioManager.toggleSfx(),
+            },
+            {
+                name: 'Vibrate',
+                y: -72,
+                icon: 'vibrate',
+                title: '触感震动',
+                getOn: () => AudioManager.isVibrateEnabled(),
+                toggle: () => AudioManager.toggleVibrate(),
+            },
+        ];
+
+        for (const row of rows) {
+            const card = createUINode(`SettingRow_${row.name}`, panel, 476, 68);
+            card.setPosition(0, row.y);
+            UIKit.attachSkin(card, 'pill_hud', 476, 68, (fb) => {
+                drawRoundRect(fb, 476, 68, 20, '#0D1736F0', Colors.cardBorder, 2);
+            });
+
+            const iconNode = createUINode(`SettingIcon_${row.name}`, card, 34, 34);
+            iconNode.setPosition(-192, 0);
+            const ig = iconNode.addComponent(Graphics);
+            const renderRowIcon = (on: boolean) => {
+                const ic: UIIconType = row.name === 'Sfx' ? (on ? 'speaker_on' : 'speaker_off') : row.icon;
+                drawUIIcon(ig, ic, 26, on ? Colors.secondary : '#64748B');
+            };
+            renderRowIcon(row.getOn());
+
+            createLabel(`SettingLabel_${row.name}`, card, row.title, 24, Colors.textMain, true, 220, 36).node.setPosition(-54, 0);
+
+            const initialOn = row.getOn();
+            const tBtn = createButton(
+                `SettingToggle_${row.name}`,
+                card,
+                initialOn ? '已开启' : '已关闭',
+                136,
+                46,
+                initialOn ? Colors.success : '#1E2540',
+                Colors.textMain,
+                20,
+                () => {
+                    const nextOn = row.toggle();
+                    renderRowIcon(nextOn);
+                    tBtn.label.string = nextOn ? '已开启' : '已关闭';
+                    tBtn.setSkin?.(nextOn ? 'btn_success' : 'btn_disabled');
+                },
+                initialOn ? '#6EE7B7' : '#475569',
+                initialOn ? 'btn_success' : 'btn_disabled'
+            );
+            tBtn.node.setPosition(146, 0);
+        }
+
+        if (GameState.instance.phase === 'playing' && this.session) {
+            createButton(
+                'SettingsRestartBtn',
+                panel,
+                '重开本关',
+                210,
+                64,
+                '#18305E',
+                Colors.textMain,
+                22,
+                () => {
+                    if (!this.session) return;
+                    if (this.session.mode === 'endless') {
+                        this.startEndlessWave(this.session.levelOrWave);
+                    } else {
+                        this.startCampaignLevel(this.session.levelOrWave);
+                    }
+                },
+                Colors.secondary,
+                'btn_secondary',
+                'replay'
+            ).node.setPosition(-120, -172);
+
+            createButton(
+                'SettingsResumeBtn',
+                panel,
+                '继续游戏',
+                210,
+                64,
+                Colors.primary,
+                Colors.textMain,
+                22,
+                () => this.closeModal(),
+                '#FFD08A',
+                'btn_primary',
+                'play'
+            ).node.setPosition(120, -172);
+        } else {
+            createButton(
+                'SettingsDoneBtn',
+                panel,
+                '完成',
+                260,
+                64,
+                Colors.primary,
+                Colors.textMain,
+                24,
+                () => this.closeModal(),
+                '#FFD08A',
+                'btn_primary'
+            ).node.setPosition(0, -172);
+        }
+    }
+
+    private showStoryModal(): void {
+        const panel = this.clearAndShowModal(596, 610, '星核起源 · 拯救母星', Colors.secondary);
+
+        const box = createUINode('StoryTextBox', panel, 520, 388);
+        box.setPosition(0, 14);
+        drawRoundRect(box, 520, 388, 18, '#080E22E8', Colors.cardBorder, 2);
+
+        const story =
+            '遥远星域的蔚蓝母星，曾依靠「星核矩阵」维持生机与灯火。\n\n' +
+            '一场突如其来的星际磁暴震碎了母星的能量中枢，珍贵的菱形星核散落在四大星区：星际矿场、赛博都市、深空实验室与星际要塞。\n\n' +
+            '危机之下，履带机甲小队【星核奇兵】全员出动！指挥机器人沿星际轨道绕行突进，巧妙调度停机槽位，将散落的星核悉数回收。\n\n' +
+            '收集星核，修复母星，拯救世界！';
+
+        const storyLabel = createLabel('StoryContent', box, story, 19, '#E2E8F0', false, 468, 352, true);
+        storyLabel.lineHeight = 28;
+        storyLabel.horizontalAlign = Label.HorizontalAlign.LEFT;
+        storyLabel.verticalAlign = Label.VerticalAlign.TOP;
+        storyLabel.node.setPosition(0, -2);
+
+        createButton(
+            'StoryGoBtn',
+            panel,
+            '立即出击',
+            280,
+            66,
+            Colors.primary,
+            Colors.textMain,
+            24,
+            () => this.closeModal(),
+            '#FFD08A',
+            'btn_primary',
+            'play'
+        ).node.setPosition(0, -234);
+    }
+
+    private drawStarIcon(parent: Node, x: number, y: number, r: number, hex: string): void {
+        const node = createUINode('StarIcon', parent, r * 2.4, r * 2.4);
+        node.setPosition(x, y);
+        const g = node.addComponent(Graphics);
+        g.fillColor = new Color().fromHEX(hex);
+        for (let i = 0; i < 10; i++) {
+            const ang = (Math.PI / 2) + (i * Math.PI) / 5;
+            const rad = i % 2 === 0 ? r : r * 0.45;
+            const px = Math.cos(ang) * rad;
+            const py = Math.sin(ang) * rad;
+            if (i === 0) g.moveTo(px, py);
+            else g.lineTo(px, py);
+        }
+        g.close();
+        g.fill();
+    }
+
+    private drawMiniDiamond(g: Graphics, cx: number, cy: number, rx: number, ry: number, hex: string): void {
+        const c = new Color().fromHEX(hex);
+        c.a = 210;
+        g.moveTo(cx, cy + ry);
+        g.lineTo(cx + rx, cy);
+        g.lineTo(cx, cy - ry);
+        g.lineTo(cx - rx, cy);
+        g.close();
+        g.fillColor = c;
+        g.fill();
+        g.moveTo(cx, cy + ry);
+        g.lineTo(cx + rx * 0.5, cy);
+        g.lineTo(cx - rx, cy);
+        g.close();
+        g.fillColor = new Color(255, 255, 255, 110);
+        g.fill();
+    }
+
+    private drawAudioIcon(enabled: boolean): void {
+        const g = this.homeAudioIconGfx;
+        if (!g) return;
+        g.clear();
+        const col = enabled ? new Color().fromHEX(Colors.secondary) : new Color().fromHEX(Colors.textSub);
+        g.fillColor = col;
+        g.moveTo(-10, -4);
+        g.lineTo(-4, -4);
+        g.lineTo(3, -10);
+        g.lineTo(3, 10);
+        g.lineTo(-4, 4);
+        g.lineTo(-10, 4);
+        g.close();
+        g.fill();
+
+        if (enabled) {
+            g.strokeColor = col;
+            g.lineWidth = 2.2;
+            g.arc(4, 0, 5.5, -0.75, 0.75, false);
+            g.stroke();
+            g.arc(4, 0, 9.5, -0.75, 0.75, false);
+            g.stroke();
+        } else {
+            g.strokeColor = new Color().fromHEX(Colors.danger);
+            g.lineWidth = 2.6;
+            g.moveTo(-10, -10);
+            g.lineTo(11, 10);
+            g.stroke();
+        }
+    }
+
+    // =========================================================================
+    // 5. 主循环（首页机器人呼吸 + 局内连续流搬运）
+    // =========================================================================
+
+    protected update(dt: number): void {
+        this.animTime += dt;
+
+        if (this.toastTimer > 0) {
+            this.toastTimer -= dt;
+            if (this.toastTimer <= 0 && this.toastNode && this.toastNode.isValid) {
+                this.toastNode.active = false;
+            }
+        }
+        if (this.playHintTimer > 0) {
+            this.playHintTimer -= dt;
+            if (this.playHintTimer <= 0) {
+                this.clearPlayHint();
+            }
+        }
+
+        if (GameState.instance.phase === 'home') {
+            if (this.homeMascotNode && this.homeMascotNode.active) {
+                this.homeMascotNode.setPosition(0, this.homeMascotBaseY + 6 + Math.sin(this.animTime * 3.0) * 5);
+            }
+            return;
+        }
+
+        if (GameState.instance.phase === 'playing' && this.session && !this.session.finished) {
+            // 教学关：用跳动金色指针提示下一个可派出的队伍
+            if (this.session.isTutorial && this.tutorialPointerNode) {
+                const nextCol = this.board.queues.findIndex((q) => q.length > 0 && q[0] !== null);
+                if (nextCol >= 0) {
+                    const qp = this.board.getQueueItemWorldPos(nextCol, 0, this.queueTopY);
+                    this.tutorialPointerNode.active = true;
+                    this.tutorialPointerNode.setPosition(qp.x, qp.y + 42 + Math.sin(this.animTime * 6.5) * 6);
+                } else {
+                    this.tutorialPointerNode.active = false;
+                }
+            } else if (this.tutorialPointerNode && this.tutorialPointerNode.active) {
+                this.tutorialPointerNode.active = false;
+            }
+
+            const scaledDt = dt * this.speedMultiplier;
+            const dispatched = this.board.stepStreamDispatch(scaledDt, this.dockY);
+            const { boardChanged, delivered } = this.board.stepRunners(scaledDt, 280);
+            const fxActive = this.board.stepMagnetEffects(dt);
+            if (delivered > 0) {
+                AudioManager.playPickup();
+            }
+
+            if (this.magnetSelectMode && this.board.getMagnetCandidateSlotIndices().length === 0) {
+                this.setMagnetSelectMode(false);
+            }
+
+            if (
+                dispatched ||
+                boardChanged ||
+                delivered > 0 ||
+                fxActive ||
+                this.magnetSelectMode ||
+                this.board.runners.length > 0
+            ) {
+                this.redrawPlayScene();
+            }
+
+            if (this.board.isVictory()) {
+                this.handlePlayVictory();
+            } else if (!this.modalLayer.active && this.board.isStuckFailure()) {
+                this.handlePlayStuck();
+            }
+        }
+    }
+}

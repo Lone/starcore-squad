@@ -1,0 +1,1144 @@
+import { getSceneForLevel, MAX_DOCK_SLOTS, PlayMode, SceneId } from './GameTypes';
+import { CAMPAIGN_LEVELS, getCampaignLevel, PixelArtLevelDef } from './PixelArtLibrary';
+
+export interface GeneratedCell {
+    row: number;
+    col: number;
+    colorId: number;
+    colorHex: string;
+    hp: number; // 1 = 普通晶核, 2 = 冰封晶核（需搬 2 次）
+    maxHp: number;
+    state: 'present' | 'claimed' | 'removed';
+    claimedCount: number; // 已被在途机器人预约的搬运次数
+}
+
+export interface GeneratedQueueItem {
+    colorId: number;
+    colorHex: string;
+    capacity: number;
+    mystery: boolean; // 盲盒：后排隐藏颜色，到达第 1 排才揭晓
+    linkId: number;   // >0 表示连体双机（相邻两列同 linkId 绑定，需双空槽同上阵）
+}
+
+export interface GeneratedStage {
+    mode: PlayMode;
+    sceneId: SceneId;
+    levelOrWave: number;
+    patternName: string;
+    difficultyLabel: string;
+    rows: number;
+    cols: number;
+    initialSlots: number; // 普通关 4 槽，困难关 5 槽
+    maxSlots: number;     // 广告扩容上限 6 槽
+    cells: GeneratedCell[];
+    totalWork: number;    // 总搬运次数（含冰封晶核双倍）
+    queues: GeneratedQueueItem[][];
+}
+
+interface StageTune {
+    gridSize: number;
+    initialSlots: number;
+    minCap: number;
+    maxCap: number;
+    bgZones: number;
+    burialStrength: number; // 0..1 反序埋藏与门神占位强度
+    crossMergeProb: number; // 跨层合批制造半残占槽概率
+    targetRandomWinMax: number; // 闭眼乱点胜率目标上限
+    mysteryRatio: number;
+    iceRatio: number;
+    linkedPairs: number;
+    difficultyLabel: string;
+}
+
+const ZONE_COLOR_POOL = [
+    '#1E3A8A',
+    '#3B1D6E',
+    '#115E59',
+    '#4C1D95',
+    '#1E3A5F',
+    '#701A75',
+    '#0F4C81',
+    '#14532D',
+];
+
+function createRng(seed: number): () => number {
+    let s = seed >>> 0;
+    return () => {
+        s = (s + 0x6d2b79f5) >>> 0;
+        let t = Math.imul(s ^ (s >>> 15), 1 | s);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+}
+
+function hexToRgb(hex: string): [number, number, number] {
+    const clean = hex.replace('#', '');
+    const n = parseInt(clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean, 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function rgbDist(a: [number, number, number], b: [number, number, number]): number {
+    return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+}
+
+function clampNum(v: number, min: number, max: number): number {
+    return Math.max(min, Math.min(max, v));
+}
+
+/**
+ * 200 关平滑波浪递增曲线：
+ * - 宏观进度 t ∈ [0, 1] 驱动网格规模、障碍密度、埋藏深度与连体数量持续上升
+ * - 每 10 关一个节奏波浪（第 1 关缓冲，第 5 关小高峰，第 10 关守关高难）
+ */
+function getCampaignTune(levelNumber: number): StageTune {
+    const lv = Math.max(1, Math.min(200, levelNumber));
+    const t = (lv - 1) / 199;
+    const pos = ((lv - 1) % 10) + 1; // 1..10
+    const waveTable = [0, -0.07, -0.03, -0.01, 0.01, 0.04, 0.0, 0.02, 0.04, 0.06, 0.09];
+    const wave = lv === 1 ? -0.05 : waveTable[pos];
+    const isBoss = pos === 10;
+
+    const gridSize = lv <= 25 ? 16 : lv <= 75 ? 18 : lv <= 140 ? 20 : 22;
+    const initialSlots = lv <= 50 ? 4 : 5;
+
+    const baseMinCap = Math.round(6 + 2 * t + (isBoss ? -1 : 0));
+    const baseMaxCap = Math.round(16 + 12 * t + (isBoss ? -2 : pos === 1 ? 2 : 0));
+    const minCap = clampNum(baseMinCap, 5, 10);
+    const maxCap = clampNum(baseMaxCap, minCap + 8, 30);
+
+    const mysteryRatio = lv <= 2 ? 0 : Number(clampNum(0.10 + 0.26 * t + wave * 0.45, 0.08, 0.38).toFixed(2));
+    const iceRatio = lv <= 5 ? 0 : Number(clampNum(0.05 + 0.15 * t + wave * 0.35, 0.04, 0.22).toFixed(2));
+
+    let linkedPairs = 0;
+    if (lv >= 26) {
+        if (lv <= 90) {
+            linkedPairs = isBoss && lv >= 50 ? 2 : 1;
+        } else if (lv <= 160) {
+            linkedPairs = 2;
+        } else {
+            linkedPairs = 3;
+        }
+    }
+
+    const burialStrength =
+        lv <= 2
+            ? 0.58
+            : Number(clampNum(0.76 + 0.19 * t + wave * 0.35, 0.68, 0.96).toFixed(2));
+    const crossMergeProb = Number(clampNum(0.32 + 0.38 * t + wave * 0.40, 0.28, 0.74).toFixed(2));
+
+    let targetRandomWinMax = 0.05;
+    if (lv <= 2) targetRandomWinMax = 0.55;
+    else if (lv <= 5) targetRandomWinMax = 0.28;
+    else if (lv <= 10) targetRandomWinMax = 0.14;
+    else if (pos === 1) targetRandomWinMax = 0.12;
+    else if (isBoss) targetRandomWinMax = 0.02;
+
+    const tier =
+        lv <= 20
+            ? '入门'
+            : lv <= 50
+                ? '矿场进阶'
+                : lv <= 100
+                    ? '赛博挑战'
+                    : lv <= 150
+                        ? '量子精英'
+                        : '要塞终局';
+    const difficultyLabel = isBoss ? `${tier} ${gridSize}×${gridSize} · 守关` : `${tier} ${gridSize}×${gridSize}`;
+
+    return {
+        gridSize,
+        initialSlots,
+        minCap,
+        maxCap,
+        bgZones: 4,
+        burialStrength,
+        crossMergeProb,
+        targetRandomWinMax,
+        mysteryRatio,
+        iceRatio,
+        linkedPairs,
+        difficultyLabel,
+    };
+}
+
+function getEndlessTune(wave: number): StageTune {
+    const high = wave >= 4;
+    return {
+        gridSize: high ? 24 : 22,
+        initialSlots: 5,
+        minCap: 8,
+        maxCap: 28,
+        bgZones: 4,
+        burialStrength: 0.95,
+        crossMergeProb: 0.70,
+        targetRandomWinMax: 0.05,
+        mysteryRatio: 0.35,
+        iceRatio: 0.18,
+        linkedPairs: high ? 3 : 2,
+        difficultyLabel: high ? '裂隙 24×24' : '无尽 22×22',
+    };
+}
+
+function pickDistinctZoneColors(
+    baseHex: string,
+    fgHexes: string[],
+    count: number
+): string[] {
+    const picked: string[] = [baseHex];
+    const pickedRgbs: Array<[number, number, number]> = [hexToRgb(baseHex)];
+    const fgRgbs = fgHexes.map(hexToRgb);
+
+    for (const [minFg, minZone] of [
+        [62, 42],
+        [45, 32],
+        [24, 18],
+    ]) {
+        for (const cand of ZONE_COLOR_POOL) {
+            if (picked.length >= count) return picked;
+            if (picked.includes(cand)) continue;
+            const cRgb = hexToRgb(cand);
+            const okFg = fgRgbs.every((fg) => rgbDist(cRgb, fg) >= minFg);
+            const okZone = pickedRgbs.every((z) => rgbDist(cRgb, z) >= minZone);
+            if (okFg && okZone) {
+                picked.push(cand);
+                pickedRgbs.push(cRgb);
+            }
+        }
+    }
+
+    // 极端情况下兜底补齐
+    for (const cand of ZONE_COLOR_POOL) {
+        if (picked.length >= count) break;
+        if (!picked.includes(cand)) picked.push(cand);
+    }
+    return picked;
+}
+
+/**
+ * 方案 B：采样至目标行列，并对大面积背景色自动分区成 3~4 种深宝石色块，
+ * 打破“单色机甲一扫全图解锁”，同时保持前景像素画轮廓鲜明易辨认。
+ */
+function samplePatternWithZones(
+    pattern: PixelArtLevelDef,
+    targetSize: number,
+    bgZones: number
+): {
+    rows: number;
+    cols: number;
+    paletteHex: string[];
+    gridColorIds: number[][];
+} {
+    const srcRows = pattern.grid.length;
+    const srcCols = pattern.grid[0].length;
+    const charToId = new Map<string, number>();
+    const paletteHex: string[] = [];
+
+    const gridColorIds: number[][] = [];
+    for (let r = 0; r < targetSize; r++) {
+        const sr = Math.min(srcRows - 1, Math.floor((r * srcRows) / targetSize));
+        const rowArr: number[] = [];
+        for (let c = 0; c < targetSize; c++) {
+            const sc = Math.min(srcCols - 1, Math.floor((c * srcCols) / targetSize));
+            const ch = pattern.grid[sr][sc];
+            let cid = charToId.get(ch);
+            if (cid === undefined) {
+                cid = paletteHex.length;
+                charToId.set(ch, cid);
+                paletteHex.push(pattern.palette[ch] || '#38BDF8');
+            }
+            rowArr.push(cid);
+        }
+        gridColorIds.push(rowArr);
+    }
+
+    if (bgZones >= 2) {
+        // 统计外圈主导背景色
+        const perimCount = new Map<number, number>();
+        let totalBg = 0;
+        for (let r = 0; r < targetSize; r++) {
+            for (let c = 0; c < targetSize; c++) {
+                if (r === 0 || r === targetSize - 1 || c === 0 || c === targetSize - 1) {
+                    const cid = gridColorIds[r][c];
+                    perimCount.set(cid, (perimCount.get(cid) || 0) + 1);
+                }
+            }
+        }
+        let bgCid = -1;
+        let maxPerim = -1;
+        perimCount.forEach((cnt, cid) => {
+            if (cnt > maxPerim) {
+                maxPerim = cnt;
+                bgCid = cid;
+            }
+        });
+        if (bgCid >= 0) {
+            for (let r = 0; r < targetSize; r++) {
+                for (let c = 0; c < targetSize; c++) {
+                    if (gridColorIds[r][c] === bgCid) totalBg += 1;
+                }
+            }
+        }
+
+        if (bgCid >= 0 && totalBg / (targetSize * targetSize) >= 0.28) {
+            const fgHexes = paletteHex.filter((_, idx) => idx !== bgCid);
+            const zoneColors = pickDistinctZoneColors(paletteHex[bgCid], fgHexes, bgZones);
+            const zoneIds: number[] = [bgCid];
+            for (let z = 1; z < zoneColors.length; z++) {
+                zoneIds.push(paletteHex.length);
+                paletteHex.push(zoneColors[z]);
+            }
+
+            const mid = targetSize / 2;
+            for (let r = 0; r < targetSize; r++) {
+                for (let c = 0; c < targetSize; c++) {
+                    if (gridColorIds[r][c] !== bgCid) continue;
+                    // 阶梯斜向分界，视觉更科幻立体
+                    const shift = (r % 2 === 0 ? 0.5 : -0.5);
+                    let zoneIdx = 0;
+                    if (bgZones === 3) {
+                        if (r < mid - 1) {
+                            zoneIdx = 0;
+                        } else {
+                            zoneIdx = c + shift < mid ? 1 : 2;
+                        }
+                    } else {
+                        const top = r < mid;
+                        const left = c + shift < mid;
+                        zoneIdx = top ? (left ? 0 : 1) : left ? 2 : 3;
+                    }
+                    gridColorIds[r][c] = zoneIds[Math.min(zoneIdx, zoneIds.length - 1)];
+                }
+            }
+        }
+    }
+
+    return { rows: targetSize, cols: targetSize, paletteHex, gridColorIds };
+}
+
+function computeReachableEmptyFlat(hp: Uint8Array, rows: number, cols: number): Uint8Array {
+    const total = rows * cols;
+    const reach = new Uint8Array(total);
+    const queue = new Int32Array(total);
+    let head = 0;
+    let tail = 0;
+    const lastRowBase = (rows - 1) * cols;
+    for (let c = 0; c < cols; c++) {
+        const idx = lastRowBase + c;
+        if (hp[idx] <= 0) {
+            reach[idx] = 1;
+            queue[tail++] = idx;
+        }
+    }
+    while (head < tail) {
+        const cur = queue[head++];
+        const r = Math.floor(cur / cols);
+        const c = cur - r * cols;
+        if (r > 0) {
+            const ni = cur - cols;
+            if (!reach[ni] && hp[ni] <= 0) {
+                reach[ni] = 1;
+                queue[tail++] = ni;
+            }
+        }
+        if (r < rows - 1) {
+            const ni = cur + cols;
+            if (!reach[ni] && hp[ni] <= 0) {
+                reach[ni] = 1;
+                queue[tail++] = ni;
+            }
+        }
+        if (c > 0) {
+            const ni = cur - 1;
+            if (!reach[ni] && hp[ni] <= 0) {
+                reach[ni] = 1;
+                queue[tail++] = ni;
+            }
+        }
+        if (c < cols - 1) {
+            const ni = cur + 1;
+            if (!reach[ni] && hp[ni] <= 0) {
+                reach[ni] = 1;
+                queue[tail++] = ni;
+            }
+        }
+    }
+    return reach;
+}
+
+function expandReachableFrom(
+    hp: Uint8Array,
+    reach: Uint8Array,
+    rows: number,
+    cols: number,
+    r: number,
+    c: number
+): void {
+    const startIdx = r * cols + c;
+    if (reach[startIdx] || hp[startIdx] > 0) return;
+    let touches = r === rows - 1;
+    if (!touches && r > 0 && reach[startIdx - cols]) touches = true;
+    if (!touches && r < rows - 1 && reach[startIdx + cols]) touches = true;
+    if (!touches && c > 0 && reach[startIdx - 1]) touches = true;
+    if (!touches && c < cols - 1 && reach[startIdx + 1]) touches = true;
+    if (!touches) return;
+
+    const queue: number[] = [startIdx];
+    reach[startIdx] = 1;
+    for (let head = 0; head < queue.length; head++) {
+        const cur = queue[head];
+        const cr = Math.floor(cur / cols);
+        const cc = cur - cr * cols;
+        if (cr > 0) {
+            const ni = cur - cols;
+            if (!reach[ni] && hp[ni] <= 0) {
+                reach[ni] = 1;
+                queue.push(ni);
+            }
+        }
+        if (cr < rows - 1) {
+            const ni = cur + cols;
+            if (!reach[ni] && hp[ni] <= 0) {
+                reach[ni] = 1;
+                queue.push(ni);
+            }
+        }
+        if (cc > 0) {
+            const ni = cur - 1;
+            if (!reach[ni] && hp[ni] <= 0) {
+                reach[ni] = 1;
+                queue.push(ni);
+            }
+        }
+        if (cc < cols - 1) {
+            const ni = cur + 1;
+            if (!reach[ni] && hp[ni] <= 0) {
+                reach[ni] = 1;
+                queue.push(ni);
+            }
+        }
+    }
+}
+
+function isExposedFromBottom(
+    hp: Uint8Array,
+    reach: Uint8Array,
+    rows: number,
+    cols: number,
+    r: number,
+    c: number
+): boolean {
+    const idx = r * cols + c;
+    if (hp[idx] <= 0) return false;
+    if (r === rows - 1) return true;
+    if (r > 0 && reach[idx - cols]) return true;
+    if (r < rows - 1 && reach[idx + cols]) return true;
+    if (c > 0 && reach[idx - 1]) return true;
+    if (c < cols - 1 && reach[idx + 1]) return true;
+    return false;
+}
+
+function computeInitialExposedCounts(
+    rows: number,
+    cols: number,
+    cells: GeneratedCell[]
+): Map<number, number> {
+    const map = new Map<number, number>();
+    const lastRowBase = (rows - 1) * cols;
+    for (let c = 0; c < cols; c++) {
+        const cid = cells[lastRowBase + c].colorId;
+        map.set(cid, (map.get(cid) || 0) + 1);
+    }
+    return map;
+}
+
+interface RawBatch {
+    colorId: number;
+    colorHex: string;
+    capacity: number;
+    rank: number;
+}
+
+/**
+ * 逆向剥层生成批次 + 跨层同色合批，确保容量 100% 守恒且具备“半残占槽”博弈
+ */
+function buildPeelBatches(
+    rows: number,
+    cols: number,
+    gridRef: GeneratedCell[][],
+    paletteHex: string[],
+    totalWork: number,
+    tune: StageTune,
+    rng: () => number
+): RawBatch[] {
+    const simHpFlat = new Uint8Array(rows * cols);
+    for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+            simHpFlat[r * cols + c] = gridRef[r][c].hp;
+        }
+    }
+    const reach = computeReachableEmptyFlat(simHpFlat, rows, cols);
+
+    const raw: Array<{ colorId: number; colorHex: string; capacity: number }> = [];
+    let simRemaining = totalWork;
+
+    while (simRemaining > 0) {
+        const exposedByColor = new Map<number, number>();
+        for (let r = 0; r < rows; r++) {
+            for (let c = 0; c < cols; c++) {
+                if (!isExposedFromBottom(simHpFlat, reach, rows, cols, r, c)) continue;
+                const cid = gridRef[r][c].colorId;
+                exposedByColor.set(cid, (exposedByColor.get(cid) || 0) + 1);
+            }
+        }
+
+        const availColors = Array.from(exposedByColor.keys());
+        if (availColors.length === 0) break;
+
+        availColors.sort((a, b) => (exposedByColor.get(b) || 0) - (exposedByColor.get(a) || 0));
+        // 降低永远选最大暴露色的倾向，增加颜色切换层次
+        const pickIdx = rng() < 0.48 ? 0 : Math.floor(rng() * Math.min(4, availColors.length));
+        const chosenColor = availColors[pickIdx];
+
+        const targetCap = tune.minCap + Math.floor(rng() * (tune.maxCap - tune.minCap + 1));
+        let eaten = 0;
+
+        while (eaten < targetCap && simRemaining > 0) {
+            let picked: { r: number; c: number } | null = null;
+            for (let r = rows - 1; r >= 0 && !picked; r--) {
+                for (let c = 0; c < cols; c++) {
+                    if (
+                        gridRef[r][c].colorId === chosenColor &&
+                        isExposedFromBottom(simHpFlat, reach, rows, cols, r, c)
+                    ) {
+                        picked = { r, c };
+                        break;
+                    }
+                }
+            }
+            if (!picked) break;
+            const pIdx = picked.r * cols + picked.c;
+            simHpFlat[pIdx] -= 1;
+            if (simHpFlat[pIdx] <= 0) {
+                expandReachableFrom(simHpFlat, reach, rows, cols, picked.r, picked.c);
+            }
+            eaten += 1;
+            simRemaining -= 1;
+        }
+
+        if (eaten > 0) {
+            raw.push({
+                colorId: chosenColor,
+                colorHex: paletteHex[chosenColor],
+                capacity: eaten,
+            });
+        }
+    }
+
+    // 合并相邻同色过小编队
+    const merged: Array<{ colorId: number; colorHex: string; capacity: number }> = [];
+    for (const b of raw) {
+        const last = merged[merged.length - 1];
+        if (last && last.colorId === b.colorId && last.capacity + b.capacity <= tune.maxCap) {
+            last.capacity += b.capacity;
+        } else {
+            merged.push({ ...b });
+        }
+    }
+
+    // 跨层合批：将部分相隔不远的同色批次提前合并，制造“当下吃不完会半残占槽”的抉择
+    if (tune.crossMergeProb > 0) {
+        for (let i = 0; i < merged.length; i++) {
+            if (rng() > tune.crossMergeProb) continue;
+            for (let j = i + 2; j < Math.min(merged.length, i + 7); j++) {
+                if (
+                    merged[j].colorId === merged[i].colorId &&
+                    merged[i].capacity + merged[j].capacity <= tune.maxCap
+                ) {
+                    merged[i].capacity += merged[j].capacity;
+                    merged.splice(j, 1);
+                    break;
+                }
+            }
+        }
+    }
+
+    return merged.map((b, rank) => ({ ...b, rank }));
+}
+
+/**
+ * 反序埋藏 + 门神占位队列排布：
+ * - 第 1 排刻意混入 2~3 台“深层门神/半残陷阱”，把急需解锁外圈的机甲埋在第 2~3 排
+ * - 强迫玩家规划挖掘顺序与槽位腾挪
+ */
+function buildBuriedQueues(
+    batches: RawBatch[],
+    initialExposed: Map<number, number>,
+    tune: StageTune,
+    rng: () => number,
+    queueColumns = 4
+): GeneratedQueueItem[][] {
+    const queues: GeneratedQueueItem[][] = Array.from({ length: queueColumns }, () => []);
+    const pool = batches.map((b) => ({ ...b }));
+    const isBlocker = (b: RawBatch): boolean => {
+        const exp = initialExposed.get(b.colorId) || 0;
+        return exp === 0 || b.capacity > exp;
+    };
+
+    // 第 1 排构造：仅放 1 台（高难）或 2 台（入门）可立刻清空的外圈机甲，其余放门神/半残陷阱
+    const clearableNowCount = tune.burialStrength >= 0.72 ? 1 : 2;
+    let placedClearable = 0;
+    const row0: Array<RawBatch | null> = new Array(queueColumns).fill(null);
+
+    for (let c = 0; c < queueColumns && pool.length > 0; c++) {
+        if (placedClearable < clearableNowCount) {
+            const idx = pool.findIndex((b) => !isBlocker(b) && b.rank <= 6);
+            if (idx >= 0) {
+                row0[c] = pool.splice(idx, 1)[0];
+                placedClearable += 1;
+                continue;
+            }
+        }
+        // 优先挑 0 暴露的纯深层门神，其次挑高 rank 或半残陷阱
+        let bestIdx = -1;
+        const deepPoolEnd = Math.min(pool.length, Math.max(16, Math.floor(pool.length * 0.75)));
+        for (let i = deepPoolEnd - 1; i >= 0; i--) {
+            const exp = initialExposed.get(pool[i].colorId) || 0;
+            if (exp === 0) {
+                bestIdx = i;
+                break;
+            }
+        }
+        if (bestIdx < 0) {
+            for (let i = deepPoolEnd - 1; i >= 0; i--) {
+                if (isBlocker(pool[i])) {
+                    bestIdx = i;
+                    break;
+                }
+            }
+        }
+        if (bestIdx < 0) {
+            bestIdx = Math.min(pool.length - 1, Math.floor(rng() * Math.min(pool.length, 10)));
+        }
+        row0[c] = pool.splice(bestIdx, 1)[0];
+    }
+
+    // 打乱第 1 排 4 列位置，避免门神永远固定在右侧
+    for (let i = row0.length - 1; i > 0; i--) {
+        const j = Math.floor(rng() * (i + 1));
+        const tmp = row0[i];
+        row0[i] = row0[j];
+        row0[j] = tmp;
+    }
+
+    for (let c = 0; c < queueColumns; c++) {
+        const item = row0[c];
+        if (!item) continue;
+        queues[c].push({
+            colorId: item.colorId,
+            colorHex: item.colorHex,
+            capacity: item.capacity,
+            mystery: false, // 第 1 排必须可见
+            linkId: 0,
+        });
+    }
+
+    // 后续层级：使用更宽的前瞻窗口深度反序错位，确保中后段也持续产生挖掘依赖
+    const windowSize = tune.burialStrength >= 0.88 ? 20 : tune.burialStrength >= 0.72 ? 15 : 10;
+    while (pool.length > 0) {
+        const colOrder = [0, 1, 2, 3].sort((a, b) => queues[a].length - queues[b].length);
+        const pickCol = rng() < 0.72 ? colOrder[0] : colOrder[Math.min(1, colOrder.length - 1)];
+        const depth = queues[pickCol].length;
+
+        const w = Math.min(pool.length, windowSize);
+        let chosenIdx = 0;
+        if (depth === 1 && rng() < tune.burialStrength) {
+            // 第 2 排刻意混入深层门神与早期解锁机甲（制造“必须先挖两步才能开路”）
+            chosenIdx = rng() < 0.45 ? 0 : Math.floor(rng() * w);
+        } else if (rng() < tune.burialStrength) {
+            // 偏向窗口中后段随机抽取，打散顺位
+            chosenIdx = Math.min(pool.length - 1, Math.floor((0.25 + rng() * 0.75) * w));
+        } else {
+            chosenIdx = Math.floor(rng() * Math.min(w, 4));
+        }
+        const batch = pool.splice(chosenIdx, 1)[0];
+        const isMystery = depth >= 1 && tune.mysteryRatio > 0 && rng() < tune.mysteryRatio;
+
+        queues[pickCol].push({
+            colorId: batch.colorId,
+            colorHex: batch.colorHex,
+            capacity: batch.capacity,
+            mystery: isMystery,
+            linkId: 0,
+        });
+    }
+
+    // 复杂关卡（4槽起）在相邻两列绑定连体双机
+    if (tune.linkedPairs > 0 && tune.initialSlots >= 4) {
+        let nextLinkId = 1;
+        for (let p = 0; p < tune.linkedPairs; p++) {
+            const colA = p % (queueColumns - 1);
+            const colB = colA + 1;
+            const depth = 1 + Math.floor(p / (queueColumns - 1));
+            if (
+                queues[colA][depth] &&
+                queues[colB][depth] &&
+                queues[colA][depth].linkId === 0 &&
+                queues[colB][depth].linkId === 0
+            ) {
+                queues[colA][depth].linkId = nextLinkId;
+                queues[colB][depth].linkId = nextLinkId;
+                queues[colA][depth].mystery = false;
+                queues[colB][depth].mystery = false;
+                nextLinkId += 1;
+            }
+        }
+    }
+
+    return queues;
+}
+
+function buildLightFallbackQueues(
+    batches: RawBatch[],
+    tune: StageTune,
+    rng: () => number,
+    queueColumns = 4
+): GeneratedQueueItem[][] {
+    const queues: GeneratedQueueItem[][] = Array.from({ length: queueColumns }, () => []);
+    for (let i = 0; i < batches.length; i++) {
+        const colOrder = [0, 1, 2, 3].sort((a, b) => queues[a].length - queues[b].length);
+        const pickCol = rng() < 0.72 ? colOrder[0] : colOrder[Math.min(1, colOrder.length - 1)];
+        const depth = queues[pickCol].length;
+        const isMystery = depth >= 1 && tune.mysteryRatio > 0 && rng() < tune.mysteryRatio;
+        queues[pickCol].push({
+            colorId: batches[i].colorId,
+            colorHex: batches[i].colorHex,
+            capacity: batches[i].capacity,
+            mystery: isMystery,
+            linkId: 0,
+        });
+    }
+    return queues;
+}
+
+// =========================================================================
+// 快速策略求解器 & 闭眼乱点胜率评估器
+// =========================================================================
+
+interface SimDockBot {
+    colorId: number;
+    rem: number;
+    linkId: number;
+}
+
+interface SimState {
+    hp: Uint8Array;
+    remWork: number;
+    dock: SimDockBot[];
+    qHeads: Int16Array;
+    score: number;
+}
+
+function cleanupSimDock(dock: SimDockBot[]): void {
+    const remove = new Set<number>();
+    for (let i = 0; i < dock.length; i++) {
+        const b = dock[i];
+        if (b.rem > 0) continue;
+        if (b.linkId > 0) {
+            const partnerIdx = dock.findIndex((other, idx) => idx !== i && other.linkId === b.linkId);
+            if (partnerIdx >= 0 && dock[partnerIdx].rem > 0) continue;
+            if (partnerIdx >= 0) remove.add(partnerIdx);
+        }
+        remove.add(i);
+    }
+    if (remove.size === 0) return;
+    const kept = dock.filter((_, idx) => !remove.has(idx));
+    dock.length = 0;
+    for (const k of kept) dock.push(k);
+}
+
+function drainSimState(
+    st: SimState,
+    rows: number,
+    cols: number,
+    cellColors: Uint8Array
+): void {
+    const hp = st.hp;
+    const total = rows * cols;
+    const reach = computeReachableEmptyFlat(hp, rows, cols);
+    let progressed = true;
+    while (progressed && st.dock.length > 0 && st.remWork > 0) {
+        progressed = false;
+        // 构建当前槽内需搬颜色集合
+        const activeColors = new Map<number, SimDockBot>();
+        for (const b of st.dock) {
+            if (b.rem > 0 && !activeColors.has(b.colorId)) {
+                activeColors.set(b.colorId, b);
+            }
+        }
+        if (activeColors.size === 0) {
+            cleanupSimDock(st.dock);
+            break;
+        }
+        for (let idx = total - 1; idx >= 0; idx--) {
+            if (hp[idx] <= 0) continue;
+            const bot = activeColors.get(cellColors[idx]);
+            if (!bot) continue;
+            const r = Math.floor(idx / cols);
+            const c = idx - r * cols;
+            if (!isExposedFromBottom(hp, reach, rows, cols, r, c)) continue;
+            hp[idx] -= 1;
+            if (hp[idx] <= 0) {
+                expandReachableFrom(hp, reach, rows, cols, r, c);
+            }
+            st.remWork -= 1;
+            bot.rem -= 1;
+            progressed = true;
+            if (bot.rem <= 0) {
+                activeColors.delete(bot.colorId);
+                cleanupSimDock(st.dock);
+                // 同色可能还有第二台在槽内
+                const nextSame = st.dock.find((b) => b.rem > 0 && b.colorId === cellColors[idx]);
+                if (nextSame) activeColors.set(nextSame.colorId, nextSame);
+            }
+        }
+    }
+}
+
+function getValidMoves(
+    queues: GeneratedQueueItem[][],
+    qHeads: Int16Array,
+    emptySlots: number
+): Array<{ cols: number[] }> {
+    const moves: Array<{ cols: number[] }> = [];
+    const seenLinks = new Set<number>();
+    for (let c = 0; c < queues.length; c++) {
+        const hi = qHeads[c];
+        if (hi >= queues[c].length) continue;
+        const head = queues[c][hi];
+        if (head.linkId > 0) {
+            if (seenLinks.has(head.linkId)) continue;
+            if (emptySlots < 2) continue;
+            const pCol = queues.findIndex(
+                (q, idx) => idx !== c && qHeads[idx] < q.length && q[qHeads[idx]].linkId === head.linkId
+            );
+            if (pCol >= 0) {
+                seenLinks.add(head.linkId);
+                moves.push({ cols: [c, pCol] });
+            }
+        } else if (emptySlots >= 1) {
+            moves.push({ cols: [c] });
+        }
+    }
+    return moves;
+}
+
+export function canSolveStage(
+    rows: number,
+    cols: number,
+    cells: GeneratedCell[],
+    queues: GeneratedQueueItem[][],
+    initialSlots: number,
+    maxExpanded = 320
+): boolean {
+    const total = rows * cols;
+    const initHp = new Uint8Array(total);
+    const cellColors = new Uint8Array(total);
+    let totalWork = 0;
+    for (let i = 0; i < total; i++) {
+        initHp[i] = cells[i].hp;
+        cellColors[i] = cells[i].colorId;
+        totalWork += cells[i].hp;
+    }
+
+    const start: SimState = {
+        hp: initHp,
+        remWork: totalWork,
+        dock: [],
+        qHeads: new Int16Array(queues.length),
+        score: 0,
+    };
+
+    const visited = new Set<string>();
+    const frontier: SimState[] = [start];
+    let expanded = 0;
+
+    while (frontier.length > 0 && expanded < maxExpanded) {
+        frontier.sort((a, b) => b.score - a.score);
+        const cur = frontier.shift()!;
+        expanded += 1;
+
+        if (cur.remWork === 0) return true;
+
+        const key =
+            `${cur.qHeads[0]},${cur.qHeads[1]},${cur.qHeads[2]},${cur.qHeads[3]}|` +
+            cur.dock.map((d) => `${d.colorId}:${d.rem}`).sort().join(',');
+        if (visited.has(key)) continue;
+        visited.add(key);
+
+        const emptySlots = initialSlots - cur.dock.length;
+        const moves = getValidMoves(queues, cur.qHeads, emptySlots);
+        for (const mv of moves) {
+            const nextHp = new Uint8Array(cur.hp);
+            const nextDock = cur.dock.map((d) => ({ ...d }));
+            const nextHeads = new Int16Array(cur.qHeads);
+            const beforeWork = cur.remWork;
+
+            for (const colIdx of mv.cols) {
+                const it = queues[colIdx][nextHeads[colIdx]];
+                nextHeads[colIdx] += 1;
+                nextDock.push({ colorId: it.colorId, rem: it.capacity, linkId: it.linkId });
+            }
+
+            const nxt: SimState = {
+                hp: nextHp,
+                remWork: beforeWork,
+                dock: nextDock,
+                qHeads: nextHeads,
+                score: 0,
+            };
+            drainSimState(nxt, rows, cols, cellColors);
+            if (nxt.remWork === 0) return true;
+
+            const emptyAfter = initialSlots - nxt.dock.length;
+            const cleared = beforeWork - nxt.remWork;
+            // 优先保留空槽更多、进度更远的状态
+            nxt.score = (totalWork - nxt.remWork) * 3 + emptyAfter * 45 + (cleared > 0 ? 18 : -10);
+            frontier.push(nxt);
+        }
+
+        if (frontier.length > 160) {
+            frontier.sort((a, b) => b.score - a.score);
+            frontier.length = 160;
+        }
+    }
+    return false;
+}
+
+export function estimateRandomWinRate(
+    rows: number,
+    cols: number,
+    cells: GeneratedCell[],
+    queues: GeneratedQueueItem[][],
+    initialSlots: number,
+    trials: number,
+    rng: () => number
+): number {
+    const total = rows * cols;
+    const baseHp = new Uint8Array(total);
+    const cellColors = new Uint8Array(total);
+    let totalWork = 0;
+    for (let i = 0; i < total; i++) {
+        baseHp[i] = cells[i].hp;
+        cellColors[i] = cells[i].colorId;
+        totalWork += cells[i].hp;
+    }
+
+    let wins = 0;
+    for (let t = 0; t < trials; t++) {
+        const st: SimState = {
+            hp: new Uint8Array(baseHp),
+            remWork: totalWork,
+            dock: [],
+            qHeads: new Int16Array(queues.length),
+            score: 0,
+        };
+        let guard = 0;
+        while (st.remWork > 0 && guard < 220) {
+            guard += 1;
+            const moves = getValidMoves(queues, st.qHeads, initialSlots - st.dock.length);
+            if (moves.length === 0) break;
+            const pick = moves[Math.floor(rng() * moves.length)];
+            for (const colIdx of pick.cols) {
+                const it = queues[colIdx][st.qHeads[colIdx]];
+                st.qHeads[colIdx] += 1;
+                st.dock.push({ colorId: it.colorId, rem: it.capacity, linkId: it.linkId });
+            }
+            drainSimState(st, rows, cols, cellColors);
+        }
+        if (st.remWork === 0) wins += 1;
+    }
+    return wins / Math.max(1, trials);
+}
+
+function buildStage(
+    mode: PlayMode,
+    sceneId: SceneId,
+    levelOrWave: number,
+    pattern: PixelArtLevelDef,
+    tune: StageTune
+): GeneratedStage {
+    const baseSeed =
+        mode === 'campaign'
+            ? (levelOrWave * 2654435761) >>> 0
+            : ((levelOrWave + 999) * 1597334677) >>> 0;
+    const rng = createRng(baseSeed);
+
+    const { rows, cols, paletteHex, gridColorIds } = samplePatternWithZones(
+        pattern,
+        tune.gridSize,
+        tune.bgZones
+    );
+
+    const cells: GeneratedCell[] = [];
+    const gridRef: GeneratedCell[][] = [];
+    let totalWork = 0;
+
+    for (let r = 0; r < rows; r++) {
+        const rowArr: GeneratedCell[] = [];
+        for (let c = 0; c < cols; c++) {
+            const cid = gridColorIds[r][c];
+            const isInner = r >= 2 && r <= rows - 3 && c >= 2 && c <= cols - 3;
+            const isIce = isInner && tune.iceRatio > 0 && rng() < tune.iceRatio;
+            const hp = isIce ? 2 : 1;
+            totalWork += hp;
+            const cell: GeneratedCell = {
+                row: r,
+                col: c,
+                colorId: cid,
+                colorHex: paletteHex[cid],
+                hp,
+                maxHp: hp,
+                state: 'present',
+                claimedCount: 0,
+            };
+            cells.push(cell);
+            rowArr.push(cell);
+        }
+        gridRef.push(rowArr);
+    }
+
+    const batches = buildPeelBatches(rows, cols, gridRef, paletteHex, totalWork, tune, rng);
+    const initialExposed = computeInitialExposedCounts(rows, cols, cells);
+
+    let bestQueues: GeneratedQueueItem[][] | null = null;
+    let bestWinRate = 2;
+
+    // 阶段 1：高强度反序埋藏；若个别关卡全部超限未过求解器，自动降档到中度埋藏而非退回送分顺排
+    for (const [strengthScale, attempts] of [
+        [1.0, 18],
+        [0.65, 12],
+    ]) {
+        const effTune: StageTune =
+            strengthScale === 1.0
+                ? tune
+                : { ...tune, burialStrength: Math.max(0.42, tune.burialStrength * strengthScale) };
+        for (let attempt = 0; attempt < attempts; attempt++) {
+            const attemptRng = createRng(
+                (baseSeed + attempt * 1013904223 + Math.round(strengthScale * 97)) >>> 0
+            );
+            const candQueues = buildBuriedQueues(batches, initialExposed, effTune, attemptRng, 4);
+            if (!canSolveStage(rows, cols, cells, candQueues, tune.initialSlots, 450)) {
+                continue;
+            }
+            const winRate = estimateRandomWinRate(
+                rows,
+                cols,
+                cells,
+                candQueues,
+                tune.initialSlots,
+                16,
+                attemptRng
+            );
+            if (winRate < bestWinRate) {
+                bestWinRate = winRate;
+                bestQueues = candQueues;
+            }
+            if (winRate <= tune.targetRandomWinMax) {
+                bestQueues = candQueues;
+                break;
+            }
+        }
+        if (bestQueues && bestWinRate <= tune.targetRandomWinMax) {
+            break;
+        }
+    }
+
+    if (!bestQueues) {
+        bestQueues = buildLightFallbackQueues(batches, tune, rng, 4);
+    }
+
+    return {
+        mode,
+        sceneId,
+        levelOrWave,
+        patternName: pattern.name,
+        difficultyLabel: tune.difficultyLabel,
+        rows,
+        cols,
+        initialSlots: tune.initialSlots,
+        maxSlots: MAX_DOCK_SLOTS,
+        cells,
+        totalWork,
+        queues: bestQueues,
+    };
+}
+
+export function generateCampaignStage(levelNumber: number): GeneratedStage {
+    const pattern = getCampaignLevel(levelNumber);
+    const scene = getSceneForLevel(levelNumber);
+    const tune = getCampaignTune(levelNumber);
+    return buildStage('campaign', scene.id, levelNumber, pattern, tune);
+}
+
+export function generateEndlessStage(wave: number): GeneratedStage {
+    const seed = ((wave + 777) * 2246822519) >>> 0;
+    const rng = createRng(seed);
+    const pattern = CAMPAIGN_LEVELS[Math.floor(rng() * CAMPAIGN_LEVELS.length)];
+    const tune = getEndlessTune(wave);
+    return buildStage('endless', pattern.sceneId, wave, pattern, tune);
+}
+
+/**
+ * 首次进入游戏的新手教学关：
+ * 8×6 彩虹星核矩阵（4 色各 12 颗，从底部到顶部层层递进）+ 4 个调度槽位 + 4 支对应小队。
+ * 数学上无论玩家以 4! = 24 种任意顺序乱点，底部色层必然先被清开并带动上方颜色逐层通关，100% 不会卡死。
+ */
+export function generateTutorialStage(): GeneratedStage {
+    const rows = 8;
+    const cols = 6;
+    const bands: Array<{ colorId: number; hex: string }> = [
+        { colorId: 3, hex: '#F472B6' }, // 顶层：珊瑚粉 (row 0-1)
+        { colorId: 2, hex: '#FACC15' }, // 中上：星辉金 (row 2-3)
+        { colorId: 1, hex: '#34D399' }, // 中下：翡翠绿 (row 4-5)
+        { colorId: 0, hex: '#38BDF8' }, // 底部入口：极光蓝 (row 6-7)
+    ];
+
+    const cells: GeneratedCell[] = [];
+    for (let r = 0; r < rows; r++) {
+        const band = bands[Math.floor(r / 2)];
+        for (let c = 0; c < cols; c++) {
+            cells.push({
+                row: r,
+                col: c,
+                colorId: band.colorId,
+                colorHex: band.hex,
+                hp: 1,
+                maxHp: 1,
+                state: 'present',
+                claimedCount: 0,
+            });
+        }
+    }
+
+    const queues: GeneratedQueueItem[][] = [
+        [{ colorId: 0, colorHex: '#38BDF8', capacity: 12, mystery: false, linkId: 0 }],
+        [{ colorId: 1, colorHex: '#34D399', capacity: 12, mystery: false, linkId: 0 }],
+        [{ colorId: 2, colorHex: '#FACC15', capacity: 12, mystery: false, linkId: 0 }],
+        [{ colorId: 3, colorHex: '#F472B6', capacity: 12, mystery: false, linkId: 0 }],
+    ];
+
+    return {
+        mode: 'campaign',
+        sceneId: 'star_mine',
+        levelOrWave: 0,
+        patternName: '彩虹星核',
+        difficultyLabel: '新手教学',
+        rows,
+        cols,
+        initialSlots: 4,
+        maxSlots: MAX_DOCK_SLOTS,
+        cells,
+        totalWork: cells.length,
+        queues,
+    };
+}

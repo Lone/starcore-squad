@@ -1,0 +1,17 @@
+{
+  "ver": "1.2.0",
+  "importer": "directory",
+  "imported": true,
+  "uuid": "b05388e4-8e59-437a-9894-74ae3a1af472",
+  "files": [],
+  "subMetas": {},
+  "userData": {
+    "isBundle": true,
+    "bundleName": "audio",
+    "priority": 1,
+    "compressionType": {
+      "miniGame": "subpackage",
+      "wechatgame": "subpackage"
+    }
+  }
+}

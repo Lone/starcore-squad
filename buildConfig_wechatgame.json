@@ -1,0 +1,39 @@
+{
+  "name": "ant-app",
+  "server": "",
+  "platform": "wechatgame",
+  "buildPath": "project://build",
+  "debug": false,
+  "md5Cache": false,
+  "skipCompressTexture": false,
+  "sourceMaps": false,
+  "polyfills": {
+    "asyncFunctions": false
+  },
+  "experimentalEraseModules": false,
+  "startSceneAssetBundle": false,
+  "bundleConfigs": [],
+  "useBuiltinServer": false,
+  "mainBundleIsRemote": false,
+  "mainBundleCompressionType": "merge_dep",
+  "useSplashScreen": true,
+  "bundleCommonChunk": false,
+  "packAutoAtlas": true,
+  "startScene": "71bc947d-943e-4d04-8f5c-1f1cb31bcd1c",
+  "outputName": "wechatgame",
+  "scenes": [
+    {
+      "url": "db://assets/Main.scene",
+      "uuid": "71bc947d-943e-4d04-8f5c-1f1cb31bcd1c"
+    }
+  ],
+  "packages": {
+    "wechatgame": {
+      "orientation": "portrait",
+      "appid": "wx962575936aaeb4b1",
+      "buildOpenDataContextTemplate": "",
+      "separateEngine": true,
+      "highPerformanceMode": false
+    }
+  }
+}

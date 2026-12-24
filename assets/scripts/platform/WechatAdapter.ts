@@ -1,0 +1,433 @@
+/**
+ * 微信小游戏平台适配层（在编辑器 / 浏览器预览下自动安全降级）
+ */
+declare const wx: any;
+declare const requirePlugin: any;
+
+export interface SafeAreaInsets {
+    top: number;
+    bottom: number;
+    capsuleCenterFromTop: number; // 微信胶囊按钮垂直中心距屏幕顶部距离（设计像素）
+    capsuleRightMargin: number;   // 微信胶囊按钮左边缘距屏幕右侧安全距离（设计像素）
+}
+
+export const SHARE_IMAGE_WIN = 'share/share_win.jpg';
+export const SHARE_IMAGE_FAIL = 'share/share_fail.jpg';
+// 链路②（openlink 跳页面）在鸿蒙微信上返回 -3 / -10000400，保留仅作后台对照记录
+export const GAME_CLUB_OPENLINK =
+    '-SSEykJvFV3pORt5kTNpSxIZ37H028WmeihIBM1CWWStkFB7hGjCTIPS6-Ab7fmcPLj1qDHXHNhlUDQoVZcZiRLSN76em-c7F6dlRcWyKyXzs8Gs0EKMH6XKwQ3TuEslqiiKoPfdF3gfzJ5tEUQYzoaE1N55nk8fCkwC-PMFDG-nK_uujh4FsKS9kr76V7-y3ZmB2Mq6Gu-h9R_bBKmk5VlqAw9CN8oM4HYiqYLy3lp3aEI4t14fAcEBfJjcnmNKdn18_YyxfM4xwjOrUmMd8JiAU3jbqUtP9u-NFRyJo0XrfjXhumOzeoP5bRGfSC7KsLY8IWIV09sMeRF8pyN6Gg';
+export const GAME_CLUB_CONTENT = '来自《星核奇兵》，收集星核，修复母星，拯救世界！一起来闯关吧！';
+
+export interface SharePayload {
+    title: string;
+    imageUrl: string;
+    query?: string;
+}
+
+export interface GameClubSharePayload {
+    imageSrc: string;
+    imageDestName: string;
+    title: string;
+    content?: string;
+}
+
+export type GameClubShareStatus = 'ok' | 'cancelled' | 'unsupported' | 'busy' | 'error';
+
+export interface WechatUserProfile {
+    nickName: string;
+    avatarUrl: string;
+}
+
+export interface GameClubShareResult {
+    status: GameClubShareStatus;
+    message: string;
+}
+
+class WechatAdapterImpl {
+    private vibrateEnabled = true;
+    private gameClubPosting = false;
+
+    public get isWechat(): boolean {
+        return typeof wx !== 'undefined' && typeof wx.getSystemInfoSync === 'function';
+    }
+
+    public setVibrateEnabled(enabled: boolean): void {
+        this.vibrateEnabled = enabled;
+    }
+
+    public isVibrateEnabled(): boolean {
+        return this.vibrateEnabled;
+    }
+
+    public getSafeAreaInsets(designHeight = 1280): SafeAreaInsets {
+        if (!this.isWechat) {
+            return {
+                top: 44,
+                bottom: 24,
+                capsuleCenterFromTop: 64,
+                capsuleRightMargin: 196,
+            };
+        }
+        try {
+            const info = wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync();
+            const screenH = info.windowHeight || info.screenHeight || 812;
+            const screenW = info.windowWidth || info.screenWidth || 375;
+            const scale = designHeight / screenH;
+            let topPx = (info.safeArea?.top || 20) * scale;
+            const bottomPx = Math.max(0, screenH - (info.safeArea?.bottom || screenH)) * scale;
+            let capsuleCenterFromTop = topPx + 24;
+            let capsuleRightMargin = 196;
+
+            // 避让并对齐右上角胶囊按钮
+            if (wx.getMenuButtonBoundingClientRect) {
+                const rect = wx.getMenuButtonBoundingClientRect();
+                if (rect && rect.bottom) {
+                    topPx = Math.max(topPx, (rect.bottom + 8) * scale);
+                    capsuleCenterFromTop = ((rect.top + rect.bottom) / 2) * scale;
+                    if (typeof rect.left === 'number' && rect.left > 0) {
+                        capsuleRightMargin = Math.max(176, (screenW - rect.left + 8) * (720 / screenW));
+                    }
+                }
+            }
+            return {
+                top: Math.round(topPx),
+                bottom: Math.round(bottomPx),
+                capsuleCenterFromTop: Math.round(capsuleCenterFromTop),
+                capsuleRightMargin: Math.round(capsuleRightMargin),
+            };
+        } catch {
+            return {
+                top: 64,
+                bottom: 24,
+                capsuleCenterFromTop: 64,
+                capsuleRightMargin: 196,
+            };
+        }
+    }
+
+    public vibrateLight(): void {
+        if (!this.vibrateEnabled) return;
+        if (!this.isWechat || typeof wx.vibrateShort !== 'function') return;
+        try {
+            wx.vibrateShort({ type: 'light' });
+        } catch {
+            // 忽略不支持的设备
+        }
+    }
+
+    private logShare(tag: string, detail?: unknown): void {
+        try {
+            console.log('[SHARE]' + tag, detail === undefined ? '' : detail);
+        } catch {
+            // 忽略
+        }
+    }
+
+    public enableShareMenu(): void {
+        if (!this.isWechat) return;
+        // 打印运行版本与分享 API 可用性，便于真机排查
+        try {
+            const envVer = wx.getAccountInfoSync?.()?.miniProgram?.envVersion || 'unknown';
+            this.logShare('INIT', `env=${envVer} showMenu=${typeof wx.showShareMenu} share=${typeof wx.shareAppMessage}`);
+        } catch {
+            // 忽略
+        }
+        if (typeof wx.showShareMenu !== 'function') return;
+
+        // 参照已验证真机方案：不传 withShareTicket；menus 失败时自动降级无参调用（兼容鸿蒙）
+        let fellBack = false;
+        const fallback = (reason?: unknown): void => {
+            if (fellBack) return;
+            fellBack = true;
+            this.logShare('MENU_FALLBACK', reason ? String((reason as any)?.errMsg || reason) : '');
+            try {
+                const res = wx.showShareMenu({
+                    success: () => this.logShare('MENU_FB_OK'),
+                    fail: (e: any) => this.logShare('MENU_FB_FAIL', e && e.errMsg ? e.errMsg : String(e)),
+                });
+                if (res && typeof res.catch === 'function') {
+                    void res.catch((e: any) => this.logShare('MENU_FB_CATCH', String(e)));
+                }
+            } catch (e) {
+                this.logShare('MENU_FB_THROW', String(e));
+            }
+        };
+
+        try {
+            const res = wx.showShareMenu({
+                menus: ['shareAppMessage', 'shareTimeline'],
+                success: () => this.logShare('MENU_OK'),
+                fail: fallback,
+            });
+            if (res && typeof res.catch === 'function') {
+                void res.catch(fallback);
+            }
+        } catch (err) {
+            fallback(err);
+        }
+
+        if (typeof wx.onShareAppMessage === 'function') {
+            try {
+                wx.onShareAppMessage(() => {
+                    this.logShare('PASSIVE_TRIGGER');
+                    return {
+                        title: '《星核奇兵》收集星核，修复母星，拯救世界！',
+                        imageUrl: SHARE_IMAGE_WIN,
+                    };
+                });
+            } catch (err) {
+                this.logShare('ON_SHARE_ERR', String(err));
+            }
+        }
+    }
+
+    public shareAppMessage(payload: SharePayload): boolean {
+        if (!this.isWechat || typeof wx.shareAppMessage !== 'function') {
+            this.logShare('ENV_UNAVAILABLE');
+            return false;
+        }
+        // 与已验证真机工程保持一致：使用包内相对路径与纯标准参数（wxfile://usr/ 仅用于游戏圈插件）
+        const params: { title: string; imageUrl: string; query?: string } = {
+            title: payload.title,
+            imageUrl: payload.imageUrl,
+        };
+        if (payload.query) {
+            params.query = payload.query;
+        }
+        try {
+            this.logShare('CALL', params);
+            wx.shareAppMessage(params);
+            return true;
+        } catch (err) {
+            this.logShare('THROW', String(err));
+            try {
+                wx.shareAppMessage({ title: payload.title });
+                return true;
+            } catch (err2) {
+                this.logShare('FALLBACK_THROW', String(err2));
+                return false;
+            }
+        }
+    }
+
+    private logGC(tag: string, detail?: unknown): void {
+        try {
+            // 统一诊断日志前缀，便于真机 vConsole 过滤
+            console.log('[GC]' + tag, detail === undefined ? '' : detail);
+        } catch {
+            // 忽略
+        }
+    }
+
+    /**
+     * 鸿蒙微信 + Cocos 编译包不可使用离屏 canvas，改为复制包内静态分享图到 USER_DATA_PATH
+     */
+    private prepareGameClubImage(srcRelPath: string, destName: string): Promise<string> {
+        return new Promise<string>((resolve) => {
+            try {
+                if (!this.isWechat) {
+                    resolve(srcRelPath);
+                    return;
+                }
+                const userDataPath = wx.env && wx.env.USER_DATA_PATH;
+                const fsm = typeof wx.getFileSystemManager === 'function' ? wx.getFileSystemManager() : null;
+                if (!userDataPath || !fsm || typeof fsm.copyFile !== 'function') {
+                    this.logGC('IMG_NO_FS');
+                    resolve(srcRelPath);
+                    return;
+                }
+                const dst = `${userDataPath}/${destName}`;
+                fsm.copyFile({
+                    srcPath: srcRelPath,
+                    destPath: dst,
+                    success: () => {
+                        this.logGC('IMG_COPY_OK', dst);
+                        resolve(dst);
+                    },
+                    fail: (err: any) => {
+                        this.logGC('IMG_COPY_FAIL', (err && err.errMsg) || '');
+                        resolve(srcRelPath);
+                    },
+                });
+            } catch (err) {
+                this.logGC('IMG_EX', String(err));
+                resolve(srcRelPath);
+            }
+        });
+    }
+
+    /**
+     * 晒战绩/求助到微信游戏圈（链路①：MiniGameCommon 插件 -> shareImageToGameCenter，兼容鸿蒙微信）
+     */
+    public async shareToGameClub(payload: GameClubSharePayload): Promise<GameClubShareResult> {
+        if (this.gameClubPosting) {
+            return { status: 'busy', message: '正在唤起游戏圈，请稍候' };
+        }
+        if (!this.isWechat || typeof requirePlugin !== 'function') {
+            this.logGC('ENV_FAIL', 'env');
+            return { status: 'unsupported', message: '预览环境暂不支持发帖' };
+        }
+
+        let common: any;
+        try {
+            const mod = requirePlugin('MiniGameCommon', {
+                enableRequireHostModule: true,
+                customEnv: { wx },
+            });
+            const factory = mod && mod.default;
+            if (typeof factory !== 'function') throw new Error('no-default');
+            common = factory();
+            if (!common || typeof common.createGameClub !== 'function') throw new Error('no-club');
+            if (typeof common.canIUse === 'function' && !common.canIUse('shareImageToGameCenter')) {
+                throw new Error('canIUse-false');
+            }
+            this.logGC('PLUGIN_READY');
+        } catch (err: any) {
+            const fullMsg = String((err && err.errMsg) || (err && err.message) || err || 'init');
+            const reason = fullMsg.slice(0, 18);
+            this.logGC('ENV_FAIL', fullMsg);
+            return { status: 'unsupported', message: `暂不支持发帖:${reason}` };
+        }
+
+        this.gameClubPosting = true;
+        try {
+            const path = await this.prepareGameClubImage(payload.imageSrc, payload.imageDestName);
+            const club = common.createGameClub();
+            this.logGC('POST_CALL', path);
+
+            let timerId: ReturnType<typeof setTimeout> | null = null;
+            const timeoutPromise = new Promise<never>((_, reject) => {
+                timerId = setTimeout(() => reject(new Error('post-timeout')), 20000);
+            });
+            try {
+                const res = await Promise.race([
+                    club.shareImageToGameCenter({
+                        path,
+                        title: payload.title,
+                        content: payload.content || GAME_CLUB_CONTENT,
+                    }),
+                    timeoutPromise,
+                ]);
+                this.logGC('POST_OK', res);
+                return { status: 'ok', message: '已晒到游戏圈' };
+            } finally {
+                if (timerId !== null) clearTimeout(timerId);
+            }
+        } catch (err: any) {
+            const msg = String((err && err.errMsg) || (err && err.message) || err || '');
+            this.logGC('POST_FAIL', msg);
+            // 权限拒绝（80082 / permission）不能误判为用户取消
+            if (!/permission|80082/i.test(msg) && /cancel|deny|取消|拒绝/i.test(msg)) {
+                return { status: 'cancelled', message: '已取消发帖' };
+            }
+            if (/post-timeout/i.test(msg)) {
+                return { status: 'error', message: '发帖超时，请稍后重试' };
+            }
+            const code = (msg.match(/80082|-\d+|\b\d{4,5}\b/) || [''])[0];
+            return { status: 'error', message: `发帖失败${code ? ':' + code : ''}` };
+        } finally {
+            this.gameClubPosting = false;
+        }
+    }
+
+    /**
+     * 尝试通过微信开放 API 获取头像与昵称（支持已授权 getUserInfo 与点击授权 getUserProfile）。
+     * 一期单机版安全降级，非微信或未授权时返回 null。
+     */
+    public fetchWechatUserProfile(interactive = false): Promise<WechatUserProfile | null> {
+        return new Promise<WechatUserProfile | null>((resolve) => {
+            if (!this.isWechat) {
+                resolve(null);
+                return;
+            }
+            if (interactive && typeof wx.getUserProfile === 'function') {
+                try {
+                    wx.getUserProfile({
+                        desc: '用于在好友榜单展示你的头像与昵称',
+                        lang: 'zh_CN',
+                        success: (res: any) => {
+                            const info = res && res.userInfo;
+                            if (info && (info.nickName || info.avatarUrl)) {
+                                resolve({
+                                    nickName: String(info.nickName || '微信玩家'),
+                                    avatarUrl: String(info.avatarUrl || ''),
+                                });
+                            } else {
+                                resolve(null);
+                            }
+                        },
+                        fail: () => resolve(null),
+                    });
+                    return;
+                } catch {
+                    // 继续降级尝试 getUserInfo
+                }
+            }
+            if (typeof wx.getUserInfo !== 'function') {
+                resolve(null);
+                return;
+            }
+            try {
+                wx.getUserInfo({
+                    withCredentials: false,
+                    lang: 'zh_CN',
+                    success: (res: any) => {
+                        const info = res && res.userInfo;
+                        if (info && (info.nickName || info.avatarUrl)) {
+                            resolve({
+                                nickName: String(info.nickName || '微信玩家'),
+                                avatarUrl: String(info.avatarUrl || ''),
+                            });
+                        } else {
+                            resolve(null);
+                        }
+                    },
+                    fail: () => resolve(null),
+                });
+            } catch {
+                resolve(null);
+            }
+        });
+    }
+
+    /**
+     * 通过微信开放数据域云存储接口上报本地战绩（为后续多人好友榜预留数据）。
+     */
+    public syncCloudRankData(maxLevel: number, totalStars: number, totalCores: number, bestWave: number): boolean {
+        if (!this.isWechat || typeof wx.setUserCloudStorage !== 'function') {
+            return false;
+        }
+        try {
+            wx.setUserCloudStorage({
+                KVDataList: [
+                    { key: 'max_level', value: String(Math.max(0, maxLevel)) },
+                    { key: 'total_stars', value: String(Math.max(0, totalStars)) },
+                    { key: 'total_cores', value: String(Math.max(0, totalCores)) },
+                    { key: 'endless_wave', value: String(Math.max(0, bestWave)) },
+                ],
+                success: () => {
+                    try { console.log('[RANK]CLOUD_SYNC_OK'); } catch { /* ignore */ }
+                },
+                fail: (err: any) => {
+                    try { console.log('[RANK]CLOUD_SYNC_FAIL', (err && err.errMsg) || ''); } catch { /* ignore */ }
+                },
+            });
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
+    public getAppId(): string {
+        if (!this.isWechat || typeof wx.getAccountInfoSync !== 'function') {
+            return 'wx962575936aaeb4b1';
+        }
+        try {
+            return wx.getAccountInfoSync()?.miniProgram?.appId || 'wx962575936aaeb4b1';
+        } catch {
+            return 'wx962575936aaeb4b1';
+        }
+    }
+}
+
+export const WechatAdapter = new WechatAdapterImpl();

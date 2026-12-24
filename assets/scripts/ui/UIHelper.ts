@@ -1,0 +1,206 @@
+import {
+    Button,
+    Color,
+    Graphics,
+    Label,
+    Layers,
+    Node,
+    UITransform,
+} from 'cc';
+import { AudioManager } from '../core/AudioManager';
+import { FONT_FAMILY } from './Theme';
+import { drawUIIcon, UIIconType } from './UIIcons';
+import { UIKit, UISkinKey } from './UIKit';
+
+export function createUINode(name: string, parent: Node, width = 0, height = 0): Node {
+    const node = new Node(name);
+    node.layer = Layers.Enum.UI_2D;
+    const transform = node.addComponent(UITransform);
+    if (width > 0 || height > 0) {
+        transform.setContentSize(width, height);
+    }
+    parent.addChild(node);
+    return node;
+}
+
+export function drawRoundRect(
+    node: Node,
+    width: number,
+    height: number,
+    radius: number,
+    fillHex: string,
+    strokeHex?: string,
+    lineWidth = 2
+): Graphics {
+    const g = node.getComponent(Graphics) || node.addComponent(Graphics);
+    g.clear();
+    g.fillColor = new Color().fromHEX(fillHex);
+    g.roundRect(-width / 2, -height / 2, width, height, radius);
+    g.fill();
+    if (strokeHex) {
+        g.strokeColor = new Color().fromHEX(strokeHex);
+        g.lineWidth = lineWidth;
+        g.roundRect(-width / 2, -height / 2, width, height, radius);
+        g.stroke();
+    }
+    return g;
+}
+
+export function createLabel(
+    name: string,
+    parent: Node,
+    text: string,
+    fontSize: number,
+    colorHex: string,
+    bold = false,
+    width = 600,
+    height = fontSize * 1.6,
+    wrap = false
+): Label {
+    const node = createUINode(name, parent, width, height);
+    const label = node.addComponent(Label);
+    label.string = text;
+    label.fontSize = fontSize;
+    label.lineHeight = Math.round(fontSize * 1.35);
+    label.fontFamily = FONT_FAMILY;
+    label.isBold = bold;
+    label.color = new Color().fromHEX(colorHex);
+    label.horizontalAlign = Label.HorizontalAlign.CENTER;
+    label.verticalAlign = Label.VerticalAlign.CENTER;
+    if (wrap) {
+        label.enableWrapText = true;
+        label.overflow = Label.Overflow.CLAMP;
+    } else {
+        label.overflow = Label.Overflow.SHRINK;
+    }
+    return label;
+}
+
+export function createIconButton(
+    name: string,
+    parent: Node,
+    width: number,
+    height: number,
+    bgHex: string,
+    icon: UIIconType,
+    iconColorHex: string,
+    iconSize: number,
+    onClick: () => void,
+    strokeHex?: string,
+    skin?: UISkinKey
+): { node: Node; iconGfx: Graphics; setIcon: (next: UIIconType, nextColor?: string) => void } {
+    const node = createUINode(name, parent, width, height);
+    if (skin) {
+        UIKit.attachSkin(node, skin, width, height, (fb) => {
+            drawRoundRect(fb, width, height, Math.min(24, height / 2), bgHex, strokeHex, 2.5);
+        });
+    } else {
+        drawRoundRect(node, width, height, Math.min(24, height / 2), bgHex, strokeHex, 2.5);
+    }
+
+    const iconNode = createUINode(`${name}_Icon`, node, iconSize + 8, iconSize + 8);
+    const iconGfx = iconNode.addComponent(Graphics);
+    let currentColor = iconColorHex;
+    drawUIIcon(iconGfx, icon, iconSize, currentColor);
+
+    const btn = node.addComponent(Button);
+    btn.transition = Button.Transition.SCALE;
+    btn.zoomScale = 0.92;
+    node.on(Button.EventType.CLICK, () => {
+        AudioManager.playClick();
+        onClick();
+    });
+
+    return {
+        node,
+        iconGfx,
+        setIcon: (next: UIIconType, nextColor?: string) => {
+            if (nextColor) currentColor = nextColor;
+            drawUIIcon(iconGfx, next, iconSize, currentColor);
+        },
+    };
+}
+
+export function createButton(
+    name: string,
+    parent: Node,
+    text: string,
+    width: number,
+    height: number,
+    bgHex: string,
+    textHex: string,
+    fontSize: number,
+    onClick: () => void,
+    strokeHex?: string,
+    skin?: UISkinKey,
+    icon?: UIIconType,
+    iconColorHex?: string
+): { node: Node; label: Label; graphics: Graphics; setSkin?: (next: UISkinKey) => void; iconGfx?: Graphics } {
+    const node = createUINode(name, parent, width, height);
+    let graphics: Graphics;
+    let setSkin: ((next: UISkinKey) => void) | undefined;
+
+    if (skin) {
+        const attached = UIKit.attachSkin(node, skin, width, height, (fb) => {
+            drawRoundRect(fb, width, height, Math.min(24, height / 2), bgHex, strokeHex, 3);
+        });
+        graphics = attached.fallbackNode.getComponent(Graphics)!;
+        setSkin = attached.setSkin;
+    } else {
+        graphics = drawRoundRect(node, width, height, Math.min(24, height / 2), bgHex, strokeHex, 3);
+    }
+
+    let iconGfx: Graphics | undefined;
+    let labelWidth = width - 20;
+    let labelOffsetX = 0;
+    let labelAlign = Label.HorizontalAlign.CENTER;
+
+    if (icon) {
+        const isMultiLine = text.includes('\n');
+        const iconSize = isMultiLine
+            ? Math.max(24, Math.min(36, Math.round(fontSize * 1.38)))
+            : Math.max(20, Math.min(32, Math.round(fontSize * 1.12)));
+        const gap = width < 140 ? 7 : width < 220 ? 9 : 12;
+        const sidePad = width < 140 ? 12 : 16;
+
+        // 估算最长行文字宽度，让 [图标 + 间距 + 文字] 整体居中谐调
+        const lines = text.split('\n');
+        let estLineW = 0;
+        for (const ln of lines) {
+            let lw = 0;
+            for (const ch of ln) {
+                lw += ch.charCodeAt(0) < 128 ? fontSize * 0.58 : fontSize * 1.02;
+            }
+            if (lw > estLineW) estLineW = lw;
+        }
+        const maxTextW = Math.max(36, width - iconSize - gap - sidePad * 2);
+        const clampedEstW = Math.min(maxTextW, Math.max(fontSize * 1.6, estLineW));
+        const groupW = iconSize + gap + clampedEstW;
+
+        const iconX = Math.max(-width / 2 + sidePad + iconSize / 2, -groupW / 2 + iconSize / 2);
+        const iconNode = createUINode(`${name}_Icon`, node, iconSize + 8, iconSize + 8);
+        iconNode.setPosition(iconX, 0);
+        iconGfx = iconNode.addComponent(Graphics);
+        drawUIIcon(iconGfx, icon, iconSize, iconColorHex || textHex);
+
+        const labelLeft = iconX + iconSize / 2 + gap;
+        labelWidth = Math.max(40, width / 2 - sidePad - labelLeft);
+        labelOffsetX = labelLeft + labelWidth / 2;
+        labelAlign = Label.HorizontalAlign.LEFT;
+    }
+
+    const label = createLabel(`${name}_Label`, node, text, fontSize, textHex, true, labelWidth, height);
+    label.horizontalAlign = labelAlign;
+    if (labelOffsetX !== 0) {
+        label.node.setPosition(labelOffsetX, 0);
+    }
+
+    const btn = node.addComponent(Button);
+    btn.transition = Button.Transition.SCALE;
+    btn.zoomScale = 0.94;
+    node.on(Button.EventType.CLICK, () => {
+        AudioManager.playClick();
+        onClick();
+    });
+    return { node, label, graphics, setSkin, iconGfx };
+}
