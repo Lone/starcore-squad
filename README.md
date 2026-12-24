@@ -9,6 +9,16 @@
 - `settings/` — Cocos Creator 项目与引擎模块裁剪配置
 - `docs/` — 产品策划、UI 规范、契约与概念参考（位于 `assets/` 之外，不影响构建与微信包体积）
 
+## 游戏截图
+
+| 首页 | 选关页（星区） | 探险图鉴 | 道具补给 |
+| :---: | :---: | :---: | :---: |
+| ![首页](docs/screenshots/01-home.png) | ![选关页](docs/screenshots/02-level-select.png) | ![探险图鉴](docs/screenshots/03-codex.png) | ![道具补给](docs/screenshots/04-supply.png) |
+
+| 好友榜单 | 局内闯关 | 新手教学 |
+| :---: | :---: | :---: |
+| ![好友榜单](docs/screenshots/05-rank.png) | ![局内闯关](docs/screenshots/06-gameplay.png) | ![新手教学](docs/screenshots/07-tutorial.png) |
+
 ## 产品与设计文档
 
 ### 核心设计文档
