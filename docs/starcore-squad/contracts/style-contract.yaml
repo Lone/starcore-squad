@@ -22,9 +22,10 @@ visual:
   mood: "bright-energetic-focused"
   complexity: medium
   materials:
-    - "glossy white-and-orange ceramic robot shell"
+    - "glossy white-and-orange ceramic tracked robot shell"
     - "translucent frosted midnight-indigo glass panel"
     - "faceted luminous diamond crystal"
+    - "brushed black-and-gold mystery crate mask"
     - "beveled jelly-resin glossy CTA button"
   lighting:
     direction: top-left
@@ -36,18 +37,19 @@ colors:
   background: "#0B1228"
   warning: "#FBBF24"
   reward: "#34D399"
+  danger: "#FB7185"
   disabled: "#475569"
 typography:
   language: zh-CN
   title: {size: 72, weight: 700}
   section: {size: 32, weight: 700}
-  body: {size: 22, weight: 500}
+  body: {size: 20, weight: 500}
   number: {size: 24, weight: 700}
-  button: {size: 28, weight: 700}
+  button: {size: 26, weight: 700}
 geometry:
   radius: {small: 12, card: 20, modal: 28}
   stroke: {thin: 2, regular: 3, strong: 4}
-  button_height: {small: 52, primary: 92}
+  button_height: {small: 52, prop: 78, primary: 92}
   icon_size: {utility: 48, navigation: 44, currency: 30}
 effects:
   shadow: "soft deep-indigo drop shadow (rgba(6, 10, 26, 0.55), offset y: 4, blur: 10) for buttons and floating modals"
@@ -73,8 +75,10 @@ tokens:
     scene-star-mine: "#38BDF8"
     scene-cyber-city: "#C084FC"
     scene-deep-lab: "#34D399"
+    scene-star-fortress: "#FB7185"
     obstacle-ice: "#E0F2FE"
-    obstacle-mystery: "#6D28D9"
+    obstacle-mystery-bg: "#18181B"
+    obstacle-mystery-gold: "#D4AF37"
     obstacle-link: "#FACC15"
   spacing:
     xs: 4
@@ -86,10 +90,12 @@ tokens:
     normal-ms: 220
 consistency_rules:
   - All screens and 3D assets share top-left soft key lighting with cyan/gold rim highlights.
-  - Only primary CTAs use high-saturation energy orange (#FF8A1E); secondary actions use frosted navy with cyan/purple rim strokes.
+  - Only primary CTAs use high-saturation energy orange (#FF8A1E); secondary actions use frosted navy with cyan/purple/rose rim strokes.
   - All exported UI component assets (buttons, pills, modal frames, progress tracks, dock pads) must be strictly text-free; Chinese text and dynamic numbers are rendered by Cocos Labels at runtime.
-  - Pixel-art crystal boards preserve crisp separation via 1.2-2px dark gaps, diamond facet specular highlights, bright white outlines for ice blocks (#E0F2FE), and glowing gold chains (#FACC15) for linked pairs.
+  - Gameplay bottom prop bar uses pure multi-color vector icons (undo/shuffle/plus_slot/magnet) with corner count badges and zero bottom text labels.
+  - Pixel-art crystal boards preserve crisp separation via 1.2-2px dark gaps, diamond facet specular highlights, bright white outlines for ice blocks (#E0F2FE), brushed black-gold ? mystery covers (#18181B / #D4AF37), and glowing gold chains (#FACC15) for linked pairs.
+  - Robot pathfinding movement animates wheeled/tracked rovers along orthogonal BFS paths without drawing thin route lines.
   - All reusable panels, pills, and buttons are authored for 9-slice scaling inside the lobby/gameplay WeChat subpackages to keep the main package under 4MB.
-  - Top HUD respects WeChat capsule button and notch safe area (>= 64px logical top margin); bottom actions respect home-indicator safe area (>= 32px).
+  - Top HUD respects and vertically aligns with wx.getMenuButtonBoundingClientRect() (>= 64px logical fallback); bottom actions respect home-indicator safe area (>= 32px).
   - Minimum tap target is 48x48 for icon buttons, 78px height for bottom gameplay prop buttons, and 92px height for the primary home CTA.
-  - Scene-specific accents strictly map to star-mine (#38BDF8), cyber-city (#C084FC), and deep-lab (#34D399) while sharing identical card/modal geometry and typography.
+  - Scene-specific accents strictly map to star-mine (#38BDF8), cyber-city (#C084FC), deep-lab (#34D399), and star-fortress (#FB7185) while sharing identical card/modal geometry and typography.

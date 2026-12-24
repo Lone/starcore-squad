@@ -6,32 +6,33 @@ screens:
     category: core
     priority: must-have
     status: approved
-    purpose: 展示《星核奇兵》未来科技品牌形象、当前闯关进度与三大核心入口（继续闯关、场景选关、无尽裂隙），无体力限制即点即玩。
+    purpose: 展示《星核奇兵》未来科技品牌形象、当前闯关进度与核心入口（开始闯关、无尽裂隙及底部四项统一两字入口），无体力限制即点即玩。
     entry_points:
-      - 游戏冷启动默认进入
-      - 选关页点击「← 首页」
-      - 局内页顶部点击「首页」
-      - 结算弹层点击「返回首页」
+      - 完成新手教学关后自动进入（并弹出拯救母星故事弹窗）
+      - 已完成教学的老玩家冷启动默认进入
+      - 选关页/图鉴/补给/榜单点击返回
+      - 局内页顶部点击返回，或胜利弹窗关闭/返回首页
     primary_actions:
-      - 点击「第 N 关 · 开始闯关 ▶」直接进入当前主线关卡
-      - 点击「场景选关」浏览 3 大系列共 90 关
-      - 点击「无尽裂隙」进入高难循环模式（或未满 30 关弹出门槛说明）
+      - 点击「开始闯关」直接进入当前主线关卡
+      - 点击正下方等宽「无尽裂隙」进入高难循环模式（未满 50 关弹出门槛说明）
+      - 点击履带主角机器人或光环打开「拯救母星」故事弹窗
+      - 点击左上角设置按钮打开设置弹窗（BGM/SFX/震动）
+      - 点击底部四入口：星区 / 图鉴 / 补给 / 榜单
     dependencies: []
     layout:
       top:
-        - 总星数胶囊（StarChip）
-        - 累计晶核胶囊（CoreChip）
-        - 圆形音效开关按钮（HomeAudioBtn）
+        - 胶囊水平对齐顶栏：左侧圆形设置按钮（HomeSettingsBtn）
+        - 右侧纯图标+数字胶囊：总星数（StarChip）、累计晶核（CoreChip）
       center:
-        - 悬浮品牌标题「星核奇兵」与 Slogan「机甲集结，搬空星际晶核！」
-        - 科技光环底盘、漂浮菱形晶核粒子与白橙维修机器人（HomeMascot）
-        - 当前闯关提示牌（LevelHintPill）
+        - 3D 标题与 Slogan 图片（title_logo.png）
+        - 科技光环底盘与履带式主角机器人（HomeMascot，可点击弹故事）
+        - 当前闯关提示牌
       bottom:
-        - 能量橙主按钮（HomePlayBtn）
-        - 双副入口：场景选关（OpenSelectBtn）与无尽裂隙（OpenEndlessBtn）
-        - 底部无限畅玩轻提示
+        - 能量橙主按钮「开始闯关」（HomePlayBtn，宽 468px）
+        - 正下方等宽紫晶按钮「无尽裂隙」（OpenEndlessBtn，宽 468px）
+        - 贴底安全区单行 4 按钮：星区（OpenSelectBtn）、图鉴（OpenCodexBtn）、补给（OpenSupplyBtn）、榜单（OpenRankBtn）
       floating:
-        - 通用弹层容器（ModalLayer，含无尽未解锁提示）
+        - 通用弹层容器（设置弹窗、故事弹窗、无尽未解锁弹窗）
     components:
       - pill-hud
       - btn-primary
@@ -40,175 +41,321 @@ screens:
       - btn-disabled
     states:
       - default
-      - loading
-      - error
       - endless-locked
       - endless-unlocked
     edge_cases:
-      - 首次游玩（0星、0晶核、第 1 关）显示清晰引导且无尽按钮锁定显示 0/30
-      - 20:9 等超长竖屏设备使用 cover 等比缩放铺满全屏背景，无上下黑边
-      - 顶栏避让微信右上角胶囊按钮与刘海安全区
+      - 顶栏严格对齐 wx.getMenuButtonBoundingClientRect() 避免遮挡与误触
+      - 20:9 等超长竖屏背景 cover 等比铺满，无上下黑边
+      - 已移除顶栏独立故事按钮，点击主角触发
     data_needs:
       - currentLevel
       - maxClearedLevel
       - totalStars
       - totalCoresCarried
-      - starMineClearedCount
       - endlessUnlocked
       - endlessBestWave
       - audioEnabled
+      - sfxEnabled
+      - vibrateEnabled
     output:
-      brief: 首页主视觉与三大核心入口
+      brief: 首页主视觉、双主按钮与底部四统一导航
       prompt: ""
-      image: ""
+      image: docs/screenshots/01-home.png
+
+  - id: tutorial
+    name: 新手教学关
+    category: onboarding
+    priority: must-have
+    status: approved
+    purpose: 首次进入游戏时提供零门槛必赢的 8×6 彩虹星核引导关，让新玩家秒懂点击队列派发与底部剥离规则。
+    entry_points:
+      - 首次冷启动（!tutorialCompleted && maxClearedLevel === 0）
+      - 浏览器预览 URL 参数 ?tutorial=1
+    primary_actions:
+      - 跟随跳动手指与「点我出击」提示点击队列派出机器人
+    dependencies: []
+    layout:
+      top:
+        - 新手教学标题与单行说明
+      center:
+        - 8×6 四色彩虹星核棋盘
+        - 4 个停机槽位
+        - 4 列各 12 容量对应小队队列 + 跳动指引指针
+      bottom:
+        - 简化底部留白
+      floating: []
+    components:
+      - bg-ore
+    states:
+      - default
+      - completed
+    edge_cases:
+      - 数学保证 4! = 24 种任意点击顺序 100% 通关
+      - 老存档（maxClearedLevel > 0）自动置 tutorialCompleted = true 跳过
+      - 通关后自动返回首页并弹出「拯救母星」故事弹窗
+    data_needs:
+      - tutorialCompleted
+    output:
+      brief: 首次必赢教学关
+      prompt: ""
+      image: docs/screenshots/07-tutorial.png
 
   - id: level-select
-    name: 场景选关
+    name: 场景选关（星区）
     category: core
     priority: must-have
-    status: planned
-    purpose: 让玩家按 3 个未来科技系列（星际矿场、赛博都市、深空实验室）浏览并选择任意已解锁关卡（共 90 关），查看星级与系列背景氛围。
+    status: approved
+    purpose: 按 4 大未来科技星区（共 200 关）浏览与选择已解锁关卡，展示像素画缩略图画廊（通关点亮、未通关暗剪影）。
     entry_points:
-      - 首页点击「场景选关」
-      - 无尽裂隙未解锁弹层点击「前往星际矿场」
+      - 首页点击底部「星区」
+      - 无尽裂隙未解锁弹窗点击「前往星际矿场」
     primary_actions:
-      - 切换 3 个场景 Tab（星际矿场 1-30 / 赛博都市 31-60 / 深空实验室 61-90）
-      - 点击已解锁关卡格子进入对应关卡
-      - 点击「← 首页」返回首页
+      - 切换 4 个场景 Tab（星际矿场 1-50 / 赛博都市 51-100 / 深空实验室 101-150 / 星际要塞 151-200）
+      - 上下滚动浏览 5 列 × 10 行 = 50 关像素画缩略图
+      - 点击已解锁关卡格子进入局内搬运
     dependencies:
       - home
     layout:
       top:
-        - 返回首页按钮（SelectBackBtn）
-        - 居中标题「选择关卡」与当前场景星数（★ N/90）
-        - 3 场景切换 Tab（Tab_star_mine / Tab_cyber_city / Tab_deep_lab）
-        - 当前系列副标题与通关数
+        - 胶囊对齐顶栏：左侧返回按钮 + 居中标题「选择关卡」（不显示星数统计）
+        - 4 场景切换 Tab（star_mine / cyber_city / deep_lab / star_fortress）
       center:
-        - 5 列 × 6 行 = 30 关网格面板（LevelGrid）
+        - ScrollView 可滚动 5 列 × 10 行 = 50 关像素画缩略图网格
       bottom:
-        - 底部留白适配安全区
+        - 底部安全区留白
       floating: []
     components:
       - bg-cyber
       - bg-lab
-      - pill-hud
+      - bg-fortress
       - btn-primary
       - btn-secondary
       - btn-disabled
     states:
-      - default
       - scene-star-mine
       - scene-cyber-city
       - scene-deep-lab
+      - scene-star-fortress
       - level-locked
       - level-unlocked
-      - level-current
+      - level-cleared-lit
     edge_cases:
-      - 背景资源异步未加载完成时回退纯色深蓝底，加载后无缝切换为专属场景图
-      - 未解锁关卡禁止点击且文字呈低饱和灰蓝色
+      - 屏幕高度不足时通过 ScrollView 流畅滚动
+      - 列表上下不堆冗余说明文字
     data_needs:
       - selectedSceneId
-      - sceneClearedCount
-      - sceneStars
-      - perLevelUnlockedAndStars
+      - maxClearedLevel
+      - levelStars
     output:
-      brief: 三大场景 90 关选择界面与专属背景切换
+      brief: 四大星区 200 关可滚动缩略图画廊
       prompt: ""
-      image: ""
+      image: docs/screenshots/02-level-select.png
+
+  - id: codex
+    name: 探险图鉴
+    category: meta
+    priority: should-have
+    status: approved
+    purpose: 以卡片式图文展示晶核、障碍物、机器人、队列规则与策略技巧，替代繁琐长说明弹窗。
+    entry_points:
+      - 首页点击底部「图鉴」
+    primary_actions:
+      - 上下滚动阅读 3 大分区共 9 张图文规则卡片
+      - 点击返回首页
+    dependencies:
+      - home
+    layout:
+      top:
+        - 胶囊对齐顶栏：返回按钮 + 居中标题「探险图鉴」
+      center:
+        - ScrollView 分区卡片列表（晶核与障碍 / 机器人与队列 / 调度策略）
+      bottom:
+        - 底部安全区留白
+      floating: []
+    components:
+      - pill-hud
+      - panel-modal
+    states:
+      - default
+    edge_cases:
+      - 全部图标采用矢量绘制，高分屏锐利且不占包体
+    data_needs: []
+    output:
+      brief: 9 张图文规则卡片页
+      prompt: ""
+      image: docs/screenshots/03-codex.png
+
+  - id: supply
+    name: 道具补给
+    category: meta
+    priority: should-have
+    status: approved
+    purpose: 展示 4 种局内道具（回溯、洗牌、+1槽、磁铁）的图标、用途与本地持久化库存，支持提前领取补充库存。
+    entry_points:
+      - 首页点击底部「补给」
+    primary_actions:
+      - 查看 4 种道具图文介绍与当前持有数量
+      - 点击领取按钮看广告（体验版免费并 Toast 提示）获得道具 +1
+    dependencies:
+      - home
+    layout:
+      top:
+        - 胶囊对齐顶栏：返回按钮 + 居中标题「道具补给」
+      center:
+        - 4 张道具补给卡片（图标 + 名称 + 用途 + 当前库存 + 领取按钮）
+      bottom:
+        - 底部安全区留白
+      floating: []
+    components:
+      - btn-primary
+      - panel-modal
+    states:
+      - default
+    edge_cases:
+      - 库存实时持久化至 robocore_campaign_save_v1 的 propInventory 字段
+    data_needs:
+      - propInventory
+    output:
+      brief: 道具库存与补给领取页
+      prompt: ""
+      image: docs/screenshots/04-supply.png
+
+  - id: rank
+    name: 好友榜单
+    category: social
+    priority: should-have
+    status: approved
+    purpose: 接入微信开放数据 API，一期单机展示玩家本地数据（头像 + 微信昵称，默认机器人队长居中头像）。
+    entry_points:
+      - 首页点击底部「榜单」
+    primary_actions:
+      - 切换 3 个排名维度 Tab（关卡进度 / 总星数 / 无尽波次）
+      - 返回首页
+    dependencies:
+      - home
+    layout:
+      top:
+        - 胶囊对齐顶栏：返回按钮 + 居中标题「好友榜单」
+        - 3 维度切换 Tab
+      center:
+        - 榜单列表卡片（当前单机显示本地第 1 名，支持微信头像与昵称）
+      bottom:
+        - 底部安全区留白
+      floating: []
+    components:
+      - pill-hud
+      - panel-modal
+    states:
+      - tab-level
+      - tab-stars
+      - tab-endless
+    edge_cases:
+      - 非微信环境或未授权头像时自动显示默认机器人队长居中头像
+    data_needs:
+      - userProfile
+      - maxClearedLevel
+      - totalStars
+      - endlessBestWave
+    output:
+      brief: 微信开放数据好友榜单页
+      prompt: ""
+      image: docs/screenshots/05-rank.png
 
   - id: gameplay
     name: 局内搬运
     category: core
     priority: must-have
-    status: planned
-    purpose: 呈现满格菱形晶核像素画板、5~6 个停机槽与 4 列深层机器人队列，支持高速连续流搬运、倍速切换、免费回溯与激励道具。
+    status: approved
+    purpose: 核心像素晶核搬运玩法界面：满宽菱形棋盘（底部入口 + 四向连通剥离）、4~6 停机槽、4 列深层队列（支持连体待联动）与极简纯图标道具栏。
     entry_points:
-      - 首页点击「开始闯关 ▶」
-      - 首页点击已解锁「无尽裂隙」
+      - 首页点击「开始闯关」或已解锁「无尽裂隙」
       - 选关页点击已解锁关卡
-      - 结算弹层点击「下一关」「重玩本关」或「挑战下一波」
+      - 结算弹窗点击「下一关」「挑战下一波」或失败弹窗「重开本关」
     primary_actions:
-      - 点击下方 4 列前排机器人入槽搬运外圈同色菱形晶核
-      - 切换 1× / 2× / 3× 倍速与使用免费回溯（每局 2 次）
-      - 使用激励道具（洗牌 / +1槽 / 磁铁）或返回首页
+      - 点击 4 列第 1 排机器人入槽沿正交 BFS 路径搬运（不画轨迹细线）
+      - 切换 1× / 2× / 3× 倍速、打开设置弹窗或返回首页
+      - 使用底部 4 枚纯图标道具按钮（回溯 / 洗牌 / +1槽 / 磁铁）
     dependencies:
       - home
       - level-select
     layout:
       top:
-        - 返回首页按钮（PlayBackBtn）
-        - 居中关卡/波次标题与场景副标题
-        - 右侧倍速切换按钮（SpeedBtn）
-        - 全宽晶核搬运进度条（PlayProgBg / PlayProgFill）
+        - 胶囊对齐顶栏：左侧依次为 [返回] [设置] [倍速]（避开右上角胶囊误触）
+        - 居中关卡/波次标题 + 下方单行零件修复母星激励文案（无进度条）
       center:
-        - 菱形晶核像素画板（10×10 ~ 22×22，含冰封/盲盒/连体障碍）
-        - 局内单行操作提示（PlayHint）
-        - 5~6 个机器人停机调度槽
-        - 4 列前排可点、后排叠放的机器人队列（顶部 3 排可见 + 隐藏数量）
+        - 满宽菱形晶核像素画板（16×16 ~ 22×22，无尽最高 24×24，两侧无多余留白）
+        - 4~6 个机器人停机调度槽位（普通 4 / 困难及无尽 5 / 扩容上限 6）
+        - 4 列队列（第 1 排可点，后排满不透明度色标、黑金 ? 盲盒、金色连体链、待联动原位占位、第 3 排下方紧凑 +N 徽标）
       bottom:
-        - 4 按钮功能栏：回溯(2) + 洗牌 + +1槽 + 磁铁
+        - 4 枚多色矢量纯图标道具按钮（无底字，右上角库存角标）：回溯 / 洗牌 / +1槽 / 磁铁
       floating:
-        - 通关胜利弹层与槽满卡关弹层
+        - 2 秒瞬态操作提示气泡（平静操作时隐藏）
+        - 胜利弹窗 / 失败弹窗 / 设置弹窗
     components:
       - bg-cyber
       - bg-lab
+      - bg-fortress
       - pill-hud
-      - progress-track
       - btn-primary
       - btn-secondary
       - btn-purple
       - btn-success
     states:
-      - default
       - playing
-      - streaming
       - speed-1x
       - speed-2x
       - speed-3x
+      - magnet-selecting
+      - linked-waiting
       - endless-mode
-      - paused-modal
     edge_cases:
-      - 停机槽满且无匹配外圈颜色时自动弹出 stuck-modal
-      - +1槽已达上限 6 槽时提示并禁用重复扩容
-      - 无可回溯快照或免费次数归零时给出明确文字提示
-      - 连体双机需要同时满足 2 个空槽才允许派发
+      - 连体双机需要同时具备 2 个空槽才允许派出
+      - 第 2 排含连体组且一列已派出另一列未派出时，已派出列保持原位显示「待联动」不前移
+      - 磁铁为点选单槽位模式，仅对选中槽位当前驻留队伍生效，不污染后续新队
+      - +1槽达上限 6 槽时提示并禁用重复扩容
     data_needs:
       - boardGridAndObstacles
       - dockSlots
       - queueColumns
-      - doneWorkAndTotalWork
-      - undoRemaining
+      - propInventory
       - speedMultiplier
       - activeSceneId
+      - partRepairLore
     output:
-      brief: 核心像素晶核搬运玩法界面与底部道具栏
+      brief: 核心像素晶核搬运界面与纯图标道具栏
       prompt: ""
-      image: ""
+      image: docs/screenshots/06-gameplay.png
 
   - id: modals
-    name: 通用结算与提示弹层
+    name: 通用结算与功能弹层
     category: core
     priority: must-have
-    status: planned
-    purpose: 统一承载无尽裂隙门槛提示（endless-lock-modal）、闯关/无尽通关结算（victory-modal）以及调度槽已满复活提示（stuck-modal）。
+    status: approved
+    purpose: 统一承载胜利藏品结算、失败单槽复活、设置（BGM/SFX/震动）、拯救母星故事与无尽未解锁提示。
     entry_points:
-      - 首页点击未解锁的无尽裂隙
-      - 局内清空所有晶核触发胜利
-      - 局内调度槽满且无法继续搬运触发失败
+      - 局内清空晶核触发胜利弹窗
+      - 局内槽满无解触发失败弹窗
+      - 首页/局内点击设置打开设置弹窗
+      - 首次教学通关自动弹出或首页点击主角打开故事弹窗
+      - 未满 50 关点击无尽裂隙打开门槛提示弹窗
     primary_actions:
-      - 无尽未解锁弹层：点击「前往星际矿场」
-      - 通关结算弹层：点击「第 N+1 关 ▶」「进入无尽裂隙 ▶」「重玩本关」或「返回首页」
-      - 卡关弹层：点击「免费回溯」「清槽复活」或「重开本关」
+      - 胜利弹窗：下一关 / 分享战绩 / 晒到游戏圈 / 返回首页（无重玩本关，× 返回首页）
+      - 失败弹窗：复活（自动回溯 1 个槽位，不做清槽复活）/ 分享求助 / 重开本关 / 晒到游戏圈
+      - 设置弹窗：切换 BGM、SFX、震动开关
+      - 故事弹窗：左对齐阅读拯救母星背景故事后关闭
+      - 无尽未解锁弹窗：跳转星际矿场选关
     dependencies:
       - home
       - gameplay
     layout:
       top:
-        - 弹层标题栏与右上角关闭按钮（ModalClose）
+        - 弹层标题与右上角关闭按钮
       center:
-        - 星级评价或核心说明文案（支持换行防溢出）
+        - 胜利：星级 + 本关像素画缩略图 + 完美/破损/残缺藏品文案
+        - 失败：精简单行提示文案
+        - 故事：左对齐背景故事段落
       bottom:
-        - 主操作按钮与次级返回/重开按钮
+        - 主操作按钮与分享/游戏圈/返回按钮组合
       floating:
         - 全屏半透明遮罩层（拦截点击穿透）
     components:
@@ -218,22 +365,22 @@ screens:
       - btn-purple
       - btn-success
     states:
-      - default
-      - endless-lock-modal
       - victory-modal
       - stuck-modal
+      - settings-modal
+      - story-modal
+      - endless-lock-modal
     edge_cases:
-      - 第 30 关首次通关时追加「已解锁无尽裂隙」庆祝提示
-      - 第 90 关通关后主按钮切换为「进入无尽裂隙 ▶」
-      - 弹层文案自动换行且不超过面板安全内边距
+      - 第 50 关首次通关提示已解锁无尽裂隙
+      - 第 200 关通关后主按钮切换为进入无尽裂隙
+      - 晒到游戏圈使用静态 share_*.jpg 拷贝，兼容鸿蒙真机
     data_needs:
       - modalType
       - starsEarned
-      - unlockedEndlessNow
       - patternName
-      - coresEarned
-      - undoRemaining
+      - unlockedEndlessNow
+      - audioSettings
     output:
-      brief: 统一的深海蓝玻璃态圆角弹窗及结算/复活按钮组合
+      brief: 统一深海蓝玻璃态弹层族
       prompt: ""
       image: ""
