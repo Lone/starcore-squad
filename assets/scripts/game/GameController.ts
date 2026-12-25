@@ -86,7 +86,6 @@ export class GameController extends Component {
     private homeBgSf: SpriteFrame | null = null;
     private homeIconFrames: Record<string, SpriteFrame> = {};
     private homeIconBindings: Array<{ key: string; sprite: Sprite; fallback: Node }> = [];
-    private oreIconSf: SpriteFrame | null = null;
     private mascotSf: SpriteFrame | null = null;
 
     // 首页元素
@@ -291,15 +290,13 @@ export class GameController extends Component {
             'icon_codex',
             'icon_supply',
             'icon_rank',
-            'icon_vortex',
             'icon_lock',
         ];
 
         const planetKeys = STAR_MAP_NODES.map((n) => n.planetAssetKey);
-        const [mascot, titleLogo, oreIcon, homeBg, starMapBg, bgOre, bgCyber, bgLab, bgFortress, ...restFrames] = await Promise.all([
+        const [mascot, titleLogo, homeBg, starMapBg, bgOre, bgCyber, bgLab, bgFortress, ...restFrames] = await Promise.all([
             BundleLoader.loadSpriteFrame('lobby', 'mascot_robot'),
             BundleLoader.loadSpriteFrame('lobby', 'title_logo'),
-            BundleLoader.loadSpriteFrame('gameplay', 'item_ore'),
             BundleLoader.loadSpriteFrame('lobby', 'bg_home'),
             BundleLoader.loadSpriteFrame('lobby', 'starmap/bg_starmap'),
             BundleLoader.loadSpriteFrame('gameplay', 'bg_ore'),
@@ -351,9 +348,6 @@ export class GameController extends Component {
             if (this.homeTitleFallbackNode && this.homeTitleFallbackNode.isValid) {
                 this.homeTitleFallbackNode.active = false;
             }
-        }
-        if (oreIcon) {
-            this.oreIconSf = oreIcon;
         }
         if (homeBg) this.homeBgSf = homeBg;
         if (bgOre) this.bgFrames['bg_ore'] = bgOre;

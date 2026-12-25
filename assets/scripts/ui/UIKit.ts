@@ -11,11 +11,6 @@ export type UISkinKey =
     | 'btn_disabled'
     | 'panel_modal'
     | 'pill_hud'
-    | 'progress_track'
-    | 'home_cta_primary'
-    | 'home_cta_endless'
-    | 'home_cta_locked'
-    | 'home_pill_hud'
     | 'home_btn_round'
     | 'home_nav_bar'
     | 'home_progress_pill'
@@ -37,11 +32,6 @@ const SKIN_INSETS: Record<UISkinKey, [number, number, number, number]> = {
     btn_disabled: [23, 23, 21, 21],
     panel_modal: [28, 28, 28, 28],
     pill_hud: [28, 28, 15, 15],
-    progress_track: [18, 18, 10, 10],
-    home_cta_primary: [76, 76, 24, 24],
-    home_cta_endless: [64, 64, 18, 18],
-    home_cta_locked: [64, 64, 18, 18],
-    home_pill_hud: [34, 34, 15, 15],
     home_btn_round: [0, 0, 0, 0],
     home_nav_bar: [0, 0, 0, 0],
     home_progress_pill: [40, 40, 16, 16],
