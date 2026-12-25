@@ -131,6 +131,8 @@ export class GameController extends Component {
     private starMapParallax = new ParallaxController();
     private starMapBgImgNode: Node | null = null;
     private starMapAmbientNode: Node | null = null;
+    private starMapMeteorNode: Node | null = null;
+    private starMapMeteorGfx: Graphics | null = null;
     private starMapRouteParallaxNode: Node | null = null;
     private starMapAmbientGfx: Graphics | null = null;
     private starMapStars: Array<{ x: number; y: number; r: number; phase: number; speed: number; warm: boolean }> = [];
@@ -1064,6 +1066,8 @@ export class GameController extends Component {
         this.starMapRoutesData = [];
         this.starMapBgImgNode = null;
         this.starMapAmbientNode = null;
+        this.starMapMeteorNode = null;
+        this.starMapMeteorGfx = null;
         this.starMapRouteParallaxNode = null;
         this.starMapAmbientGfx = null;
         this.starMapRouteFxGfx = null;
@@ -1125,6 +1129,12 @@ export class GameController extends Component {
             });
         }
         this.drawStarMapAmbientFx(this.animTime);
+
+        // 独立流星层：严格位于背景星空之上、星域星球之下（中远景视差）
+        const meteorNode = createUINode('StarMapMeteorFx', this.starMapLayer, this.fullWidth, this.fullHeight);
+        this.starMapMeteorNode = meteorNode;
+        this.starMapMeteorGfx = meteorNode.addComponent(Graphics);
+        this.drawStarMapMeteorFx(this.animTime);
 
         // 单行顶栏（对齐微信胶囊，天然避让右上角系统胶囊区；复用全局统一返回+标题组件）
         const capsuleBarY = this.fullHeight / 2 - this.capsuleCenterFromTop;
@@ -4153,33 +4163,152 @@ export class GameController extends Component {
             g.circle(rawX, rawY, m.r * 0.72);
             g.fill();
         }
+    }
 
-        // 3) 每 4.8s 划过一道细腻斜向流星
-        const period = 4.8;
+    private drawStarMapMeteorFx(t: number): void {
+        const g = this.starMapMeteorGfx;
+        if (!g || !g.isValid) return;
+        g.clear();
+
+        // 3 条错落斜向轨道循环出现，均用像素空间单位方向向量 (ux, uy) 驱动位置与尾迹，
+        // 确保流星移动方向与尾迹倾斜角度在任意屏幕比例下 100% 严格一致
+        const tracks: Array<{
+            startX: number;
+            startY: number;
+            angleDeg: number;
+            travel: number;
+            tailLen: number;
+            tint: [number, number, number];
+        }> = [
+            { startX: 0.44, startY: 0.38, angleDeg: -146, travel: 680, tailLen: 225, tint: [110, 214, 255] },
+            { startX: 0.32, startY: 0.16, angleDeg: -140, travel: 600, tailLen: 185, tint: [138, 198, 255] },
+            { startX: 0.48, startY: 0.24, angleDeg: -152, travel: 720, tailLen: 205, tint: [255, 224, 152] },
+        ];
+
+        const period = 3.8;
+        const flightDur = 0.88;
+        const cycleIdx = Math.floor(t / period);
         const phase = t % period;
-        if (phase < 0.68) {
-            const u = phase / 0.68;
-            const ease = u * u * (3 - 2 * u);
-            const sx = this.fullWidth * 0.46 - ease * this.fullWidth * 0.92;
-            const sy = this.fullHeight * 0.36 - ease * this.fullHeight * 0.44;
-            const fade = Math.sin(u * Math.PI);
-            const tx = sx + 118;
-            const ty = sy + 56;
-            g.strokeColor = new Color(186, 230, 253, Math.round(125 * fade));
-            g.lineWidth = 3.2;
-            g.lineCap = Graphics.LineCap.ROUND;
-            g.moveTo(sx, sy);
-            g.lineTo(tx, ty);
-            g.stroke();
-            g.strokeColor = new Color(240, 249, 255, Math.round(220 * fade));
-            g.lineWidth = 1.4;
-            g.moveTo(sx, sy);
-            g.lineTo(sx + 54, sy + 26);
-            g.stroke();
-            g.fillColor = new Color(255, 255, 255, Math.round(245 * fade));
-            g.circle(sx, sy, 2.8);
+        if (phase >= flightDur) return;
+
+        const tr = tracks[cycleIdx % tracks.length];
+        const u = phase / flightDur;
+        const posU = 0.22 * u + 0.78 * (1 - (1 - u) * (1 - u));
+
+        let fade = 1;
+        if (u < 0.14) {
+            fade = u / 0.14;
+        } else if (u > 0.62) {
+            fade = Math.max(0, 1 - (u - 0.62) / 0.38);
+        }
+        fade = fade * fade * (3 - 2 * fade);
+        if (fade < 0.01) return;
+
+        const rad = (tr.angleDeg * Math.PI) / 180;
+        const ux = Math.cos(rad);
+        const uy = Math.sin(rad);
+        const bx = -ux;
+        const by = -uy;
+        const nx = -uy;
+        const ny = ux;
+
+        const sx0 = tr.startX * this.fullWidth;
+        const sy0 = tr.startY * this.fullHeight;
+        const hx = sx0 + ux * tr.travel * posU;
+        const hy = sy0 + uy * tr.travel * posU;
+        const curLen = tr.tailLen * Math.min(1, u * 4.5) * (0.65 + 0.35 * fade);
+
+        const drawTaperedRibbon = (
+            maxLen: number,
+            headHalfW: number,
+            rgb: [number, number, number],
+            maxAlpha: number
+        ): void => {
+            const segs = 8;
+            for (let k = 0; k < segs; k++) {
+                const f0 = k / segs;
+                const f1 = (k + 1) / segs;
+                const d0 = maxLen * f0;
+                const d1 = maxLen * f1;
+                const w0 = headHalfW * (1 - f0);
+                const w1 = headHalfW * (1 - f1);
+                const fm = (f0 + f1) * 0.5;
+                const a = Math.round(maxAlpha * fade * (1 - fm) * (1 - fm));
+                if (a < 2) continue;
+
+                const p0x = hx + bx * d0;
+                const p0y = hy + by * d0;
+                const p1x = hx + bx * d1;
+                const p1y = hy + by * d1;
+
+                g.fillColor = new Color(rgb[0], rgb[1], rgb[2], a);
+                g.moveTo(p0x + nx * w0, p0y + ny * w0);
+                g.lineTo(p0x - nx * w0, p0y - ny * w0);
+                g.lineTo(p1x - nx * w1, p1y - ny * w1);
+                g.lineTo(p1x + nx * w1, p1y + ny * w1);
+                g.close();
+                g.fill();
+            }
+        };
+
+        // 1) 多层渐细彗尾：大气光晕带 + 青白等离子尾迹 + 白炽核心针
+        drawTaperedRibbon(curLen, 7.2, tr.tint, 138);
+        drawTaperedRibbon(curLen * 0.68, 3.2, [220, 244, 255], 228);
+        drawTaperedRibbon(curLen * 0.34, 1.4, [255, 255, 255], 255);
+
+        // 2) 尾部逸散的细碎星尘微火（严格沿尾迹方向排布）
+        const sparks: Array<[number, number, number]> = [
+            [0.10, -2.6, 1.7],
+            [0.20, 3.4, 1.5],
+            [0.34, -4.4, 1.3],
+            [0.48, 2.9, 1.2],
+            [0.62, -3.6, 1.0],
+            [0.74, 4.8, 0.9],
+        ];
+        for (let i = 0; i < sparks.length; i++) {
+            const [distFrac, sideBase, radBase] = sparks[i];
+            const dist = curLen * distFrac;
+            const drift = sideBase + Math.sin(t * 14 + i * 2.1 + cycleIdx) * 1.4;
+            const sx = hx + bx * dist + nx * drift;
+            const sy = hy + by * dist + ny * drift;
+            const tw = 0.45 + 0.55 * Math.abs(Math.sin(t * 19 + i * 1.7));
+            const sa = Math.round(215 * fade * (1 - distFrac * 0.72) * tw);
+            if (sa < 8) continue;
+            g.fillColor = new Color(tr.tint[0], tr.tint[1], tr.tint[2], Math.round(sa * 0.55));
+            g.circle(sx, sy, radBase * 2.0);
+            g.fill();
+            g.fillColor = new Color(255, 255, 255, sa);
+            g.circle(sx, sy, radBase);
             g.fill();
         }
+
+        // 3) 彗头耀斑：柔光外晕 + 亮白核 + 十字衍射星芒
+        g.fillColor = new Color(tr.tint[0], tr.tint[1], tr.tint[2], Math.round(78 * fade));
+        g.circle(hx, hy, 16);
+        g.fill();
+        g.fillColor = new Color(210, 240, 255, Math.round(165 * fade));
+        g.circle(hx, hy, 8.5);
+        g.fill();
+
+        const drawStarCross = (r: number, inner: number, rotRad: number, alpha: number): void => {
+            g.fillColor = new Color(255, 255, 255, alpha);
+            for (let k = 0; k < 8; k++) {
+                const a = rotRad + (k * Math.PI) / 4;
+                const rr = k % 2 === 0 ? r : inner;
+                const px = hx + Math.cos(a) * rr;
+                const py = hy + Math.sin(a) * rr;
+                if (k === 0) g.moveTo(px, py);
+                else g.lineTo(px, py);
+            }
+            g.close();
+            g.fill();
+        };
+        drawStarCross(15.5, 2.2, 0, Math.round(235 * fade));
+        drawStarCross(8.5, 1.4, Math.PI / 4, Math.round(185 * fade));
+
+        g.fillColor = new Color(255, 255, 255, Math.round(255 * fade));
+        g.circle(hx, hy, 3.3);
+        g.fill();
     }
 
     private drawStarMapRouteFx(t: number): void {
@@ -4353,11 +4482,15 @@ export class GameController extends Component {
             if (this.starMapAmbientNode && this.starMapAmbientNode.isValid) {
                 this.starMapAmbientNode.setPosition(-p.x * 15, -p.y * 11);
             }
+            if (this.starMapMeteorNode && this.starMapMeteorNode.isValid) {
+                this.starMapMeteorNode.setPosition(-p.x * 18, -p.y * 14);
+            }
             if (this.starMapRouteParallaxNode && this.starMapRouteParallaxNode.isValid) {
                 this.starMapRouteParallaxNode.setPosition(p.x * 7.0, p.y * 5.2);
             }
 
             this.drawStarMapAmbientFx(t);
+            this.drawStarMapMeteorFx(t);
             this.drawStarMapRouteFx(t);
 
             for (const cfg of STAR_MAP_NODES) {
