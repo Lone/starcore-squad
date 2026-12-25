@@ -204,3 +204,38 @@ export function createButton(
     });
     return { node, label, graphics, setSkin, iconGfx };
 }
+
+/**
+ * 全局统一发光圆形返回按钮（使用 lobby/starmap/btn_back_global.png，加载前矢量兜底）。
+ * 所有页面的返回入口均复用此方法，便于后续统一替换视觉样式。
+ */
+export function createGlobalBackButton(
+    name: string,
+    parent: Node,
+    onClick: () => void,
+    size = 54
+): Node {
+    const node = createUINode(name, parent, size, size);
+    UIKit.attachSkin(node, 'btn_back_global', size, size, (fb) => {
+        const g = fb.addComponent(Graphics);
+        g.fillColor = new Color(10, 32, 74, 240);
+        g.circle(0, 0, size * 0.46);
+        g.fill();
+        g.strokeColor = new Color(110, 212, 255, 255);
+        g.lineWidth = Math.max(2.5, size * 0.06);
+        g.circle(0, 0, size * 0.46);
+        g.stroke();
+        const iconSize = Math.round(size * 0.48);
+        const iconNode = createUINode(`${name}_FallbackIcon`, fb, iconSize + 6, iconSize + 6);
+        drawUIIcon(iconNode.addComponent(Graphics), 'back', iconSize, '#F8FAFC');
+    });
+
+    const btn = node.addComponent(Button);
+    btn.transition = Button.Transition.SCALE;
+    btn.zoomScale = 0.92;
+    node.on(Button.EventType.CLICK, () => {
+        AudioManager.playClick();
+        onClick();
+    });
+    return node;
+}

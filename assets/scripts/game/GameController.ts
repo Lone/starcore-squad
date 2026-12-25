@@ -39,6 +39,7 @@ import {
 } from '../data/GameTypes';
 import { getCampaignLevel, PixelArtLevelDef } from '../data/PixelArtLibrary';
 import { generateCampaignStage, generateEndlessStage, generateTutorialStage } from '../data/ResourceLevels';
+import { getStarMapNode, STAR_MAP_NODES } from '../data/StarMapConfig';
 import {
     GAME_CLUB_CONTENT,
     SHARE_IMAGE_FAIL,
@@ -46,7 +47,7 @@ import {
     WechatAdapter,
 } from '../platform/WechatAdapter';
 import { Colors, DESIGN_HEIGHT, DESIGN_WIDTH, UITokens } from '../ui/Theme';
-import { createButton, createIconButton, createLabel, createUINode, drawRoundRect } from '../ui/UIHelper';
+import { createButton, createGlobalBackButton, createIconButton, createLabel, createUINode, drawRoundRect } from '../ui/UIHelper';
 import { drawUIIcon, UIIconType } from '../ui/UIIcons';
 import { UIKit, UISkinKey } from '../ui/UIKit';
 import { TransportBoard } from './TransportBoard';
@@ -69,6 +70,7 @@ interface PlaySession {
 export class GameController extends Component {
     private rootNode!: Node;
     private homeLayer!: Node;
+    private starMapLayer!: Node;
     private selectLayer!: Node;
     private codexLayer!: Node;
     private supplyLayer!: Node;
@@ -119,6 +121,23 @@ export class GameController extends Component {
     private homePlayFxGfx!: Graphics;
     private homeEndlessSprite!: Sprite;
     private homeEndlessBtnGfx!: Graphics;
+
+    // 星域选择页（宇宙星图）状态
+    private starMapBgSf: SpriteFrame | null = null;
+    private starMapPlanetFrames: Record<string, SpriteFrame> = {};
+    private starMapSelectedId: SceneId = 'star_mine';
+    private starMapNodeRefs: Record<string, {
+        planetNode: Node;
+        baseScale: number;
+        haloNode: Node;
+        badgeSetSkin: (next: UISkinKey) => void;
+    }> = {};
+    private starMapBottomThumbSprite!: Sprite;
+    private starMapBottomThumbFallback!: Node;
+    private starMapBottomTitleLabel!: Label;
+    private starMapBottomDescLabel!: Label;
+    private starMapEnterBtnSprite!: Sprite;
+    private starMapEnterBtnFallbackGfx!: Graphics;
 
     // 选关 / 图鉴 / 补给 / 榜单页状态
     private selectedSceneId: SceneId = 'star_mine';
@@ -195,6 +214,8 @@ export class GameController extends Component {
 
         AudioManager.init(this.rootNode);
         this.buildHomeLayer();
+        this.starMapLayer = createUINode('StarMapLayer', this.rootNode, this.fullWidth, this.fullHeight);
+        this.starMapLayer.active = false;
         this.selectLayer = createUINode('LevelSelectLayer', this.rootNode, this.fullWidth, this.fullHeight);
         this.selectLayer.active = false;
         this.codexLayer = createUINode('CodexLayer', this.rootNode, this.fullWidth, this.fullHeight);
@@ -236,24 +257,35 @@ export class GameController extends Component {
             'icon_lock',
         ];
 
-        const [mascot, titleLogo, oreIcon, homeBg, bgOre, bgCyber, bgLab, bgFortress, ...loadedIcons] = await Promise.all([
+        const planetKeys = STAR_MAP_NODES.map((n) => n.planetAssetKey);
+        const [mascot, titleLogo, oreIcon, homeBg, starMapBg, bgOre, bgCyber, bgLab, bgFortress, ...restFrames] = await Promise.all([
             BundleLoader.loadSpriteFrame('lobby', 'mascot_robot'),
             BundleLoader.loadSpriteFrame('lobby', 'title_logo'),
             BundleLoader.loadSpriteFrame('gameplay', 'item_ore'),
             BundleLoader.loadSpriteFrame('lobby', 'bg_home'),
+            BundleLoader.loadSpriteFrame('lobby', 'starmap/bg_starmap'),
             BundleLoader.loadSpriteFrame('gameplay', 'bg_ore'),
             BundleLoader.loadSpriteFrame('gameplay', 'bg_cyber'),
             BundleLoader.loadSpriteFrame('gameplay', 'bg_lab'),
             BundleLoader.loadSpriteFrame('gameplay', 'bg_fortress'),
             ...homeIconKeys.map((k) => BundleLoader.loadSpriteFrame('lobby', `ui/icons/${k}`)),
+            ...planetKeys.map((k) => BundleLoader.loadSpriteFrame('lobby', `starmap/${k}`)),
             UIKit.loadAll(),
         ]);
 
         homeIconKeys.forEach((k, idx) => {
-            const sf = loadedIcons[idx] as SpriteFrame | null;
+            const sf = restFrames[idx] as SpriteFrame | null;
             if (sf) this.homeIconFrames[k] = sf;
         });
+        planetKeys.forEach((k, idx) => {
+            const sf = restFrames[homeIconKeys.length + idx] as SpriteFrame | null;
+            if (sf) this.starMapPlanetFrames[k] = sf;
+        });
+        if (starMapBg) this.starMapBgSf = starMapBg;
         this.refreshHomeIconBindings();
+        if (GameState.instance.phase === 'starmap') {
+            this.rebuildStarMapUI();
+        }
 
         if (mascot) {
             this.mascotSf = mascot;
@@ -774,7 +806,7 @@ export class GameController extends Component {
                 activeBar: true,
                 onClick: () => {
                     const curScene = getSceneForLevel(GameState.instance.save.currentLevel);
-                    this.showLevelSelect(curScene.id);
+                    this.showStarMap(curScene.id);
                 },
             },
             {
@@ -833,6 +865,7 @@ export class GameController extends Component {
 
     private hideAllLayers(): void {
         this.homeLayer.active = false;
+        this.starMapLayer.active = false;
         this.selectLayer.active = false;
         this.codexLayer.active = false;
         this.supplyLayer.active = false;
@@ -964,7 +997,421 @@ export class GameController extends Component {
     }
 
     // =========================================================================
-    // 2. 三大场景 × 30 关 选关页（LevelSelectLayer）
+    // 1B. 星域选择页（StarMapLayer：可扩展宇宙星图 + S 形跃迁航道）
+    // =========================================================================
+
+    private showStarMap(focusSceneId?: SceneId): void {
+        const gs = GameState.instance;
+        const fallbackId = getSceneForLevel(gs.save.currentLevel).id;
+        this.starMapSelectedId = focusSceneId || fallbackId;
+        gs.phase = 'starmap';
+        this.hideAllLayers();
+        this.starMapLayer.active = true;
+        this.closeModal();
+        this.rebuildStarMapUI();
+    }
+
+    private selectStarMapScene(sceneId: SceneId): void {
+        this.starMapSelectedId = sceneId;
+        this.refreshStarMapSelection();
+    }
+
+    private rebuildStarMapUI(): void {
+        this.starMapLayer.removeAllChildren();
+        this.starMapNodeRefs = {};
+        const gs = GameState.instance;
+
+        // 背景（深空星云 + 螺旋星系 + 底部蓝星地平线）
+        const bgScale = Math.max(this.fullWidth / DESIGN_WIDTH, this.fullHeight / DESIGN_HEIGHT);
+        const bgImg = createUINode('StarMapBgImg', this.starMapLayer, Math.ceil(DESIGN_WIDTH * bgScale), Math.ceil(DESIGN_HEIGHT * bgScale));
+        const bgSp = bgImg.addComponent(Sprite);
+        bgSp.sizeMode = Sprite.SizeMode.CUSTOM;
+        const bgOv = createUINode('StarMapBgOverlay', this.starMapLayer, this.fullWidth, this.fullHeight).addComponent(Graphics);
+        if (this.starMapBgSf) {
+            bgSp.spriteFrame = this.starMapBgSf;
+            bgImg.active = true;
+            // 仅做极轻微顶部/底部可读性压暗，保持星空通透
+            bgOv.fillColor = new Color(6, 13, 32, 72);
+            bgOv.rect(-this.fullWidth / 2, this.fullHeight / 2 - 140, this.fullWidth, 140);
+            bgOv.fill();
+            bgOv.fillColor = new Color(6, 13, 32, 92);
+            bgOv.rect(-this.fullWidth / 2, -this.fullHeight / 2, this.fullWidth, 210);
+            bgOv.fill();
+        } else {
+            bgImg.active = false;
+            bgOv.fillColor = new Color().fromHEX(Colors.bg);
+            bgOv.rect(-this.fullWidth / 2, -this.fullHeight / 2, this.fullWidth, this.fullHeight);
+            bgOv.fill();
+        }
+
+        // 单行顶栏（对齐微信胶囊，天然避让右上角系统胶囊区）
+        const capsuleBarY = this.fullHeight / 2 - this.capsuleCenterFromTop;
+        const backX = -this.fullWidth / 2 + 52;
+        createGlobalBackButton('StarMapBackBtn', this.starMapLayer, () => this.showHome(), 54).setPosition(backX, capsuleBarY);
+
+        const titleW = 264;
+        const titleH = 54;
+        const titleX = backX + 27 + 14 + titleW / 2;
+        const titleNode = createUINode('StarMapTitleBar', this.starMapLayer, titleW, titleH);
+        titleNode.setPosition(titleX, capsuleBarY);
+        UIKit.attachSkin(titleNode, 'starmap_title_bg', titleW, titleH, (fb) => {
+            drawRoundRect(fb, titleW, titleH, 16, '#0E2450E6', Colors.secondary, 2.2);
+        });
+        const titleLbl = createLabel('StarMapTitleText', titleNode, '星域探索', 28, Colors.textMain, true, titleW - 44, 42);
+        titleLbl.node.setPosition(-8, 1);
+
+        // 底部固定星域信息面板（避让底部安全区）
+        const safeBot = Math.max(UITokens.safeArea.bottomMin, this.safeBottom);
+        const topSafe = Math.max(UITokens.safeArea.topMin, this.safeTop);
+        const panelW = Math.min(684, this.fullWidth - 36);
+        const panelH = 164;
+        const bottomPanelY = -this.fullHeight / 2 + safeBot + panelH / 2 + 10;
+
+        const botPanel = createUINode('StarMapBottomPanel', this.starMapLayer, panelW, panelH);
+        botPanel.setPosition(0, bottomPanelY);
+        UIKit.attachSkin(botPanel, 'starmap_bottom_panel', panelW, panelH, (fb) => {
+            drawRoundRect(fb, panelW, panelH, 24, '#0B1C42EE', Colors.secondary, 2.6);
+        });
+
+        // 左侧星域缩略图（复用独立星球透明贴图）
+        const thumbBox = createUINode('StarMapThumbBox', botPanel, 118, 118);
+        thumbBox.setPosition(-panelW / 2 + 80, 0);
+        this.starMapBottomThumbFallback = createUINode('StarMapThumbFallback', thumbBox, 88, 88);
+        const tfg = this.starMapBottomThumbFallback.addComponent(Graphics);
+        tfg.fillColor = new Color(56, 189, 248, 85);
+        tfg.circle(0, 0, 38);
+        tfg.fill();
+        const thumbImgNode = createUINode('StarMapThumbImg', thumbBox, 114, 114);
+        this.starMapBottomThumbSprite = thumbImgNode.addComponent(Sprite);
+        this.starMapBottomThumbSprite.sizeMode = Sprite.SizeMode.CUSTOM;
+        this.starMapBottomThumbSprite.trim = false;
+        thumbImgNode.active = false;
+
+        // 中间星域名称 + 2 行简介（左对齐）
+        this.starMapBottomTitleLabel = createLabel('StarMapBottomTitle', botPanel, '', 26, Colors.textMain, true, 260, 36);
+        this.starMapBottomTitleLabel.horizontalAlign = Label.HorizontalAlign.LEFT;
+        this.starMapBottomTitleLabel.node.setPosition(-panelW / 2 + 282, 28);
+
+        this.starMapBottomDescLabel = createLabel('StarMapBottomDesc', botPanel, '', 17, Colors.textSub, false, 260, 56, true);
+        this.starMapBottomDescLabel.lineHeight = 25;
+        this.starMapBottomDescLabel.horizontalAlign = Label.HorizontalAlign.LEFT;
+        this.starMapBottomDescLabel.verticalAlign = Label.VerticalAlign.TOP;
+        this.starMapBottomDescLabel.node.setPosition(-panelW / 2 + 282, -24);
+
+        // 右侧竖向分割线
+        const divNode = createUINode('StarMapBotDivider', botPanel, 4, 96);
+        divNode.setPosition(panelW / 2 - 252, 0);
+        const dg = divNode.addComponent(Graphics);
+        dg.strokeColor = new Color(112, 200, 255, 110);
+        dg.lineWidth = 2;
+        dg.moveTo(0, -44);
+        dg.lineTo(0, 44);
+        dg.stroke();
+
+        // 右侧「进入星域」按钮（原样切图 starmap_btn_enter.png，未解锁时置灰）
+        const enterW = 208;
+        const enterH = Math.round(enterW * (103 / 240));
+        const enterNode = createUINode('EnterSectorBtn', botPanel, enterW, enterH);
+        enterNode.setPosition(panelW / 2 - 126, 0);
+        const enterAttached = UIKit.attachSkin(enterNode, 'starmap_btn_enter', enterW, enterH, (fb) => {
+            this.starMapEnterBtnFallbackGfx = fb.addComponent(Graphics);
+            this.drawHexButton(this.starMapEnterBtnFallbackGfx, enterW, enterH - 6, 22, Colors.primary, Colors.primaryHighlight, 3);
+            createLabel('EnterFallbackLbl', fb, '进入星域', 26, Colors.textMain, true, enterW - 24, 40);
+        });
+        this.starMapEnterBtnSprite = enterAttached.sprite;
+        const enterBtn = enterNode.addComponent(Button);
+        enterBtn.transition = Button.Transition.SCALE;
+        enterBtn.zoomScale = 0.94;
+        enterNode.on(Button.EventType.CLICK, () => {
+            AudioManager.playClick();
+            const prog = gs.getSceneUnlockProgress(this.starMapSelectedId);
+            if (!prog.unlocked) {
+                this.showToast(`通关${prog.prevSceneName} ${prog.required} 关解锁（当前 ${prog.cleared}/${prog.required}）`, 2.6);
+                return;
+            }
+            this.showLevelSelect(this.starMapSelectedId);
+        });
+
+        // 中央可扩展星图（4 颗星一屏完整呈现，未来新增第 5+ 颗星自动支持纵向滚动）
+        const mapTop = Math.min(capsuleBarY - 38, this.fullHeight / 2 - topSafe - 14);
+        const mapBottom = bottomPanelY + panelH / 2 + 8;
+        const viewW = this.fullWidth;
+        const viewH = Math.max(480, Math.floor(mapTop - mapBottom));
+        const viewCenterY = Math.round((mapTop + mapBottom) / 2);
+        const contentH = Math.max(viewH, STAR_MAP_NODES.length > 4 ? Math.round(viewH * (STAR_MAP_NODES.length / 4)) : viewH);
+
+        const scrollNode = createUINode('StarMapScrollView', this.starMapLayer, viewW, viewH);
+        scrollNode.setPosition(0, viewCenterY);
+        const sv = scrollNode.addComponent(ScrollView);
+        sv.horizontal = false;
+        sv.vertical = contentH > viewH + 2;
+        sv.elastic = true;
+        sv.inertia = true;
+        sv.brake = 0.62;
+
+        const vp = createUINode('Viewport', scrollNode, viewW, viewH);
+        vp.addComponent(Mask).type = Mask.Type.GRAPHICS_RECT;
+
+        const content = createUINode('Content', vp, viewW, contentH);
+        content.setPosition(0, viewH / 2 - contentH / 2);
+        sv.content = content;
+
+        const nodePos = (idx: number): { x: number; y: number } => {
+            const n = STAR_MAP_NODES[idx];
+            return {
+                x: (n.normX - 0.5) * viewW,
+                y: (n.normY - 0.5) * contentH,
+            };
+        };
+
+        // 1) S 形发光跃迁航道 + 中点光球（按配置动态连接相邻星域）
+        const routeNode = createUINode('StarMapRoutes', content, viewW, contentH);
+        const rg = routeNode.addComponent(Graphics);
+        for (let i = 0; i < STAR_MAP_NODES.length - 1; i++) {
+            const aCfg = STAR_MAP_NODES[i];
+            const bCfg = STAR_MAP_NODES[i + 1];
+            const p0 = nodePos(i);
+            const p2 = nodePos(i + 1);
+            const off = aCfg.routeControlOffset || { dx: 0.04, dy: 0.06 };
+            const cx = (p0.x + p2.x) * 0.5 + off.dx * viewW;
+            const cy = (p0.y + p2.y) * 0.5 + off.dy * contentH;
+            const unlockedTarget = gs.isSceneUnlocked(bCfg.sceneId);
+
+            // 外层柔和光晕
+            rg.strokeColor = unlockedTarget ? new Color(56, 189, 248, 92) : new Color(56, 189, 248, 42);
+            rg.lineWidth = 10;
+            rg.lineCap = Graphics.LineCap.ROUND;
+            for (let s = 0; s <= 28; s++) {
+                const t = s / 28;
+                const u = 1 - t;
+                const px = u * u * p0.x + 2 * u * t * cx + t * t * p2.x;
+                const py = u * u * p0.y + 2 * u * t * cy + t * t * p2.y;
+                if (s === 0) rg.moveTo(px, py);
+                else rg.lineTo(px, py);
+            }
+            rg.stroke();
+
+            // 内核亮线
+            rg.strokeColor = unlockedTarget ? new Color(186, 230, 253, 225) : new Color(125, 211, 252, 105);
+            rg.lineWidth = 3;
+            for (let s = 0; s <= 28; s++) {
+                const t = s / 28;
+                const u = 1 - t;
+                const px = u * u * p0.x + 2 * u * t * cx + t * t * p2.x;
+                const py = u * u * p0.y + 2 * u * t * cy + t * t * p2.y;
+                if (s === 0) rg.moveTo(px, py);
+                else rg.lineTo(px, py);
+            }
+            rg.stroke();
+
+            // 中点跃迁光球
+            const mx = 0.25 * p0.x + 0.5 * cx + 0.25 * p2.x;
+            const my = 0.25 * p0.y + 0.5 * cy + 0.25 * p2.y;
+            rg.fillColor = unlockedTarget ? new Color(56, 189, 248, 120) : new Color(56, 189, 248, 56);
+            rg.circle(mx, my, unlockedTarget ? 18 : 13);
+            rg.fill();
+            rg.fillColor = unlockedTarget ? new Color(224, 242, 254, 255) : new Color(148, 163, 184, 190);
+            rg.circle(mx, my, unlockedTarget ? 6 : 4.5);
+            rg.fill();
+        }
+
+        // 2) 各星域星球 + 铭牌节点
+        const scaleFactor = Math.min(1, viewH / 920);
+        STAR_MAP_NODES.forEach((cfg, idx) => {
+            const sc = getSceneById(cfg.sceneId);
+            const pos = nodePos(idx);
+            const prog = gs.getSceneUnlockProgress(cfg.sceneId);
+            const stars = gs.getSceneStars(cfg.sceneId);
+            const pSize = Math.round(cfg.planetSize * scaleFactor);
+
+            const holder = createUINode(`StarNode_${cfg.sceneId}`, content, pSize + 40, pSize + 92);
+            holder.setPosition(pos.x, pos.y);
+
+            // 选中态外围柔和脉冲光环
+            const haloNode = createUINode(`StarHalo_${cfg.sceneId}`, holder, pSize + 44, pSize + 44);
+            haloNode.setPosition(0, 14);
+            const hg = haloNode.addComponent(Graphics);
+            hg.fillColor = new Color(251, 191, 36, 22);
+            hg.circle(0, 0, pSize * 0.51);
+            hg.fill();
+            hg.fillColor = new Color(251, 191, 36, 28);
+            hg.circle(0, 0, pSize * 0.43);
+            hg.fill();
+            hg.strokeColor = new Color(253, 224, 71, 118);
+            hg.lineWidth = 2.4;
+            hg.circle(0, 0, pSize * 0.49);
+            hg.stroke();
+            haloNode.active = false;
+
+            // 星球主体（无锁遮挡，保留完整 3D 细节；未解锁略微降暗）
+            const planetNode = createUINode(`Planet_${cfg.sceneId}`, holder, pSize, pSize);
+            planetNode.setPosition(0, 14);
+            const pSf = this.starMapPlanetFrames[cfg.planetAssetKey];
+            if (pSf) {
+                const ps = planetNode.addComponent(Sprite);
+                ps.sizeMode = Sprite.SizeMode.CUSTOM;
+                ps.trim = false;
+                ps.spriteFrame = pSf;
+                ps.color = prog.unlocked ? Color.WHITE : new Color(180, 196, 222, 232);
+            } else {
+                const pg = planetNode.addComponent(Graphics);
+                pg.fillColor = new Color().fromHEX(sc.accentHex);
+                pg.circle(0, 0, pSize * 0.34);
+                pg.fill();
+            }
+
+            // 底部铭牌（仅显示星数，不显示 18/50 或百分比；未解锁直接写明解锁条件）
+            const badgeW = prog.unlocked ? 212 : 232;
+            const badgeH = 74;
+            const badgeNode = createUINode(`Badge_${cfg.sceneId}`, holder, badgeW, badgeH);
+            badgeNode.setPosition(0, -pSize * 0.34);
+            const badgeSkin = UIKit.attachSkin(
+                badgeNode,
+                cfg.sceneId === this.starMapSelectedId ? 'starmap_badge_selected' : 'starmap_badge_normal',
+                badgeW,
+                badgeH,
+                (fb) => {
+                    drawRoundRect(fb, badgeW, badgeH, 16, '#0F1D3EE8', Colors.secondary, 2.2);
+                }
+            );
+
+            if (prog.unlocked) {
+                const nameLbl = createLabel('Name', badgeNode, sc.name, 22, Colors.textMain, true, 160, 28);
+                nameLbl.node.setPosition(-8, 13);
+                // 右侧小箭头 ›
+                const chGfx = createUINode('Chevron', badgeNode, 18, 18).addComponent(Graphics);
+                chGfx.node.setPosition(badgeW / 2 - 22, 13);
+                chGfx.strokeColor = new Color(148, 210, 255, 225);
+                chGfx.lineWidth = 2.6;
+                chGfx.moveTo(-4, 6);
+                chGfx.lineTo(3, 0);
+                chGfx.lineTo(-4, -6);
+                chGfx.stroke();
+
+                // 底行：★ 42 颗星（纯数字绑定 Oxanium Bold）
+                const starIconNode = createUINode('BadgeStar', badgeNode, 22, 22);
+                const starSf = this.homeIconFrames['icon_star'];
+                if (starSf) {
+                    const ss = starIconNode.addComponent(Sprite);
+                    ss.sizeMode = Sprite.SizeMode.CUSTOM;
+                    ss.trim = false;
+                    ss.spriteFrame = starSf;
+                } else {
+                    this.drawStarIcon(starIconNode, 0, 0, 9, Colors.warning);
+                }
+                const numStr = `${stars}`;
+                const numW = Math.max(18, numStr.length * 14);
+                const rowW = 22 + 6 + numW + 4 + 40;
+                const rx = -rowW / 2;
+                starIconNode.setPosition(rx + 11, -15);
+                const numLbl = createLabel('StarCount', badgeNode, numStr, 21, '#FDE047', true, numW + 12, 26);
+                numLbl.overflow = Label.Overflow.NONE;
+                numLbl.node.setPosition(rx + 28 + numW / 2, -14);
+                UIKit.bindFont(numLbl, 'oxanium_bold');
+                const unitLbl = createLabel('StarUnit', badgeNode, '颗星', 18, '#F8FAFC', true, 46, 24);
+                unitLbl.node.setPosition(rx + 28 + numW + 24, -15);
+            } else {
+                const nameLbl = createLabel('Name', badgeNode, sc.name, 22, '#CBD5E1', true, 160, 28);
+                nameLbl.node.setPosition(-14, 13);
+                // 右侧锁图标（不挡星球主体）
+                const lockNode = createUINode('BadgeLock', badgeNode, 22, 22);
+                lockNode.setPosition(badgeW / 2 - 26, 13);
+                const lockSf = this.homeIconFrames['icon_lock'];
+                if (lockSf) {
+                    const ls = lockNode.addComponent(Sprite);
+                    ls.sizeMode = Sprite.SizeMode.CUSTOM;
+                    ls.trim = false;
+                    ls.spriteFrame = lockSf;
+                } else {
+                    drawUIIcon(lockNode.addComponent(Graphics), 'lock', 18, '#CBD5E1');
+                }
+                const condLbl = createLabel(
+                    'UnlockCond',
+                    badgeNode,
+                    `${prog.prevSceneName}通${prog.required}关解锁`,
+                    15,
+                    '#94A3B8',
+                    true,
+                    badgeW - 24,
+                    22
+                );
+                condLbl.node.setPosition(0, -16);
+            }
+
+            // 整块星球+铭牌可点击选中
+            const tapBtn = holder.addComponent(Button);
+            tapBtn.transition = Button.Transition.SCALE;
+            tapBtn.zoomScale = 0.96;
+            holder.on(Button.EventType.CLICK, () => {
+                AudioManager.playClick();
+                this.selectStarMapScene(cfg.sceneId);
+            });
+
+            this.starMapNodeRefs[cfg.sceneId] = {
+                planetNode,
+                baseScale: 1,
+                haloNode,
+                badgeSetSkin: badgeSkin.setSkin,
+            };
+        });
+
+        this.refreshStarMapSelection();
+    }
+
+    private refreshStarMapSelection(): void {
+        const gs = GameState.instance;
+        for (const cfg of STAR_MAP_NODES) {
+            const ref = this.starMapNodeRefs[cfg.sceneId];
+            if (!ref) continue;
+            const selected = cfg.sceneId === this.starMapSelectedId;
+            ref.haloNode.active = selected;
+            ref.badgeSetSkin(selected ? 'starmap_badge_selected' : 'starmap_badge_normal');
+            const targetScale = selected ? 1.07 : 1.0;
+            ref.planetNode.setScale(targetScale, targetScale, 1);
+            ref.baseScale = targetScale;
+        }
+
+        const selCfg = getStarMapNode(this.starMapSelectedId);
+        const selScene = getSceneById(this.starMapSelectedId);
+        const prog = gs.getSceneUnlockProgress(this.starMapSelectedId);
+
+        const thumbSf = this.starMapPlanetFrames[selCfg.planetAssetKey];
+        if (thumbSf && this.starMapBottomThumbSprite && this.starMapBottomThumbSprite.isValid) {
+            this.starMapBottomThumbSprite.spriteFrame = thumbSf;
+            this.starMapBottomThumbSprite.node.active = true;
+            this.starMapBottomThumbSprite.color = prog.unlocked ? Color.WHITE : new Color(180, 196, 222, 232);
+            this.starMapBottomThumbFallback.active = false;
+        } else if (this.starMapBottomThumbSprite) {
+            this.starMapBottomThumbSprite.node.active = false;
+            this.starMapBottomThumbFallback.active = true;
+        }
+
+        if (this.starMapBottomTitleLabel && this.starMapBottomTitleLabel.isValid) {
+            this.starMapBottomTitleLabel.string = selScene.name;
+        }
+        if (this.starMapBottomDescLabel && this.starMapBottomDescLabel.isValid) {
+            this.starMapBottomDescLabel.string = selCfg.description;
+        }
+
+        if (this.starMapEnterBtnSprite && this.starMapEnterBtnSprite.isValid) {
+            this.starMapEnterBtnSprite.grayscale = !prog.unlocked;
+            this.starMapEnterBtnSprite.color = prog.unlocked ? Color.WHITE : new Color(188, 194, 208, 235);
+        }
+        if (this.starMapEnterBtnFallbackGfx && this.starMapEnterBtnFallbackGfx.isValid) {
+            this.drawHexButton(
+                this.starMapEnterBtnFallbackGfx,
+                208,
+                Math.round(208 * (103 / 240)) - 6,
+                22,
+                prog.unlocked ? Colors.primary : Colors.disabled,
+                prog.unlocked ? Colors.primaryHighlight : '#64748B',
+                3
+            );
+        }
+    }
+
+    // =========================================================================
+    // 2. 四大星域 × 50 关 选关页（LevelSelectLayer — 过渡期保持原样）
     // =========================================================================
 
     private showLevelSelect(sceneId: SceneId): void {
@@ -990,19 +1437,7 @@ export class GameController extends Component {
         this.applySceneBackground(sp, ov, 'star_mine', 165);
 
         const capsuleBarY = this.fullHeight / 2 - this.capsuleCenterFromTop;
-        createIconButton(
-            'SubBackBtn',
-            layer,
-            64,
-            48,
-            Colors.card,
-            'back',
-            Colors.textMain,
-            26,
-            () => this.showHome(),
-            accentHex,
-            'pill_hud'
-        ).node.setPosition(-294, capsuleBarY);
+        createGlobalBackButton('SubBackBtn', layer, () => this.showHome(), 54).setPosition(-this.fullWidth / 2 + 52, capsuleBarY);
         createLabel('SubTitle', layer, title, 32, Colors.textMain, true, 240, 48).node.setPosition(0, capsuleBarY);
         return Math.min(capsuleBarY - 62, this.fullHeight / 2 - this.safeTop - 22);
     }
@@ -1759,19 +2194,10 @@ export class GameController extends Component {
         // 与微信右上角胶囊按钮水平居中对齐的顶栏 Y 坐标
         const capsuleBarY = this.fullHeight / 2 - this.capsuleCenterFromTop;
 
-        createIconButton(
-            'SelectBackBtn',
-            this.selectLayer,
-            64,
-            48,
-            Colors.card,
-            'back',
-            Colors.textMain,
-            26,
-            () => this.showHome(),
-            Colors.cardBorder,
-            'pill_hud'
-        ).node.setPosition(-294, capsuleBarY);
+        createGlobalBackButton('SelectBackBtn', this.selectLayer, () => this.showStarMap(this.selectedSceneId), 54).setPosition(
+            -this.fullWidth / 2 + 52,
+            capsuleBarY
+        );
         createLabel('SelectTitle', this.selectLayer, '选择关卡', 32, Colors.textMain, true, 200, 48).node.setPosition(0, capsuleBarY);
 
         // 4 个场景切换 Tab（单行排布，保证不撞到右侧胶囊底部安全线）
@@ -2052,20 +2478,8 @@ export class GameController extends Component {
         this.boardMaxH = Math.min(720, Math.max(480, Math.floor(boardTop - boardBottom)));
         this.boardCenterY = Math.round((boardTop + boardBottom) / 2);
 
-        // 顶部左侧（与胶囊对齐）：返回首页 + 设置 + 倍速切换
-        createIconButton(
-            'PlayBackBtn',
-            this.playLayer,
-            54,
-            48,
-            '#0D1736E6',
-            'home',
-            Colors.textMain,
-            24,
-            () => this.showHome(),
-            Colors.cardBorder,
-            'pill_hud'
-        ).node.setPosition(-302, capsuleBarY);
+        // 顶部左侧（与胶囊对齐）：全局统一返回按钮 + 设置 + 倍速切换
+        createGlobalBackButton('PlayBackBtn', this.playLayer, () => this.showHome(), 50).setPosition(-302, capsuleBarY);
         createIconButton(
             'PlaySettingsBtn',
             this.playLayer,
@@ -3297,7 +3711,7 @@ export class GameController extends Component {
 
         const story =
             '遥远星域的蔚蓝母星，曾依靠「星核矩阵」维持生机与灯火。\n\n' +
-            '一场突如其来的星际磁暴震碎了母星的能量中枢，珍贵的菱形星核散落在四大星区：星际矿场、赛博都市、深空实验室与星际要塞。\n\n' +
+            '一场突如其来的星际磁暴震碎了母星的能量中枢，珍贵的菱形星核散落在四大星区：星际矿场、星环天区、深空实验室与星际要塞。\n\n' +
             '危机之下，履带机甲小队【星核奇兵】全员出动！指挥机器人沿星际轨道绕行突进，巧妙调度停机槽位，将散落的星核悉数回收。\n\n' +
             '收集星核，修复母星，拯救世界！';
 
@@ -3543,6 +3957,17 @@ export class GameController extends Component {
                 this.homePlayGlowOpacity.opacity = Math.round(125 + gp * 103);
             }
             this.drawHomePlayLightFx(this.animTime);
+            return;
+        }
+
+        if (GameState.instance.phase === 'starmap') {
+            const selRef = this.starMapNodeRefs[this.starMapSelectedId];
+            if (selRef) {
+                const s = selRef.baseScale * (1 + Math.sin(this.animTime * 2.6) * 0.018);
+                selRef.planetNode.setScale(s, s, 1);
+                const hs = 1 + Math.sin(this.animTime * 2.6) * 0.032;
+                selRef.haloNode.setScale(hs, hs, 1);
+            }
             return;
         }
 

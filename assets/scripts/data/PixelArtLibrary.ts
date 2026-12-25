@@ -10,7 +10,7 @@ export interface PixelArtLevelDef {
 
 /**
  * 200 关原创满格科幻像素画库（4 大未来科技场景 × 50 关）
- * 1~50: 星际矿场 | 51~100: 赛博都市 | 101~150: 深空实验室 | 151~200: 星际要塞
+ * 1~50: 星际矿场 | 51~100: 星环天区 | 101~150: 深空实验室 | 151~200: 星际要塞
  */
 export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   {

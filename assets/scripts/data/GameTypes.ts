@@ -31,8 +31,8 @@ export const SCENES: SceneDefinition[] = [
     {
         id: 'cyber_city',
         index: 1,
-        name: '赛博都市',
-        subtitle: '霓虹未来与机甲潮品系列 · 51~100 关',
+        name: '星环天区',
+        subtitle: '轨道文明与星环都市系列 · 51~100 关',
         startLevel: 51,
         endLevel: 100,
         accentHex: '#C084FC',
@@ -68,6 +68,7 @@ export const SCENES: SceneDefinition[] = [
 
 export const LEVELS_PER_SCENE = 50;
 export const TOTAL_CAMPAIGN_LEVELS = 200;
+export const SCENE_UNLOCK_PREV_CLEARED = 30; // 完成前一星域 30 关即可解锁下一星域
 export const ENDLESS_UNLOCK_LEVEL = 50; // 通关第 1 个场景（全部 50 关）解锁高难无尽模式
 export const MAX_DOCK_SLOTS = 6; // 广告扩容上限：最多 6 个调度槽位
 
@@ -125,7 +126,7 @@ export function getPartRepairLore(patternName: string, sceneId: SceneId): string
     if (/冠|勋|奖|杯|塔|金字塔|穹顶/.test(patternName)) return '重建母星地标，重燃家园往日荣光';
 
     if (sceneId === 'star_mine') return '收集矿场星核，为母星恢复基础供能';
-    if (sceneId === 'cyber_city') return '修复赛博模块，唤醒母星通讯与智脑';
+    if (sceneId === 'cyber_city') return '修复星环轨道模块，唤醒母星通讯与智脑';
     if (sceneId === 'deep_lab') return '解析深空科技，攻克母星修复难题';
     return '集结要塞核心，守护重生的蔚蓝母星';
 }

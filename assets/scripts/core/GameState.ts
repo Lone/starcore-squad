@@ -2,13 +2,16 @@ import { sys } from 'cc';
 import { PREVIEW } from 'cc/env';
 import {
     ENDLESS_UNLOCK_LEVEL,
+    getSceneById,
+    getSceneForLevel,
     LEVELS_PER_SCENE,
     SceneId,
     SCENES,
     TOTAL_CAMPAIGN_LEVELS,
 } from '../data/GameTypes';
+import { getStarMapNode } from '../data/StarMapConfig';
 
-export type GamePhase = 'home' | 'select' | 'playing' | 'codex' | 'supply' | 'rank';
+export type GamePhase = 'home' | 'starmap' | 'select' | 'playing' | 'codex' | 'supply' | 'rank';
 
 export type InventoryPropKey = 'undo' | 'shuffle' | 'extra_slot' | 'magnet';
 
@@ -99,9 +102,14 @@ export class GameState {
         this.save.currentLevel = Math.max(1, Math.min(TOTAL_CAMPAIGN_LEVELS, this.save.currentLevel || 1));
         this.save.maxClearedLevel = Math.max(0, Math.min(TOTAL_CAMPAIGN_LEVELS, this.save.maxClearedLevel || 0));
         this.save.endlessCurrentWave = Math.max(1, this.save.endlessCurrentWave || 1);
-        // 老存档兼容：已有通关记录的老玩家默认跳过首次教学关
+        // 老存档兼容：已有通关记录的老玩家默认跳过首次教学关，并补齐 levelStars 避免跨星域解锁串关
         if (this.save.maxClearedLevel > 0) {
             this.save.tutorialCompleted = true;
+            if (Object.keys(this.save.levelStars).length === 0) {
+                for (let lv = 1; lv <= this.save.maxClearedLevel; lv++) {
+                    this.save.levelStars[lv] = 3;
+                }
+            }
         } else {
             this.save.tutorialCompleted = Boolean(this.save.tutorialCompleted);
         }
@@ -160,12 +168,46 @@ export class GameState {
         }
     }
 
+    public isLevelCleared(level: number): boolean {
+        return (this.save.levelStars[level] || 0) > 0;
+    }
+
     public isEndlessUnlocked(): boolean {
-        return this.save.maxClearedLevel >= ENDLESS_UNLOCK_LEVEL;
+        return this.getSceneClearedCount('star_mine') >= ENDLESS_UNLOCK_LEVEL;
+    }
+
+    public isSceneUnlocked(sceneId: SceneId): boolean {
+        const node = getStarMapNode(sceneId);
+        if (!node.unlockPrevSceneId || node.unlockPrevClearedCount <= 0) return true;
+        return this.getSceneClearedCount(node.unlockPrevSceneId) >= node.unlockPrevClearedCount;
+    }
+
+    public getSceneUnlockProgress(sceneId: SceneId): {
+        unlocked: boolean;
+        prevSceneName: string;
+        cleared: number;
+        required: number;
+    } {
+        const node = getStarMapNode(sceneId);
+        if (!node.unlockPrevSceneId || node.unlockPrevClearedCount <= 0) {
+            return { unlocked: true, prevSceneName: '', cleared: 0, required: 0 };
+        }
+        const prevScene = getSceneById(node.unlockPrevSceneId);
+        const cleared = this.getSceneClearedCount(node.unlockPrevSceneId);
+        const required = node.unlockPrevClearedCount;
+        return {
+            unlocked: cleared >= required,
+            prevSceneName: prevScene.name,
+            cleared,
+            required,
+        };
     }
 
     public isLevelUnlocked(level: number): boolean {
-        return level >= 1 && level <= TOTAL_CAMPAIGN_LEVELS && level <= this.save.maxClearedLevel + 1;
+        if (level < 1 || level > TOTAL_CAMPAIGN_LEVELS) return false;
+        const scene = getSceneForLevel(level);
+        if (!this.isSceneUnlocked(scene.id)) return false;
+        return level === scene.startLevel || this.isLevelCleared(level - 1) || this.isLevelCleared(level);
     }
 
     public getLevelStars(level: number): number {
@@ -185,7 +227,7 @@ export class GameState {
         if (!scene) return 0;
         let count = 0;
         for (let lv = scene.startLevel; lv <= scene.endLevel; lv++) {
-            if (lv <= this.save.maxClearedLevel) count += 1;
+            if (this.isLevelCleared(lv)) count += 1;
         }
         return count;
     }
@@ -211,7 +253,9 @@ export class GameState {
         if (level > this.save.maxClearedLevel) {
             this.save.maxClearedLevel = level;
         }
-        this.save.currentLevel = Math.min(TOTAL_CAMPAIGN_LEVELS, Math.max(this.save.currentLevel, level + 1));
+        if (level >= this.save.currentLevel || !this.isLevelCleared(level + 1)) {
+            this.save.currentLevel = Math.min(TOTAL_CAMPAIGN_LEVELS, Math.max(this.save.currentLevel, level + 1));
+        }
         this.persist();
 
         return {

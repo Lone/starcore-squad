@@ -20,7 +20,13 @@ export type UISkinKey =
     | 'home_nav_bar'
     | 'home_progress_pill'
     | 'home_btn_start'
-    | 'home_btn_endless';
+    | 'home_btn_endless'
+    | 'btn_back_global'
+    | 'starmap_title_bg'
+    | 'starmap_badge_normal'
+    | 'starmap_badge_selected'
+    | 'starmap_bottom_panel'
+    | 'starmap_btn_enter';
 
 const SKIN_INSETS: Record<UISkinKey, [number, number, number, number]> = {
     btn_primary: [23, 23, 21, 21],
@@ -40,7 +46,20 @@ const SKIN_INSETS: Record<UISkinKey, [number, number, number, number]> = {
     home_progress_pill: [40, 40, 16, 16],
     home_btn_start: [0, 0, 0, 0],
     home_btn_endless: [0, 0, 0, 0],
+    btn_back_global: [0, 0, 0, 0],
+    starmap_title_bg: [20, 34, 16, 16],
+    starmap_badge_normal: [26, 26, 24, 24],
+    starmap_badge_selected: [26, 26, 24, 24],
+    starmap_bottom_panel: [36, 36, 36, 36],
+    starmap_btn_enter: [0, 0, 0, 0],
 };
+
+function getSkinBundlePath(key: UISkinKey): string {
+    if (key === 'btn_back_global' || key.startsWith('starmap_')) {
+        return `starmap/${key}`;
+    }
+    return `ui/${key}`;
+}
 
 interface SkinTarget {
     skin: UISkinKey;
@@ -67,7 +86,7 @@ class UIKitImpl {
         const [skinResults, fontResults] = await Promise.all([
             Promise.all(
                 keys.map(async (key) => {
-                    const sf = await BundleLoader.loadSpriteFrame('lobby', `ui/${key}`);
+                    const sf = await BundleLoader.loadSpriteFrame('lobby', getSkinBundlePath(key));
                     return { key, sf };
                 })
             ),
