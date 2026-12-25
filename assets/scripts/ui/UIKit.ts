@@ -50,7 +50,7 @@ const SKIN_INSETS: Record<UISkinKey, [number, number, number, number]> = {
     starmap_title_bg: [0, 0, 0, 0],
     starmap_badge_normal: [26, 26, 24, 24],
     starmap_badge_selected: [26, 26, 24, 24],
-    starmap_bottom_panel: [36, 36, 36, 36],
+    starmap_bottom_panel: [56, 56, 44, 44],
     starmap_btn_enter: [0, 0, 0, 0],
 };
 

@@ -1085,13 +1085,7 @@ export class GameController extends Component {
         if (this.starMapBgSf) {
             bgSp.spriteFrame = this.starMapBgSf;
             bgImg.active = true;
-            // 仅做极轻微顶部/底部可读性压暗，保持星空通透
-            bgOv.fillColor = new Color(6, 13, 32, 72);
-            bgOv.rect(-this.fullWidth / 2, this.fullHeight / 2 - 140, this.fullWidth, 140);
-            bgOv.fill();
-            bgOv.fillColor = new Color(6, 13, 32, 92);
-            bgOv.rect(-this.fullWidth / 2, -this.fullHeight / 2, this.fullWidth, 210);
-            bgOv.fill();
+            bgOv.clear();
         } else {
             bgImg.active = false;
             bgOv.fillColor = new Color().fromHEX(Colors.bg);
@@ -1149,13 +1143,6 @@ export class GameController extends Component {
         UIKit.attachSkin(botPanel, 'starmap_bottom_panel', panelW, panelH, (fb) => {
             drawRoundRect(fb, panelW, panelH, 24, '#0B1C42EE', Colors.secondary, 2.6);
         });
-
-        // 底部面板顶部细青色高光边缘，增强金属玻璃质感
-        const panelShine = createUINode('StarMapPanelShine', botPanel, panelW - 120, 4).addComponent(Graphics);
-        panelShine.node.setPosition(0, panelH / 2 - 4);
-        panelShine.fillColor = new Color(186, 230, 253, 145);
-        panelShine.rect(-(panelW - 160) / 2, -1, panelW - 160, 2);
-        panelShine.fill();
 
         // 左侧星域缩略图（复用独立星球透明贴图 + 主题色柔光底座）
         const thumbBox = createUINode('StarMapThumbBox', botPanel, 128, 128);
