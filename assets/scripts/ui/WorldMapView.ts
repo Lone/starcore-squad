@@ -1,0 +1,831 @@
+import {
+    Button,
+    Color,
+    EventTouch,
+    Graphics,
+    Label,
+    Node,
+    Sprite,
+    SpriteFrame,
+    UIOpacity,
+    UITransform,
+    Vec2,
+    Vec3,
+} from 'cc';
+import { AudioManager } from '../core/AudioManager';
+import { BundleLoader } from '../core/BundleLoader';
+import { GameState } from '../core/GameState';
+import { getCampaignLevel, PixelArtLevelDef } from '../data/PixelArtLibrary';
+import { WorldMapSceneConfig } from '../data/WorldMapConfig';
+import { createGlobalPageHeader, createLabel, createRegionNameplate, createUINode, drawRoundRect } from './UIHelper';
+import { UIKit } from './UIKit';
+
+export interface WorldMapCallbacks {
+    onBack: () => void;
+    onEnterLevel: (level: number) => void;
+    onLockedTap: (level: number) => void;
+}
+
+type NodeStateKind = 'locked' | 'active' | 'cleared';
+
+interface LevelNodeRuntime {
+    level: number;
+    x: number;
+    y: number;
+    size: number;
+    isBoss: boolean;
+    state: NodeStateKind;
+    unlocked: boolean;
+    node: Node;
+    frameSprite: Sprite;
+    frameFallback: Node;
+    haloNode?: Node;
+    bossOuterRing?: Node;
+    bossInnerRing?: Node;
+    bossAuraOpacity?: UIOpacity;
+}
+
+interface FrontierSegment {
+    pts: Array<{ x: number; y: number }>;
+    totalLen: number;
+    cumLens: number[];
+}
+
+export class WorldMapView {
+    private readonly parent: Node;
+    private readonly config: WorldMapSceneConfig;
+    private readonly callbacks: WorldMapCallbacks;
+    private readonly viewW: number;
+    private readonly viewH: number;
+    private readonly capsuleBarY: number;
+    private readonly safeBottom: number;
+
+    private viewportNode!: Node;
+    private mapContainer!: Node;
+    private tileSprites: Array<{ col: number; row: number; sprite: Sprite }> = [];
+    private nodeRuntimes: LevelNodeRuntime[] = [];
+    private nodeMap = new Map<number, LevelNodeRuntime>();
+    private routeAnimGfx: Graphics | null = null;
+    private frontierSegments: FrontierSegment[] = [];
+
+    private focusLevelId = 1;
+    private camX = 0;
+    private camY = 0;
+    private targetCamX = 0;
+    private targetCamY = 0;
+    private focusing = false;
+    private dragging = false;
+    private dragMoved = false;
+    private dragStartUi = new Vec2();
+    private lastTouchUi = new Vec2();
+    private velX = 0;
+    private velY = 0;
+    private animTime = 0;
+    private disposed = false;
+
+    private readonly tempVec3 = new Vec3();
+    private readonly tempLocal = new Vec3();
+
+    constructor(
+        parent: Node,
+        config: WorldMapSceneConfig,
+        viewW: number,
+        viewH: number,
+        capsuleBarY: number,
+        safeBottom: number,
+        callbacks: WorldMapCallbacks
+    ) {
+        this.parent = parent;
+        this.config = config;
+        this.viewW = viewW;
+        this.viewH = viewH;
+        this.capsuleBarY = capsuleBarY;
+        this.safeBottom = safeBottom;
+        this.callbacks = callbacks;
+
+        this.build();
+        void this.loadAssetsAsync();
+    }
+
+    private toLocal(nx: number, ny: number): { x: number; y: number } {
+        return {
+            x: (nx - 0.5) * this.config.worldWidth,
+            y: (0.5 - ny) * this.config.worldHeight,
+        };
+    }
+
+    private getMaxPan(): { maxX: number; maxY: number } {
+        return {
+            maxX: Math.max(0, (this.config.worldWidth - this.viewW) * 0.5),
+            maxY: Math.max(0, (this.config.worldHeight - this.viewH) * 0.5),
+        };
+    }
+
+    private clampCamera(x: number, y: number): { x: number; y: number } {
+        const { maxX, maxY } = this.getMaxPan();
+        return {
+            x: Math.max(-maxX, Math.min(maxX, x)),
+            y: Math.max(-maxY, Math.min(maxY, y)),
+        };
+    }
+
+    private build(): void {
+        const cfg = this.config;
+        const gs = GameState.instance;
+
+        this.viewportNode = createUINode('WorldMapViewport', this.parent, this.viewW, this.viewH);
+        this.mapContainer = createUINode('WorldMapContainer', this.viewportNode, cfg.worldWidth, cfg.worldHeight);
+
+        // 1) 背景切片层（2×2 切块，+1px 消除 WebGL1 接缝）
+        const bgLayer = createUINode('BgTilesLayer', this.mapContainer, cfg.worldWidth, cfg.worldHeight);
+        const bgFallback = bgLayer.addComponent(Graphics);
+        bgFallback.fillColor = new Color(11, 18, 40, 255);
+        bgFallback.rect(-cfg.worldWidth / 2, -cfg.worldHeight / 2, cfg.worldWidth, cfg.worldHeight);
+        bgFallback.fill();
+
+        const tileW = Math.ceil(cfg.worldWidth / cfg.tileCols);
+        const tileH = Math.ceil(cfg.worldHeight / cfg.tileRows);
+        for (let row = 0; row < cfg.tileRows; row++) {
+            for (let col = 0; col < cfg.tileCols; col++) {
+                const tn = createUINode(`Tile_${col}_${row}`, bgLayer, tileW + 1, tileH + 1);
+                const cx = -cfg.worldWidth / 2 + (col + 0.5) * tileW;
+                const cy = cfg.worldHeight / 2 - (row + 0.5) * tileH;
+                tn.setPosition(cx, cy);
+                const sp = tn.addComponent(Sprite);
+                sp.sizeMode = Sprite.SizeMode.CUSTOM;
+                sp.trim = false;
+                tn.active = false;
+                this.tileSprites.push({ col, row, sprite: sp });
+            }
+        }
+
+        // 确定本场景当前焦点关卡（首个已解锁未通关关卡，全通则聚焦最后一关）
+        let focusLv = cfg.levels[0]?.level ?? 1;
+        let foundFrontier = false;
+        for (const lvCfg of cfg.levels) {
+            if (gs.isLevelUnlocked(lvCfg.level) && !gs.isLevelCleared(lvCfg.level)) {
+                focusLv = lvCfg.level;
+                foundFrontier = true;
+                break;
+            }
+        }
+        if (!foundFrontier && cfg.levels.length > 0) {
+            focusLv = cfg.levels[cfg.levels.length - 1].level;
+        }
+        this.focusLevelId = focusLv;
+
+        // 2) 虚线发光能量路径层（随解锁状态金 → 青 → 暗灰蓝过渡）
+        const routesNode = createUINode('RoutesStaticLayer', this.mapContainer, cfg.worldWidth, cfg.worldHeight);
+        const rg = routesNode.addComponent(Graphics);
+        rg.lineCap = Graphics.LineCap.ROUND;
+        const lvMap = new Map<number, { x: number; y: number; level: number }>();
+        for (const l of cfg.levels) {
+            lvMap.set(l.level, l);
+        }
+
+        const sortedLevels = cfg.levels.slice().sort((a, b) => a.level - b.level);
+        for (let i = 0; i < sortedLevels.length - 1; i++) {
+            const a = sortedLevels[i];
+            const b = sortedLevels[i + 1];
+            const pts: Array<{ x: number; y: number }> = [this.toLocal(a.x, a.y)];
+            const wpKey = `${a.level}-${b.level}`;
+            const wps = cfg.routeWaypoints[wpKey];
+            if (wps) {
+                for (const wp of wps) {
+                    pts.push(this.toLocal(wp.x, wp.y));
+                }
+            }
+            pts.push(this.toLocal(b.x, b.y));
+
+            const aCleared = gs.isLevelCleared(a.level);
+            const bCleared = gs.isLevelCleared(b.level);
+            const isFrontier = b.level === focusLv && aCleared;
+
+            if (aCleared && bCleared) {
+                this.drawDashedGlowPolyline(rg, pts, new Color(253, 212, 72, 232), new Color(245, 158, 11, 86), 7, 18, 12);
+            } else if (isFrontier) {
+                this.drawDashedGlowPolyline(rg, pts, new Color(125, 224, 255, 248), new Color(56, 189, 248, 128), 8, 18, 10);
+                this.frontierSegments.push(this.buildSegmentMeta(pts));
+            } else {
+                this.drawDashedGlowPolyline(rg, pts, new Color(128, 150, 182, 150), new Color(20, 34, 58, 68), 5, 14, 14);
+            }
+        }
+
+        // 前沿路径动态流动光斑层
+        const routeAnimNode = createUINode('RoutesAnimLayer', this.mapContainer, cfg.worldWidth, cfg.worldHeight);
+        this.routeAnimGfx = routeAnimNode.addComponent(Graphics);
+
+        // 3) 关卡节点层（统一三态框 + 像素画剪影/全彩 + 贴地阴影与地貌环境光 + Boss 双环特效）
+        const regionMap = new Map<number, { ambientHex: string }>();
+        for (const r of cfg.regions) {
+            regionMap.set(r.id, r);
+        }
+
+        const nodesLayer = createUINode('NodesLayer', this.mapContainer, cfg.worldWidth, cfg.worldHeight);
+        for (const lvCfg of cfg.levels) {
+            const lv = lvCfg.level;
+            const pos = this.toLocal(lvCfg.x, lvCfg.y);
+            const unlocked = gs.isLevelUnlocked(lv);
+            const cleared = gs.isLevelCleared(lv);
+            const stars = gs.getLevelStars(lv);
+            const isActive = unlocked && !cleared;
+            const state: NodeStateKind = cleared ? 'cleared' : isActive ? 'active' : 'locked';
+            const isBoss = Boolean(lvCfg.isBoss);
+            const size = Math.round(cfg.nodeSize * (isBoss ? cfg.bossScale : 1));
+            const regHex = regionMap.get(lvCfg.regionId)?.ambientHex || '#38BDF8';
+
+            const holder = createUINode(`LvNode_${lv}`, nodesLayer, size + 64, size + 64);
+            holder.setPosition(pos.x, pos.y);
+
+            // 贴地软阴影 + 区域环境光反射（防止节点像贴纸悬浮）
+            const groundFx = createUINode(`GroundFx_${lv}`, holder, size + 60, size + 60).addComponent(Graphics);
+            const amb = new Color().fromHEX(regHex);
+            groundFx.fillColor = new Color(0, 0, 0, 128);
+            groundFx.ellipse(0, -size * 0.37, size * 0.46, size * 0.16);
+            groundFx.fill();
+            const ambAlpha = state === 'active' ? 105 : isBoss ? 88 : 58;
+            groundFx.fillColor = state === 'active'
+                ? new Color(56, 204, 255, ambAlpha)
+                : new Color(amb.r, amb.g, amb.b, ambAlpha);
+            groundFx.ellipse(0, -size * 0.34, size * 0.56, size * 0.22);
+            groundFx.fill();
+
+            let haloNode: Node | undefined;
+            if (state === 'active') {
+                haloNode = createUINode(`ActiveHalo_${lv}`, holder, size + 56, size + 56);
+                const hg = haloNode.addComponent(Graphics);
+                hg.fillColor = new Color(56, 189, 248, 42);
+                hg.circle(0, 0, size * 0.62);
+                hg.fill();
+                hg.strokeColor = new Color(125, 224, 255, 165);
+                hg.lineWidth = 2.6;
+                hg.circle(0, 0, size * 0.56);
+                hg.stroke();
+            }
+
+            // 攻坚关（Boss）：加大尺寸 + 双层反向旋转能量轨道环与呼吸光晕（无「攻坚」文字）
+            let bossOuterRing: Node | undefined;
+            let bossInnerRing: Node | undefined;
+            let bossAuraOpacity: UIOpacity | undefined;
+            if (isBoss) {
+                const primaryCol = state === 'cleared'
+                    ? new Color(253, 212, 72, 235)
+                    : state === 'active'
+                        ? new Color(110, 224, 255, 240)
+                        : new Color(192, 132, 252, 188);
+                const softCol = state === 'cleared'
+                    ? new Color(245, 158, 11, 68)
+                    : state === 'active'
+                        ? new Color(56, 189, 248, 72)
+                        : new Color(168, 85, 247, 52);
+
+                const bossAura = createUINode(`BossAura_${lv}`, holder, size + 84, size + 84);
+                const bag = bossAura.addComponent(Graphics);
+                bag.fillColor = softCol;
+                bag.circle(0, 0, size * 0.66);
+                bag.fill();
+                bag.strokeColor = new Color(primaryCol.r, primaryCol.g, primaryCol.b, 115);
+                bag.lineWidth = 2.2;
+                bag.circle(0, 0, size * 0.64);
+                bag.stroke();
+                bossAuraOpacity = bossAura.addComponent(UIOpacity);
+                bossAuraOpacity.opacity = 185;
+
+                // 外环：三段式科幻能量弧 + 3 颗轨道信标光球
+                bossOuterRing = createUINode(`BossOuterRing_${lv}`, holder, size + 90, size + 90);
+                const og = bossOuterRing.addComponent(Graphics);
+                const outerR = size * 0.61;
+                og.lineCap = Graphics.LineCap.ROUND;
+                for (let k = 0; k < 3; k++) {
+                    const startA = k * ((Math.PI * 2) / 3) + 0.18;
+                    const endA = startA + 1.15;
+                    og.strokeColor = new Color(primaryCol.r, primaryCol.g, primaryCol.b, 200);
+                    og.lineWidth = 3.0;
+                    og.arc(0, 0, outerR, startA, endA, false);
+                    og.stroke();
+
+                    const ox = Math.cos(startA) * outerR;
+                    const oy = Math.sin(startA) * outerR;
+                    og.fillColor = new Color(primaryCol.r, primaryCol.g, primaryCol.b, 110);
+                    og.circle(ox, oy, 8.2);
+                    og.fill();
+                    og.fillColor = new Color(255, 252, 235, 250);
+                    og.circle(ox, oy, 3.8);
+                    og.fill();
+                }
+
+                // 内环：反向缓慢旋转的四角菱形星芒环
+                bossInnerRing = createUINode(`BossInnerRing_${lv}`, holder, size + 72, size + 72);
+                const ig = bossInnerRing.addComponent(Graphics);
+                const innerR = size * 0.54;
+                ig.strokeColor = new Color(primaryCol.r, primaryCol.g, primaryCol.b, 130);
+                ig.lineWidth = 1.6;
+                ig.circle(0, 0, innerR);
+                ig.stroke();
+                for (let k = 0; k < 4; k++) {
+                    const a = k * (Math.PI / 2);
+                    const dx = Math.cos(a) * innerR;
+                    const dy = Math.sin(a) * innerR;
+                    const dr = 4.6;
+                    ig.fillColor = new Color(255, 248, 210, state === 'locked' ? 160 : 240);
+                    ig.moveTo(dx, dy + dr);
+                    ig.lineTo(dx + dr * 0.72, dy);
+                    ig.lineTo(dx, dy - dr);
+                    ig.lineTo(dx - dr * 0.72, dy);
+                    ig.close();
+                    ig.fill();
+                }
+            }
+
+            // 节点底框矢量兜底（资源加载完成前保持可读）
+            const frameFallback = createUINode(`FrameFallback_${lv}`, holder, size, size);
+            drawRoundRect(
+                frameFallback,
+                size * 0.86,
+                size * 0.86,
+                16,
+                state === 'cleared' ? '#1E3A5FF0' : state === 'active' ? '#0C2C5CF0' : '#1E293BE8',
+                state === 'cleared' ? '#FBBF24' : state === 'active' ? '#38BDF8' : '#64748B',
+                isBoss ? 3.2 : 2.2
+            );
+
+            // 节点统一三态贴图
+            const frameNode = createUINode(`FrameImg_${lv}`, holder, size, size);
+            const frameSprite = frameNode.addComponent(Sprite);
+            frameSprite.sizeMode = Sprite.SizeMode.CUSTOM;
+            frameSprite.trim = false;
+            frameNode.active = false;
+
+            // 中央 12×12 像素画（已通关全彩 / 进行中青蓝剪影 / 未解锁暗灰蓝剪影，均不加锁图标）
+            const pattern = getCampaignLevel(lv);
+            const artNode = createUINode(`PixelArt_${lv}`, holder, size * 0.44, size * 0.44);
+            artNode.setPosition(0, -size * 0.015);
+            this.drawPixelArt(artNode.addComponent(Graphics), pattern, size * 0.39, state);
+
+            // 顶部六边形编号槽文字（纯数字绑定 Oxanium Bold）
+            const numColor = state === 'cleared' ? '#FFFCE1' : state === 'active' ? '#DCF8FF' : '#C4D4E8';
+            const numStr = lv < 10 ? `0${lv}` : `${lv}`;
+            const numLbl = createLabel(
+                `Num_${lv}`,
+                holder,
+                numStr,
+                Math.round(size * 0.125),
+                numColor,
+                true,
+                Math.round(size * 0.4),
+                Math.round(size * 0.2)
+            );
+            numLbl.enableShadow = true;
+            numLbl.shadowColor = new Color(4, 10, 24, 240);
+            numLbl.shadowOffset = new Vec2(0, -1.5);
+            numLbl.shadowBlur = 2;
+            numLbl.node.setPosition(0, size * 0.345);
+            UIKit.bindFont(numLbl, 'oxanium_bold');
+
+            // 底部动态 3 星（仅已通关点亮对应星数，未点亮处露出框体自带空星槽）
+            if (state === 'cleared' && stars > 0) {
+                const starsNode = createUINode(`Stars_${lv}`, holder, size * 0.42, size * 0.18);
+                starsNode.setPosition(0, -size * 0.352);
+                const sg = starsNode.addComponent(Graphics);
+                const r = size * 0.056;
+                for (let s = 0; s < stars; s++) {
+                    this.drawGoldStar(sg, (s - 1) * size * 0.105, 0, r);
+                }
+            }
+
+            const rt: LevelNodeRuntime = {
+                level: lv,
+                x: pos.x,
+                y: pos.y,
+                size,
+                isBoss,
+                state,
+                unlocked,
+                node: holder,
+                frameSprite,
+                frameFallback,
+                haloNode,
+                bossOuterRing,
+                bossInnerRing,
+                bossAuraOpacity,
+            };
+            this.nodeRuntimes.push(rt);
+            this.nodeMap.set(lv, rt);
+        }
+
+        // 4) 区域名称铭牌层（支持自定义文字，位于地图世界坐标）
+        const labelsLayer = createUINode('RegionLabelsLayer', this.mapContainer, cfg.worldWidth, cfg.worldHeight);
+        for (const reg of cfg.regions) {
+            const lp = this.toLocal(reg.labelPos.x, reg.labelPos.y);
+            const plate = createRegionNameplate(`Region_${reg.id}`, labelsLayer, reg.name, {
+                minWidth: 184,
+                height: 46,
+                fontSize: 23,
+            });
+            plate.node.setPosition(lp.x, lp.y);
+        }
+
+        // 绑定四向拖动 + 点击防误触事件
+        this.bindTouchHandlers();
+
+        // 初始无动画居中聚焦至当前可挑战关卡
+        this.focusLevel(this.focusLevelId, false);
+
+        // 5) 极简 HUD：仅保留左上角全局统一返回+标题组件 & 右下角「定位当前关」悬浮按钮
+        createGlobalPageHeader('WorldMapHeader', this.parent, cfg.title, this.callbacks.onBack)
+            .node.setPosition(-this.viewW / 2 + 56, this.capsuleBarY);
+
+        this.buildLocateButton();
+    }
+
+    private buildLocateButton(): void {
+        const size = 66;
+        const btnNode = createUINode('WorldMapLocateBtn', this.parent, size, size);
+        btnNode.setPosition(this.viewW / 2 - 58, -this.viewH / 2 + this.safeBottom + 62);
+
+        const g = btnNode.addComponent(Graphics);
+        g.fillColor = new Color(56, 189, 248, 66);
+        g.circle(0, 0, size * 0.56);
+        g.fill();
+        g.fillColor = new Color(10, 32, 74, 232);
+        g.circle(0, 0, size * 0.48);
+        g.fill();
+        g.strokeColor = new Color(108, 214, 255, 255);
+        g.lineWidth = 3;
+        g.circle(0, 0, size * 0.48);
+        g.stroke();
+
+        // 准星图标
+        g.strokeColor = new Color(240, 249, 255, 255);
+        g.lineWidth = 2.4;
+        g.circle(0, 0, 12);
+        g.stroke();
+        g.fillColor = new Color(253, 224, 71, 255);
+        g.circle(0, 0, 3.6);
+        g.fill();
+        g.moveTo(0, 9);
+        g.lineTo(0, 18);
+        g.moveTo(0, -9);
+        g.lineTo(0, -18);
+        g.moveTo(9, 0);
+        g.lineTo(18, 0);
+        g.moveTo(-9, 0);
+        g.lineTo(-18, 0);
+        g.stroke();
+
+        const btn = btnNode.addComponent(Button);
+        btn.transition = Button.Transition.SCALE;
+        btn.zoomScale = 0.9;
+        btnNode.on(Button.EventType.CLICK, () => {
+            AudioManager.playClick();
+            this.focusLevel(this.focusLevelId, true);
+        });
+    }
+
+    private bindTouchHandlers(): void {
+        this.viewportNode.on(Node.EventType.TOUCH_START, (e: EventTouch) => {
+            this.dragging = true;
+            this.dragMoved = false;
+            this.focusing = false;
+            this.velX = 0;
+            this.velY = 0;
+            e.getUILocation(this.dragStartUi);
+            this.lastTouchUi.set(this.dragStartUi);
+        });
+
+        this.viewportNode.on(Node.EventType.TOUCH_MOVE, (e: EventTouch) => {
+            if (!this.dragging) return;
+            const loc = e.getUILocation();
+            const dx = loc.x - this.lastTouchUi.x;
+            const dy = loc.y - this.lastTouchUi.y;
+            this.lastTouchUi.set(loc);
+
+            if (!this.dragMoved) {
+                const total = Math.hypot(loc.x - this.dragStartUi.x, loc.y - this.dragStartUi.y);
+                if (total > 12) {
+                    this.dragMoved = true;
+                }
+            }
+            if (this.dragMoved) {
+                const clamped = this.clampCamera(this.camX + dx, this.camY + dy);
+                this.camX = clamped.x;
+                this.camY = clamped.y;
+                this.mapContainer.setPosition(this.camX, this.camY);
+                this.velX = this.velX * 0.45 + dx * 32;
+                this.velY = this.velY * 0.45 + dy * 32;
+            }
+        });
+
+        const finishTouch = (e: EventTouch) => {
+            if (!this.dragging) return;
+            this.dragging = false;
+            if (!this.dragMoved) {
+                this.velX = 0;
+                this.velY = 0;
+                this.handleTap(e);
+            }
+        };
+        this.viewportNode.on(Node.EventType.TOUCH_END, finishTouch);
+        this.viewportNode.on(Node.EventType.TOUCH_CANCEL, finishTouch);
+    }
+
+    private handleTap(e: EventTouch): void {
+        const tf = this.mapContainer.getComponent(UITransform);
+        if (!tf) return;
+        const loc = e.getUILocation();
+        this.tempVec3.set(loc.x, loc.y, 0);
+        tf.convertToNodeSpaceAR(this.tempVec3, this.tempLocal);
+
+        let hit: LevelNodeRuntime | null = null;
+        let bestDist = Infinity;
+        for (const rt of this.nodeRuntimes) {
+            const d = Math.hypot(this.tempLocal.x - rt.x, this.tempLocal.y - rt.y);
+            if (d <= rt.size * 0.56 && d < bestDist) {
+                bestDist = d;
+                hit = rt;
+            }
+        }
+        if (!hit) return;
+        AudioManager.playClick();
+        if (hit.unlocked) {
+            this.callbacks.onEnterLevel(hit.level);
+        } else {
+            this.callbacks.onLockedTap(hit.level);
+        }
+    }
+
+    public focusLevel(level: number, animated: boolean): void {
+        const rt = this.nodeMap.get(level);
+        if (!rt) return;
+        const clamped = this.clampCamera(-rt.x, -rt.y);
+        if (!animated) {
+            this.camX = clamped.x;
+            this.camY = clamped.y;
+            this.targetCamX = clamped.x;
+            this.targetCamY = clamped.y;
+            this.focusing = false;
+            this.velX = 0;
+            this.velY = 0;
+            this.mapContainer.setPosition(this.camX, this.camY);
+        } else {
+            this.targetCamX = clamped.x;
+            this.targetCamY = clamped.y;
+            this.focusing = true;
+            this.velX = 0;
+            this.velY = 0;
+        }
+    }
+
+    private async loadAssetsAsync(): Promise<void> {
+        const cfg = this.config;
+        const tilePromises = this.tileSprites.map(async (entry) => {
+            const sf = await BundleLoader.loadSpriteFrame(
+                cfg.bundleName,
+                `${cfg.tilePrefix}_${entry.col}_${entry.row}`
+            );
+            return { entry, sf };
+        });
+
+        const [lockedSf, activeSf, clearedSf, tileResults] = await Promise.all([
+            BundleLoader.loadSpriteFrame(cfg.bundleName, cfg.nodeSkins.locked),
+            BundleLoader.loadSpriteFrame(cfg.bundleName, cfg.nodeSkins.active),
+            BundleLoader.loadSpriteFrame(cfg.bundleName, cfg.nodeSkins.cleared),
+            Promise.all(tilePromises),
+        ]);
+
+        if (this.disposed) return;
+
+        for (const { entry, sf } of tileResults) {
+            if (sf && entry.sprite && entry.sprite.isValid) {
+                entry.sprite.spriteFrame = sf;
+                entry.sprite.node.active = true;
+            }
+        }
+
+        const skinMap: Record<NodeStateKind, SpriteFrame | null> = {
+            locked: lockedSf,
+            active: activeSf,
+            cleared: clearedSf,
+        };
+        for (const rt of this.nodeRuntimes) {
+            const sf = skinMap[rt.state];
+            if (sf && rt.frameSprite && rt.frameSprite.isValid) {
+                rt.frameSprite.spriteFrame = sf;
+                rt.frameSprite.node.active = true;
+                if (rt.frameFallback && rt.frameFallback.isValid) {
+                    rt.frameFallback.active = false;
+                }
+            }
+        }
+    }
+
+    private buildSegmentMeta(pts: Array<{ x: number; y: number }>): FrontierSegment {
+        const cumLens: number[] = [0];
+        let total = 0;
+        for (let i = 1; i < pts.length; i++) {
+            total += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+            cumLens.push(total);
+        }
+        return { pts, totalLen: total, cumLens };
+    }
+
+    private sampleSegment(seg: FrontierSegment, dist: number): { x: number; y: number } {
+        if (dist <= 0) return seg.pts[0];
+        if (dist >= seg.totalLen) return seg.pts[seg.pts.length - 1];
+        for (let i = 1; i < seg.cumLens.length; i++) {
+            if (dist <= seg.cumLens[i]) {
+                const segStart = seg.cumLens[i - 1];
+                const span = Math.max(0.001, seg.cumLens[i] - segStart);
+                const t = (dist - segStart) / span;
+                const a = seg.pts[i - 1];
+                const b = seg.pts[i];
+                return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+            }
+        }
+        return seg.pts[seg.pts.length - 1];
+    }
+
+    private drawDashedGlowPolyline(
+        g: Graphics,
+        pts: Array<{ x: number; y: number }>,
+        coreCol: Color,
+        glowCol: Color,
+        width: number,
+        dash: number,
+        gap: number
+    ): void {
+        if (pts.length < 2) return;
+        g.strokeColor = glowCol;
+        g.lineWidth = width + 7;
+        g.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < pts.length; i++) {
+            g.lineTo(pts[i].x, pts[i].y);
+        }
+        g.stroke();
+
+        g.strokeColor = coreCol;
+        g.lineWidth = width;
+        for (let i = 0; i < pts.length - 1; i++) {
+            const ax = pts[i].x;
+            const ay = pts[i].y;
+            const bx = pts[i + 1].x;
+            const by = pts[i + 1].y;
+            const len = Math.hypot(bx - ax, by - ay);
+            if (len < 0.5) continue;
+            const ux = (bx - ax) / len;
+            const uy = (by - ay) / len;
+            let pos = 0;
+            while (pos < len) {
+                const end = Math.min(len, pos + dash);
+                g.moveTo(ax + ux * pos, ay + uy * pos);
+                g.lineTo(ax + ux * end, ay + uy * end);
+                pos += dash + gap;
+            }
+        }
+        g.stroke();
+    }
+
+    private drawPixelArt(g: Graphics, pattern: PixelArtLevelDef, size: number, state: NodeStateKind): void {
+        g.clear();
+        const rows = pattern.grid.length;
+        const cols = pattern.grid[0].length;
+        const counts = new Map<string, number>();
+        for (let r = 0; r < rows; r++) {
+            for (let c = 0; c < cols; c++) {
+                if (r === 0 || r === rows - 1 || c === 0 || c === cols - 1) {
+                    const ch = pattern.grid[r][c];
+                    counts.set(ch, (counts.get(ch) || 0) + 1);
+                }
+            }
+        }
+        let bgSym = '';
+        let maxCnt = -1;
+        counts.forEach((cnt, ch) => {
+            if (cnt > maxCnt) {
+                maxCnt = cnt;
+                bgSym = ch;
+            }
+        });
+
+        const cell = size / Math.max(rows, cols);
+        const x0 = -size / 2;
+        const y0 = size / 2;
+        const pad = 0.25;
+
+        for (let r = 0; r < rows; r++) {
+            const rowStr = pattern.grid[r];
+            for (let c = 0; c < cols; c++) {
+                const ch = rowStr[c];
+                if (ch === bgSym) continue;
+                if (state === 'cleared') {
+                    g.fillColor = new Color().fromHEX(pattern.palette[ch] || '#FFFFFF');
+                } else if (state === 'active') {
+                    g.fillColor = new Color(128, 224, 255, 235);
+                } else {
+                    g.fillColor = new Color(96, 120, 156, 200);
+                }
+                g.rect(x0 + c * cell, y0 - (r + 1) * cell, cell + pad, cell + pad);
+                g.fill();
+            }
+        }
+    }
+
+    private drawGoldStar(g: Graphics, cx: number, cy: number, r: number): void {
+        g.fillColor = new Color(255, 214, 56, 255);
+        g.strokeColor = new Color(188, 112, 10, 255);
+        g.lineWidth = 1.4;
+        for (let i = 0; i < 10; i++) {
+            const ang = Math.PI / 2 + (i * Math.PI) / 5;
+            const rad = i % 2 === 0 ? r : r * 0.45;
+            const px = cx + Math.cos(ang) * rad;
+            const py = cy + Math.sin(ang) * rad;
+            if (i === 0) g.moveTo(px, py);
+            else g.lineTo(px, py);
+        }
+        g.close();
+        g.fill();
+        g.stroke();
+    }
+
+    public step(dt: number): void {
+        if (this.disposed) return;
+        const safeDt = Math.min(0.05, Math.max(0, dt));
+        this.animTime += safeDt;
+
+        // 镜头平滑聚焦与拖曳惯性
+        if (this.focusing) {
+            const k = 1 - Math.exp(-8.5 * safeDt);
+            this.camX += (this.targetCamX - this.camX) * k;
+            this.camY += (this.targetCamY - this.camY) * k;
+            if (Math.hypot(this.targetCamX - this.camX, this.targetCamY - this.camY) < 1.0) {
+                this.camX = this.targetCamX;
+                this.camY = this.targetCamY;
+                this.focusing = false;
+            }
+            this.mapContainer.setPosition(this.camX, this.camY);
+        } else if (!this.dragging && (Math.abs(this.velX) > 4 || Math.abs(this.velY) > 4)) {
+            const clamped = this.clampCamera(this.camX + this.velX * safeDt, this.camY + this.velY * safeDt);
+            if (Math.abs(clamped.x - (this.camX + this.velX * safeDt)) > 0.5) this.velX = 0;
+            if (Math.abs(clamped.y - (this.camY + this.velY * safeDt)) > 0.5) this.velY = 0;
+            this.camX = clamped.x;
+            this.camY = clamped.y;
+            this.mapContainer.setPosition(this.camX, this.camY);
+            const damp = Math.exp(-6.5 * safeDt);
+            this.velX *= damp;
+            this.velY *= damp;
+        }
+
+        // 前沿路径能量光珠流动
+        if (this.routeAnimGfx && this.routeAnimGfx.isValid && this.frontierSegments.length > 0) {
+            const g = this.routeAnimGfx;
+            g.clear();
+            for (const seg of this.frontierSegments) {
+                if (seg.totalLen < 4) continue;
+                for (let k = 0; k < 2; k++) {
+                    const u = (this.animTime * 0.72 + k * 0.5) % 1;
+                    const p = this.sampleSegment(seg, u * seg.totalLen);
+                    const fade = Math.sin(u * Math.PI);
+                    g.fillColor = new Color(125, 224, 255, Math.round(135 * fade));
+                    g.circle(p.x, p.y, 11);
+                    g.fill();
+                    g.fillColor = new Color(255, 255, 255, Math.round(240 * fade));
+                    g.circle(p.x, p.y, 4.2);
+                    g.fill();
+                }
+            }
+        }
+
+        // 当前关呼吸脉冲 + 攻坚关双环反向旋转特效
+        for (const rt of this.nodeRuntimes) {
+            if (rt.haloNode && rt.haloNode.isValid) {
+                const hs = 1 + Math.sin(this.animTime * 3.0) * 0.05;
+                rt.haloNode.setScale(hs, hs, 1);
+            }
+            if (rt.state === 'active' && rt.node.isValid) {
+                const ns = 1 + Math.sin(this.animTime * 3.0) * 0.024;
+                rt.node.setScale(ns, ns, 1);
+            }
+            if (rt.isBoss) {
+                if (rt.bossOuterRing && rt.bossOuterRing.isValid) {
+                    rt.bossOuterRing.angle = (this.animTime * 24) % 360;
+                }
+                if (rt.bossInnerRing && rt.bossInnerRing.isValid) {
+                    rt.bossInnerRing.angle = -(this.animTime * 36) % 360;
+                }
+                if (rt.bossAuraOpacity && rt.bossAuraOpacity.isValid) {
+                    const p = (Math.sin(this.animTime * 2.4 + rt.level) + 1) * 0.5;
+                    rt.bossAuraOpacity.opacity = Math.round(125 + p * 110);
+                }
+            }
+        }
+    }
+
+    public dispose(): void {
+        this.disposed = true;
+        this.tileSprites = [];
+        this.nodeRuntimes = [];
+        this.nodeMap.clear();
+        this.frontierSegments = [];
+        this.routeAnimGfx = null;
+    }
+}

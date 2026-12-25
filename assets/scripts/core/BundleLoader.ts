@@ -1,6 +1,6 @@
 import { Asset, AssetManager, assetManager, AudioClip, SpriteFrame, TTFFont } from 'cc';
 
-export type SubpackageName = 'lobby' | 'gameplay' | 'audio';
+export type SubpackageName = 'lobby' | 'gameplay' | 'audio' | (string & {});
 
 /**
  * 微信小游戏分包统一加载器

@@ -47,8 +47,10 @@ import {
     WechatAdapter,
 } from '../platform/WechatAdapter';
 import { Colors, DESIGN_HEIGHT, DESIGN_WIDTH, UITokens } from '../ui/Theme';
+import { getWorldMapConfig } from '../data/WorldMapConfig';
 import { ParallaxController } from '../ui/ParallaxController';
 import { createButton, createGlobalBackButton, createGlobalPageHeader, createIconButton, createLabel, createUINode, drawRoundRect } from '../ui/UIHelper';
+import { WorldMapView } from '../ui/WorldMapView';
 import { drawUIIcon, UIIconType } from '../ui/UIIcons';
 import { UIKit, UISkinKey } from '../ui/UIKit';
 import { TransportBoard } from './TransportBoard';
@@ -176,6 +178,7 @@ export class GameController extends Component {
 
     // 选关 / 图鉴 / 补给 / 榜单页状态
     private selectedSceneId: SceneId = 'star_mine';
+    private worldMapView: WorldMapView | null = null;
     private selectBgSprite!: Sprite;
     private selectBgOverlay!: Graphics;
     private selectContentNode!: Node;
@@ -898,12 +901,21 @@ export class GameController extends Component {
         });
     }
 
+    private disposeWorldMapView(): void {
+        if (this.worldMapView) {
+            this.worldMapView.dispose();
+            this.worldMapView = null;
+        }
+    }
+
     protected onDestroy(): void {
         this.starMapParallax.stop();
+        this.disposeWorldMapView();
     }
 
     private hideAllLayers(): void {
         this.starMapParallax.stop();
+        this.disposeWorldMapView();
         this.homeLayer.active = false;
         this.starMapLayer.active = false;
         this.selectLayer.active = false;
@@ -2380,7 +2392,28 @@ export class GameController extends Component {
     }
 
     private rebuildLevelSelectUI(): void {
+        this.disposeWorldMapView();
         this.selectLayer.removeAllChildren();
+        const mapCfg = getWorldMapConfig(this.selectedSceneId);
+        if (mapCfg) {
+            const capsuleBarY = this.fullHeight / 2 - this.capsuleCenterFromTop;
+            const safeBottom = Math.max(UITokens.safeArea.bottomMin, this.safeBottom);
+            this.worldMapView = new WorldMapView(
+                this.selectLayer,
+                mapCfg,
+                this.fullWidth,
+                this.fullHeight,
+                capsuleBarY,
+                safeBottom,
+                {
+                    onBack: () => this.showStarMap(this.selectedSceneId),
+                    onEnterLevel: (lv) => this.startCampaignLevel(lv),
+                    onLockedTap: (lv) => this.showToast(`先通关第 ${lv - 1} 关解锁`, 2.0),
+                }
+            );
+            return;
+        }
+
         const gs = GameState.instance;
         const scene = getSceneById(this.selectedSceneId);
 
@@ -4546,6 +4579,11 @@ export class GameController extends Component {
                 this.starMapEnterGlowOpacity.opacity = Math.round(115 + gp * 115);
             }
             this.drawStarMapEnterFx(t);
+            return;
+        }
+
+        if (GameState.instance.phase === 'select' && this.worldMapView) {
+            this.worldMapView.step(dt);
             return;
         }
 

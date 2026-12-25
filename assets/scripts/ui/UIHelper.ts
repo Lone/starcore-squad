@@ -313,3 +313,54 @@ export function createGlobalPageHeader(
         },
     };
 }
+
+/**
+ * 可复用场景区域名称铭牌（支持自定义文字与九宫格自适应宽度，任意地图场景均可摆放）。
+ */
+export function createRegionNameplate(
+    name: string,
+    parent: Node,
+    text: string,
+    options?: {
+        minWidth?: number;
+        height?: number;
+        fontSize?: number;
+    }
+): { node: Node; label: Label; setText: (next: string) => void } {
+    const height = options?.height ?? 44;
+    const fontSize = options?.fontSize ?? 22;
+    const minWidth = options?.minWidth ?? 164;
+    const measure = (s: string): number => {
+        let w = 0;
+        for (const ch of s) {
+            w += ch.charCodeAt(0) < 128 ? fontSize * 0.62 : fontSize * 1.05;
+        }
+        return Math.ceil(w);
+    };
+    const width = Math.max(minWidth, measure(text) + 72);
+
+    const node = createUINode(name, parent, width, height);
+    const attached = UIKit.attachSkin(node, 'region_nameplate', width, height, (fb) => {
+        drawRoundRect(fb, width, height, 14, '#0A204AC8', '#6CD6FF', 2);
+    });
+
+    const label = createLabel(`${name}_Text`, node, text, fontSize, '#F0F9FF', true, width - 48, height - 4);
+    label.enableShadow = true;
+    label.shadowColor = new Color(4, 12, 30, 235);
+    label.shadowOffset = new Vec2(0, -1.5);
+    label.shadowBlur = 3;
+
+    return {
+        node,
+        label,
+        setText: (next: string) => {
+            if (!label || !label.isValid) return;
+            label.string = next;
+            const nw = Math.max(minWidth, measure(next) + 72);
+            node.getComponent(UITransform)?.setContentSize(nw, height);
+            attached.spriteNode.getComponent(UITransform)?.setContentSize(nw, height);
+            attached.fallbackNode.getComponent(UITransform)?.setContentSize(nw, height);
+            label.node.getComponent(UITransform)?.setContentSize(nw - 48, height - 4);
+        },
+    };
+}

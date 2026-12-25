@@ -26,7 +26,8 @@ export type UISkinKey =
     | 'starmap_badge_normal'
     | 'starmap_badge_selected'
     | 'starmap_bottom_panel'
-    | 'starmap_btn_enter';
+    | 'starmap_btn_enter'
+    | 'region_nameplate';
 
 const SKIN_INSETS: Record<UISkinKey, [number, number, number, number]> = {
     btn_primary: [23, 23, 21, 21],
@@ -52,6 +53,7 @@ const SKIN_INSETS: Record<UISkinKey, [number, number, number, number]> = {
     starmap_badge_selected: [26, 26, 24, 24],
     starmap_bottom_panel: [56, 56, 44, 44],
     starmap_btn_enter: [0, 0, 0, 0],
+    region_nameplate: [36, 36, 14, 14],
 };
 
 function getSkinBundlePath(key: UISkinKey): string {
