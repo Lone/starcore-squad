@@ -47,7 +47,7 @@ import {
     WechatAdapter,
 } from '../platform/WechatAdapter';
 import { Colors, DESIGN_HEIGHT, DESIGN_WIDTH, UITokens } from '../ui/Theme';
-import { createButton, createGlobalBackButton, createIconButton, createLabel, createUINode, drawRoundRect } from '../ui/UIHelper';
+import { createButton, createGlobalBackButton, createGlobalPageHeader, createIconButton, createLabel, createUINode, drawRoundRect } from '../ui/UIHelper';
 import { drawUIIcon, UIIconType } from '../ui/UIIcons';
 import { UIKit, UISkinKey } from '../ui/UIKit';
 import { TransportBoard } from './TransportBoard';
@@ -1111,29 +1111,10 @@ export class GameController extends Component {
         }
         this.drawStarMapAmbientFx(this.animTime);
 
-        // 单行顶栏（对齐微信胶囊，天然避让右上角系统胶囊区；标题底板在返回按钮下方，形成图 2 内凹贴合效果）
+        // 单行顶栏（对齐微信胶囊，天然避让右上角系统胶囊区；复用全局统一返回+标题组件）
         const capsuleBarY = this.fullHeight / 2 - this.capsuleCenterFromTop;
-        const backX = -this.fullWidth / 2 + 56;
-        const backBtnSize = 64;
-
-        const titleH = 58;
-        const titleW = Math.round(titleH * (261 / 72));
-        const titleX = backX + 16 + titleW / 2;
-        const titleNode = createUINode('StarMapTitleBar', this.starMapLayer, titleW, titleH);
-        titleNode.setPosition(titleX, capsuleBarY);
-        UIKit.attachSkin(titleNode, 'starmap_title_bg', titleW, titleH, (fb) => {
-            drawRoundRect(fb, titleW, titleH, 16, '#0E2450E6', Colors.secondary, 2.2);
-        });
-        const titleLbl = createLabel('StarMapTitleText', titleNode, '星域探索', 28, '#F8FAFC', true, titleW - 52, 42);
-        titleLbl.isBold = true;
-        titleLbl.isItalic = true;
-        titleLbl.enableShadow = true;
-        titleLbl.shadowColor = new Color(6, 18, 48, 240);
-        titleLbl.shadowOffset = new Vec2(0, -2);
-        titleLbl.shadowBlur = 4;
-        titleLbl.node.setPosition(-14, 1);
-
-        createGlobalBackButton('StarMapBackBtn', this.starMapLayer, () => this.showHome(), backBtnSize).setPosition(backX, capsuleBarY);
+        createGlobalPageHeader('StarMapHeader', this.starMapLayer, '星域探索', () => this.showHome())
+            .node.setPosition(-this.fullWidth / 2 + 56, capsuleBarY);
 
         // 底部固定星域信息面板（避让底部安全区）
         const safeBot = Math.max(UITokens.safeArea.bottomMin, this.safeBottom);
@@ -1621,8 +1602,8 @@ export class GameController extends Component {
         this.applySceneBackground(sp, ov, 'star_mine', 165);
 
         const capsuleBarY = this.fullHeight / 2 - this.capsuleCenterFromTop;
-        createGlobalBackButton('SubBackBtn', layer, () => this.showHome(), 54).setPosition(-this.fullWidth / 2 + 52, capsuleBarY);
-        createLabel('SubTitle', layer, title, 32, Colors.textMain, true, 240, 48).node.setPosition(0, capsuleBarY);
+        createGlobalPageHeader('SubPageHeader', layer, title, () => this.showHome())
+            .node.setPosition(-this.fullWidth / 2 + 56, capsuleBarY);
         return Math.min(capsuleBarY - 62, this.fullHeight / 2 - this.safeTop - 22);
     }
 
@@ -2378,11 +2359,8 @@ export class GameController extends Component {
         // 与微信右上角胶囊按钮水平居中对齐的顶栏 Y 坐标
         const capsuleBarY = this.fullHeight / 2 - this.capsuleCenterFromTop;
 
-        createGlobalBackButton('SelectBackBtn', this.selectLayer, () => this.showStarMap(this.selectedSceneId), 54).setPosition(
-            -this.fullWidth / 2 + 52,
-            capsuleBarY
-        );
-        createLabel('SelectTitle', this.selectLayer, '选择关卡', 32, Colors.textMain, true, 200, 48).node.setPosition(0, capsuleBarY);
+        createGlobalPageHeader('SelectHeader', this.selectLayer, '选择关卡', () => this.showStarMap(this.selectedSceneId))
+            .node.setPosition(-this.fullWidth / 2 + 56, capsuleBarY);
 
         // 4 个场景切换 Tab（单行排布，保证不撞到右侧胶囊底部安全线）
         const tabY = Math.min(capsuleBarY - 76, this.fullHeight / 2 - this.safeTop - 46);

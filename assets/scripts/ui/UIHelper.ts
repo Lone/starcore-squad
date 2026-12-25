@@ -6,9 +6,10 @@ import {
     Layers,
     Node,
     UITransform,
+    Vec2,
 } from 'cc';
 import { AudioManager } from '../core/AudioManager';
-import { FONT_FAMILY } from './Theme';
+import { Colors, FONT_FAMILY } from './Theme';
 import { drawUIIcon, UIIconType } from './UIIcons';
 import { UIKit, UISkinKey } from './UIKit';
 
@@ -238,4 +239,77 @@ export function createGlobalBackButton(
         onClick();
     });
     return node;
+}
+
+export interface PageHeaderResult {
+    node: Node;
+    backButton: Node;
+    titleBar: Node;
+    titleLabel: Label;
+    setTitle: (text: string) => void;
+}
+
+/**
+ * 全局统一顶栏组件：发光圆形返回按钮 + 斜切蓝金科幻标题底板（只换文字即可全项目复用）。
+ * 节点原点 (0, 0) 对齐返回按钮圆心，直接将返回值的 node 摆放到 (backCenterX, capsuleBarY) 即可。
+ */
+export function createGlobalPageHeader(
+    name: string,
+    parent: Node,
+    title: string,
+    onBack: () => void,
+    options?: {
+        backBtnSize?: number;
+        titleHeight?: number;
+        fontSize?: number;
+    }
+): PageHeaderResult {
+    const backBtnSize = options?.backBtnSize ?? 64;
+    const titleH = options?.titleHeight ?? 58;
+    const titleW = Math.round(titleH * (261 / 72));
+    const fontSize = options?.fontSize ?? 28;
+    const gapOffset = Math.round(backBtnSize * 0.25);
+
+    const node = createUINode(name, parent, backBtnSize / 2 + gapOffset + titleW, Math.max(backBtnSize, titleH));
+
+    // 标题底板置于返回按钮下层，让圆形返回按钮自然嵌入左侧内凹圆弧
+    const titleBar = createUINode(`${name}_TitleBar`, node, titleW, titleH);
+    titleBar.setPosition(gapOffset + titleW / 2, 0);
+    UIKit.attachSkin(titleBar, 'starmap_title_bg', titleW, titleH, (fb) => {
+        drawRoundRect(fb, titleW, titleH, 16, '#0E2450E6', Colors.secondary, 2.2);
+    });
+
+    // 系统字体加粗斜体 + 投影（不绑定 ASCII 子集字体，保证中文在微信/鸿蒙端正常渲染）
+    const titleLabel = createLabel(
+        `${name}_TitleText`,
+        titleBar,
+        title,
+        fontSize,
+        '#F8FAFC',
+        true,
+        titleW - 52,
+        Math.round(titleH * 0.74)
+    );
+    titleLabel.isBold = true;
+    titleLabel.isItalic = true;
+    titleLabel.enableShadow = true;
+    titleLabel.shadowColor = new Color(6, 18, 48, 240);
+    titleLabel.shadowOffset = new Vec2(0, -2);
+    titleLabel.shadowBlur = 4;
+    titleLabel.node.setPosition(-Math.round(titleW * 0.067), 1);
+
+    const backButton = createGlobalBackButton(`${name}_BackBtn`, node, onBack, backBtnSize);
+    backButton.setPosition(0, 0);
+
+    return {
+        node,
+        backButton,
+        titleBar,
+        titleLabel,
+        setTitle: (text: string) => {
+            if (titleLabel && titleLabel.isValid) {
+                titleLabel.string = text;
+            }
+        },
+    };
 }
