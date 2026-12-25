@@ -11,6 +11,7 @@ import {
     UITransform,
     Vec2,
     Vec3,
+    view,
 } from 'cc';
 import { AudioManager } from '../core/AudioManager';
 import { BundleLoader } from '../core/BundleLoader';
@@ -82,9 +83,7 @@ export class WorldMapView {
     private velY = 0;
     private animTime = 0;
     private disposed = false;
-
-    private readonly tempVec3 = new Vec3();
-    private readonly tempLocal = new Vec3();
+    private pressedNode: LevelNodeRuntime | null = null;
 
     constructor(
         parent: Node,
@@ -234,7 +233,7 @@ export class WorldMapView {
             const size = Math.round(cfg.nodeSize * (isBoss ? cfg.bossScale : 1));
             const regHex = regionMap.get(lvCfg.regionId)?.ambientHex || '#38BDF8';
 
-            const holder = createUINode(`LvNode_${lv}`, nodesLayer, size + 64, size + 64);
+            const holder = createUINode(`LvNode_${lv}`, nodesLayer, size, size);
             holder.setPosition(pos.x, pos.y);
 
             // 贴地软阴影 + 区域环境光反射（防止节点像贴纸悬浮）
@@ -411,6 +410,13 @@ export class WorldMapView {
             };
             this.nodeRuntimes.push(rt);
             this.nodeMap.set(lv, rt);
+
+            // 直接挂在节点自身利用 Cocos 原生 UI 射线命中，并允许冒泡至 viewport 支持节点上起手拖动
+            holder.on(Node.EventType.TOUCH_START, (e: EventTouch) => {
+                e.preventSwallow = true;
+                this.pressedNode = rt;
+                rt.node.setScale(0.92, 0.92, 1);
+            });
         }
 
         // 4) 区域名称铭牌层（支持自定义文字，位于地图世界坐标）
@@ -502,8 +508,12 @@ export class WorldMapView {
 
             if (!this.dragMoved) {
                 const total = Math.hypot(loc.x - this.dragStartUi.x, loc.y - this.dragStartUi.y);
-                if (total > 12) {
+                if (total > 14) {
                     this.dragMoved = true;
+                    if (this.pressedNode && this.pressedNode.node.isValid) {
+                        this.pressedNode.node.setScale(1, 1, 1);
+                    }
+                    this.pressedNode = null;
                 }
             }
             if (this.dragMoved) {
@@ -516,41 +526,54 @@ export class WorldMapView {
             }
         });
 
-        const finishTouch = (e: EventTouch) => {
+        const finishTouch = (e: EventTouch, isCancel: boolean) => {
             if (!this.dragging) return;
             this.dragging = false;
-            if (!this.dragMoved) {
+            const tapped = this.pressedNode;
+            this.pressedNode = null;
+            if (tapped && tapped.node.isValid) {
+                tapped.node.setScale(1, 1, 1);
+            }
+            if (!isCancel && !this.dragMoved) {
                 this.velX = 0;
                 this.velY = 0;
-                this.handleTap(e);
+                if (tapped) {
+                    this.triggerNodeTap(tapped);
+                } else {
+                    this.handleTap(e);
+                }
             }
         };
-        this.viewportNode.on(Node.EventType.TOUCH_END, finishTouch);
-        this.viewportNode.on(Node.EventType.TOUCH_CANCEL, finishTouch);
+        this.viewportNode.on(Node.EventType.TOUCH_END, (e: EventTouch) => finishTouch(e, false));
+        this.viewportNode.on(Node.EventType.TOUCH_CANCEL, (e: EventTouch) => finishTouch(e, true));
     }
 
-    private handleTap(e: EventTouch): void {
-        const tf = this.mapContainer.getComponent(UITransform);
-        if (!tf) return;
-        const loc = e.getUILocation();
-        this.tempVec3.set(loc.x, loc.y, 0);
-        tf.convertToNodeSpaceAR(this.tempVec3, this.tempLocal);
-
-        let hit: LevelNodeRuntime | null = null;
-        let bestDist = Infinity;
-        for (const rt of this.nodeRuntimes) {
-            const d = Math.hypot(this.tempLocal.x - rt.x, this.tempLocal.y - rt.y);
-            if (d <= rt.size * 0.56 && d < bestDist) {
-                bestDist = d;
-                hit = rt;
-            }
-        }
-        if (!hit) return;
+    private triggerNodeTap(hit: LevelNodeRuntime): void {
         AudioManager.playClick();
         if (hit.unlocked) {
             this.callbacks.onEnterLevel(hit.level);
         } else {
             this.callbacks.onLockedTap(hit.level);
+        }
+    }
+
+    private handleTap(e: EventTouch): void {
+        const loc = e.getUILocation();
+        const vis = view.getVisibleSize();
+        const localX = loc.x - vis.width * 0.5 - this.camX;
+        const localY = loc.y - vis.height * 0.5 - this.camY;
+
+        let hit: LevelNodeRuntime | null = null;
+        let bestDist = Infinity;
+        for (const rt of this.nodeRuntimes) {
+            const d = Math.hypot(localX - rt.x, localY - rt.y);
+            if (d <= rt.size * 0.58 && d < bestDist) {
+                bestDist = d;
+                hit = rt;
+            }
+        }
+        if (hit) {
+            this.triggerNodeTap(hit);
         }
     }
 
@@ -801,7 +824,7 @@ export class WorldMapView {
                 const hs = 1 + Math.sin(this.animTime * 3.0) * 0.05;
                 rt.haloNode.setScale(hs, hs, 1);
             }
-            if (rt.state === 'active' && rt.node.isValid) {
+            if (rt.state === 'active' && rt.node.isValid && rt !== this.pressedNode) {
                 const ns = 1 + Math.sin(this.animTime * 3.0) * 0.024;
                 rt.node.setScale(ns, ns, 1);
             }
@@ -822,6 +845,7 @@ export class WorldMapView {
 
     public dispose(): void {
         this.disposed = true;
+        this.pressedNode = null;
         this.tileSprites = [];
         this.nodeRuntimes = [];
         this.nodeMap.clear();
