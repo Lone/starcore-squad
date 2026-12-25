@@ -1090,8 +1090,10 @@ export class GameController extends Component {
             bgSp.spriteFrame = this.starMapBgSf;
             bgImg.active = true;
             bgOv.clear();
+            bgOv.node.active = false;
         } else {
             bgImg.active = false;
+            bgOv.node.active = true;
             bgOv.fillColor = new Color().fromHEX(Colors.bg);
             bgOv.rect(-this.fullWidth / 2, -this.fullHeight / 2, this.fullWidth, this.fullHeight);
             bgOv.fill();
@@ -1239,17 +1241,21 @@ export class GameController extends Component {
         const viewCenterY = Math.round((mapTop + mapBottom) / 2);
         const contentH = Math.max(viewH, STAR_MAP_NODES.length > 4 ? Math.round(viewH * (STAR_MAP_NODES.length / 4)) : viewH);
 
+        const needsScroll = contentH > viewH + 2;
         const scrollNode = createUINode('StarMapScrollView', this.starMapLayer, viewW, viewH);
         scrollNode.setPosition(0, viewCenterY);
         const sv = scrollNode.addComponent(ScrollView);
         sv.horizontal = false;
-        sv.vertical = contentH > viewH + 2;
+        sv.vertical = needsScroll;
         sv.elastic = true;
         sv.inertia = true;
         sv.brake = 0.62;
 
         const vp = createUINode('Viewport', scrollNode, viewW, viewH);
-        vp.addComponent(Mask).type = Mask.Type.GRAPHICS_RECT;
+        // 仅在真正需要滚动（5+ 星域）时挂载 Mask，避免微信真机 WebGL1 下模板裁剪引起上下明暗分界
+        if (needsScroll) {
+            vp.addComponent(Mask).type = Mask.Type.GRAPHICS_RECT;
+        }
 
         const content = createUINode('Content', vp, viewW, contentH);
         content.setPosition(0, viewH / 2 - contentH / 2);
