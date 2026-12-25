@@ -43,7 +43,7 @@ interface LevelNodeRuntime {
     haloNode?: Node;
     bossOuterRing?: Node;
     bossInnerRing?: Node;
-    bossAuraOpacity?: UIOpacity;
+    bossSparkleOpacity?: UIOpacity;
 }
 
 interface FrontierSegment {
@@ -250,7 +250,7 @@ export class WorldMapView {
             groundFx.fill();
 
             let haloNode: Node | undefined;
-            if (state === 'active') {
+            if (state === 'active' && !isBoss) {
                 haloNode = createUINode(`ActiveHalo_${lv}`, holder, size + 56, size + 56);
                 const hg = haloNode.addComponent(Graphics);
                 hg.fillColor = new Color(56, 189, 248, 42);
@@ -262,70 +262,63 @@ export class WorldMapView {
                 hg.stroke();
             }
 
-            // 攻坚关（Boss）：加大尺寸 + 双层反向旋转能量轨道环与呼吸光晕（无「攻坚」文字）
+            // 攻坚关（Boss）：加大尺寸 + 双层反向环绕能量光点与星芒微粒（无圆环、无「攻坚」文字）
             let bossOuterRing: Node | undefined;
             let bossInnerRing: Node | undefined;
-            let bossAuraOpacity: UIOpacity | undefined;
+            let bossSparkleOpacity: UIOpacity | undefined;
             if (isBoss) {
                 const primaryCol = state === 'cleared'
                     ? new Color(253, 212, 72, 235)
                     : state === 'active'
                         ? new Color(110, 224, 255, 240)
                         : new Color(192, 132, 252, 188);
-                const softCol = state === 'cleared'
-                    ? new Color(245, 158, 11, 68)
-                    : state === 'active'
-                        ? new Color(56, 189, 248, 72)
-                        : new Color(168, 85, 247, 52);
 
-                const bossAura = createUINode(`BossAura_${lv}`, holder, size + 84, size + 84);
-                const bag = bossAura.addComponent(Graphics);
-                bag.fillColor = softCol;
-                bag.circle(0, 0, size * 0.66);
-                bag.fill();
-                bag.strokeColor = new Color(primaryCol.r, primaryCol.g, primaryCol.b, 115);
-                bag.lineWidth = 2.2;
-                bag.circle(0, 0, size * 0.64);
-                bag.stroke();
-                bossAuraOpacity = bossAura.addComponent(UIOpacity);
-                bossAuraOpacity.opacity = 185;
-
-                // 外环：三段式科幻能量弧 + 3 颗轨道信标光球
-                bossOuterRing = createUINode(`BossOuterRing_${lv}`, holder, size + 90, size + 90);
+                // 外层：5 颗错落半径的发光能量光点与渐隐尾迹微粒（无任何圆环弧线）
+                bossOuterRing = createUINode(`BossOuterOrbs_${lv}`, holder, size + 96, size + 96);
                 const og = bossOuterRing.addComponent(Graphics);
-                const outerR = size * 0.61;
-                og.lineCap = Graphics.LineCap.ROUND;
-                for (let k = 0; k < 3; k++) {
-                    const startA = k * ((Math.PI * 2) / 3) + 0.18;
-                    const endA = startA + 1.15;
-                    og.strokeColor = new Color(primaryCol.r, primaryCol.g, primaryCol.b, 200);
-                    og.lineWidth = 3.0;
-                    og.arc(0, 0, outerR, startA, endA, false);
-                    og.stroke();
+                const orbRadii = [0.58, 0.63, 0.56, 0.61, 0.59];
+                for (let k = 0; k < 5; k++) {
+                    const a = k * ((Math.PI * 2) / 5);
+                    const r = size * orbRadii[k];
+                    const ox = Math.cos(a) * r;
+                    const oy = Math.sin(a) * r;
 
-                    const ox = Math.cos(startA) * outerR;
-                    const oy = Math.sin(startA) * outerR;
-                    og.fillColor = new Color(primaryCol.r, primaryCol.g, primaryCol.b, 110);
-                    og.circle(ox, oy, 8.2);
+                    // 柔光外晕
+                    og.fillColor = new Color(primaryCol.r, primaryCol.g, primaryCol.b, Math.round(primaryCol.a * 0.35));
+                    og.circle(ox, oy, 8.5);
                     og.fill();
-                    og.fillColor = new Color(255, 252, 235, 250);
-                    og.circle(ox, oy, 3.8);
+                    // 中层亮晕
+                    og.fillColor = new Color(primaryCol.r, primaryCol.g, primaryCol.b, Math.round(primaryCol.a * 0.75));
+                    og.circle(ox, oy, 4.8);
+                    og.fill();
+                    // 明亮暖白内核
+                    og.fillColor = new Color(255, 253, 240, 245);
+                    og.circle(ox, oy, 2.4);
+                    og.fill();
+
+                    // 两颗细小拖尾微粒，增强环绕动态感
+                    const t1a = a - 0.14;
+                    og.fillColor = new Color(primaryCol.r, primaryCol.g, primaryCol.b, Math.round(primaryCol.a * 0.45));
+                    og.circle(Math.cos(t1a) * r, Math.sin(t1a) * r, 2.2);
+                    og.fill();
+                    const t2a = a - 0.25;
+                    og.fillColor = new Color(primaryCol.r, primaryCol.g, primaryCol.b, Math.round(primaryCol.a * 0.22));
+                    og.circle(Math.cos(t2a) * r, Math.sin(t2a) * r, 1.4);
                     og.fill();
                 }
 
-                // 内环：反向缓慢旋转的四角菱形星芒环
-                bossInnerRing = createUINode(`BossInnerRing_${lv}`, holder, size + 72, size + 72);
+                // 内层：4 颗反向缓慢旋转的四角星芒光点（无圆环描边）
+                bossInnerRing = createUINode(`BossInnerSparkles_${lv}`, holder, size + 72, size + 72);
                 const ig = bossInnerRing.addComponent(Graphics);
-                const innerR = size * 0.54;
-                ig.strokeColor = new Color(primaryCol.r, primaryCol.g, primaryCol.b, 130);
-                ig.lineWidth = 1.6;
-                ig.circle(0, 0, innerR);
-                ig.stroke();
+                const innerR = size * 0.52;
                 for (let k = 0; k < 4; k++) {
-                    const a = k * (Math.PI / 2);
+                    const a = k * (Math.PI / 2) + 0.35;
                     const dx = Math.cos(a) * innerR;
                     const dy = Math.sin(a) * innerR;
-                    const dr = 4.6;
+                    const dr = 4.4;
+                    ig.fillColor = new Color(primaryCol.r, primaryCol.g, primaryCol.b, Math.round(primaryCol.a * 0.32));
+                    ig.circle(dx, dy, 5.5);
+                    ig.fill();
                     ig.fillColor = new Color(255, 248, 210, state === 'locked' ? 160 : 240);
                     ig.moveTo(dx, dy + dr);
                     ig.lineTo(dx + dr * 0.72, dy);
@@ -334,6 +327,8 @@ export class WorldMapView {
                     ig.close();
                     ig.fill();
                 }
+                bossSparkleOpacity = bossInnerRing.addComponent(UIOpacity);
+                bossSparkleOpacity.opacity = 205;
             }
 
             // 节点底框矢量兜底（资源加载完成前保持可读）
@@ -406,7 +401,7 @@ export class WorldMapView {
                 haloNode,
                 bossOuterRing,
                 bossInnerRing,
-                bossAuraOpacity,
+                bossSparkleOpacity,
             };
             this.nodeRuntimes.push(rt);
             this.nodeMap.set(lv, rt);
@@ -818,7 +813,7 @@ export class WorldMapView {
             }
         }
 
-        // 当前关呼吸脉冲 + 攻坚关双环反向旋转特效
+        // 当前关呼吸脉冲 + 攻坚关双层环绕光点反向旋转与星芒闪烁
         for (const rt of this.nodeRuntimes) {
             if (rt.haloNode && rt.haloNode.isValid) {
                 const hs = 1 + Math.sin(this.animTime * 3.0) * 0.05;
@@ -830,14 +825,14 @@ export class WorldMapView {
             }
             if (rt.isBoss) {
                 if (rt.bossOuterRing && rt.bossOuterRing.isValid) {
-                    rt.bossOuterRing.angle = (this.animTime * 24) % 360;
+                    rt.bossOuterRing.angle = (this.animTime * 26) % 360;
                 }
                 if (rt.bossInnerRing && rt.bossInnerRing.isValid) {
-                    rt.bossInnerRing.angle = -(this.animTime * 36) % 360;
+                    rt.bossInnerRing.angle = -(this.animTime * 38) % 360;
                 }
-                if (rt.bossAuraOpacity && rt.bossAuraOpacity.isValid) {
+                if (rt.bossSparkleOpacity && rt.bossSparkleOpacity.isValid) {
                     const p = (Math.sin(this.animTime * 2.4 + rt.level) + 1) * 0.5;
-                    rt.bossAuraOpacity.opacity = Math.round(125 + p * 110);
+                    rt.bossSparkleOpacity.opacity = Math.round(150 + p * 105);
                 }
             }
         }
