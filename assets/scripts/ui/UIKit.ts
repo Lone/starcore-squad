@@ -1,5 +1,7 @@
-import { Layers, Node, Sprite, SpriteFrame, UITransform } from 'cc';
+import { Label, Layers, Node, Sprite, SpriteFrame, TTFFont, UITransform } from 'cc';
 import { BundleLoader } from '../core/BundleLoader';
+
+export type UIFontKey = 'oxanium_bold' | 'oxanium_semibold' | 'rajdhani_bold';
 
 export type UISkinKey =
     | 'btn_primary'
@@ -9,7 +11,16 @@ export type UISkinKey =
     | 'btn_disabled'
     | 'panel_modal'
     | 'pill_hud'
-    | 'progress_track';
+    | 'progress_track'
+    | 'home_cta_primary'
+    | 'home_cta_endless'
+    | 'home_cta_locked'
+    | 'home_pill_hud'
+    | 'home_btn_round'
+    | 'home_nav_bar'
+    | 'home_progress_pill'
+    | 'home_btn_start'
+    | 'home_btn_endless';
 
 const SKIN_INSETS: Record<UISkinKey, [number, number, number, number]> = {
     btn_primary: [23, 23, 21, 21],
@@ -20,6 +31,15 @@ const SKIN_INSETS: Record<UISkinKey, [number, number, number, number]> = {
     panel_modal: [28, 28, 28, 28],
     pill_hud: [28, 28, 15, 15],
     progress_track: [18, 18, 10, 10],
+    home_cta_primary: [76, 76, 24, 24],
+    home_cta_endless: [64, 64, 18, 18],
+    home_cta_locked: [64, 64, 18, 18],
+    home_pill_hud: [34, 34, 15, 15],
+    home_btn_round: [0, 0, 0, 0],
+    home_nav_bar: [0, 0, 0, 0],
+    home_progress_pill: [40, 40, 16, 16],
+    home_btn_start: [0, 0, 0, 0],
+    home_btn_endless: [0, 0, 0, 0],
 };
 
 interface SkinTarget {
@@ -28,21 +48,38 @@ interface SkinTarget {
     fallbackNode: Node;
 }
 
+interface FontTarget {
+    key: UIFontKey;
+    label: Label;
+}
+
+const FONT_KEYS: UIFontKey[] = ['oxanium_bold', 'oxanium_semibold', 'rajdhani_bold'];
+
 class UIKitImpl {
     private frames = new Map<UISkinKey, SpriteFrame>();
+    private fonts = new Map<UIFontKey, TTFFont>();
     private targets: SkinTarget[] = [];
+    private fontTargets: FontTarget[] = [];
     private loaded = false;
 
     public async loadAll(): Promise<void> {
         const keys = Object.keys(SKIN_INSETS) as UISkinKey[];
-        const results = await Promise.all(
-            keys.map(async (key) => {
-                const sf = await BundleLoader.loadSpriteFrame('lobby', `ui/${key}`);
-                return { key, sf };
-            })
-        );
+        const [skinResults, fontResults] = await Promise.all([
+            Promise.all(
+                keys.map(async (key) => {
+                    const sf = await BundleLoader.loadSpriteFrame('lobby', `ui/${key}`);
+                    return { key, sf };
+                })
+            ),
+            Promise.all(
+                FONT_KEYS.map(async (key) => {
+                    const f = await BundleLoader.loadFont('lobby', `fonts/${key}`);
+                    return { key, f };
+                })
+            ),
+        ]);
 
-        for (const { key, sf } of results) {
+        for (const { key, sf } of skinResults) {
             if (!sf) continue;
             const [left, right, top, bottom] = SKIN_INSETS[key];
             sf.insetLeft = left;
@@ -52,12 +89,35 @@ class UIKitImpl {
             this.frames.set(key, sf);
         }
 
+        for (const { key, f } of fontResults) {
+            if (f) {
+                this.fonts.set(key, f);
+            }
+        }
+
         this.loaded = this.frames.size > 0;
         this.refreshAllTargets();
+        this.refreshAllFontTargets();
     }
 
     public getFrame(key: UISkinKey): SpriteFrame | null {
         return this.frames.get(key) || null;
+    }
+
+    public getFont(key: UIFontKey): TTFFont | null {
+        return this.fonts.get(key) || null;
+    }
+
+    /**
+     * 为纯数字/符号 Label 绑定轻科幻静态 TTF 字体（加载完成前保持系统字体兜底）。
+     * 注意：仅用于纯数字/ASCII/×/+/-等符号，切勿绑定含中文的 Label 以防缺字豆腐块。
+     */
+    public bindFont(label: Label, key: UIFontKey): void {
+        if (!label || !label.isValid) return;
+        this.pruneFontTargets();
+        const target: FontTarget = { key, label };
+        this.fontTargets.push(target);
+        this.applyFontTarget(target);
     }
 
     public isLoaded(): boolean {
@@ -74,7 +134,7 @@ class UIKitImpl {
         width: number,
         height: number,
         fallbackDraw?: (fallbackNode: Node) => void
-    ): { setSkin: (next: UISkinKey) => void; fallbackNode: Node; spriteNode: Node } {
+    ): { setSkin: (next: UISkinKey) => void; fallbackNode: Node; spriteNode: Node; sprite: Sprite } {
         const fallbackNode = new Node('__SkinFallback');
         fallbackNode.layer = Layers.Enum.UI_2D;
         fallbackNode.addComponent(UITransform).setContentSize(width, height);
@@ -99,6 +159,7 @@ class UIKitImpl {
         return {
             fallbackNode,
             spriteNode,
+            sprite,
             setSkin: (next: UISkinKey) => {
                 target.skin = next;
                 this.applyTarget(target);
@@ -110,6 +171,13 @@ class UIKitImpl {
         if (!target.sprite.isValid || !target.fallbackNode.isValid) return;
         const sf = this.frames.get(target.skin);
         if (sf) {
+            const [l, r, t, b] = SKIN_INSETS[target.skin];
+            const isSimple = l === 0 && r === 0 && t === 0 && b === 0;
+            target.sprite.type = isSimple ? Sprite.Type.SIMPLE : Sprite.Type.SLICED;
+            target.sprite.sizeMode = Sprite.SizeMode.CUSTOM;
+            if (isSimple) {
+                target.sprite.trim = false;
+            }
             target.sprite.spriteFrame = sf;
             target.sprite.node.active = true;
             target.fallbackNode.active = false;
@@ -130,6 +198,27 @@ class UIKitImpl {
         this.targets = this.targets.filter(
             (t) => t.sprite && t.sprite.isValid && t.fallbackNode && t.fallbackNode.isValid
         );
+    }
+
+    private applyFontTarget(target: FontTarget): void {
+        if (!target.label || !target.label.isValid) return;
+        const ttf = this.fonts.get(target.key);
+        if (ttf) {
+            target.label.font = ttf;
+            target.label.useSystemFont = false;
+            target.label.isBold = false;
+        }
+    }
+
+    private refreshAllFontTargets(): void {
+        this.pruneFontTargets();
+        for (const t of this.fontTargets) {
+            this.applyFontTarget(t);
+        }
+    }
+
+    private pruneFontTargets(): void {
+        this.fontTargets = this.fontTargets.filter((t) => t.label && t.label.isValid);
     }
 }
 

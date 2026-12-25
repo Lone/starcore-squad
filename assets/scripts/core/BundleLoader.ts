@@ -1,4 +1,4 @@
-import { Asset, AssetManager, assetManager, AudioClip, SpriteFrame } from 'cc';
+import { Asset, AssetManager, assetManager, AudioClip, SpriteFrame, TTFFont } from 'cc';
 
 export type SubpackageName = 'lobby' | 'gameplay' | 'audio';
 
@@ -67,6 +67,10 @@ class BundleLoaderImpl {
 
     public loadSpriteFrame(bundleName: SubpackageName, path: string): Promise<SpriteFrame | null> {
         return this.loadAsset(bundleName, `${path}/spriteFrame`, SpriteFrame);
+    }
+
+    public loadFont(bundleName: SubpackageName, path: string): Promise<TTFFont | null> {
+        return this.loadAsset(bundleName, path, TTFFont);
     }
 
     public loadAudio(path: string): Promise<AudioClip | null> {

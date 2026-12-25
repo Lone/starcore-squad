@@ -9,6 +9,7 @@ export type UIIconType =
     | 'speed_3'
     | 'play'
     | 'grid'
+    | 'planet'
     | 'infinity'
     | 'lock'
     | 'undo'
@@ -122,6 +123,36 @@ export function drawUIIcon(
             }
             break;
         }
+        case 'planet': {
+            // 带倾斜轨道环的科幻行星图标（星区 / 进度标识）
+            const pr = s * 0.54;
+            g.fillColor = col;
+            g.circle(0, 0, pr);
+            g.fill();
+            // 左上高光月牙
+            g.fillColor = new Color(255, 255, 255, 115);
+            g.circle(-pr * 0.28, pr * 0.28, pr * 0.34);
+            g.fill();
+            // 倾斜明亮轨道环（前后椭圆近似）
+            const tilt = 0.42;
+            const rx = s * 0.92;
+            const ry = s * 0.28;
+            const cosT = Math.cos(tilt);
+            const sinT = Math.sin(tilt);
+            g.strokeColor = sec;
+            g.lineWidth = Math.max(2.4, size * 0.105);
+            for (let i = 0; i <= 24; i++) {
+                const ang = Math.PI + (Math.PI * i) / 24;
+                const ex = Math.cos(ang) * rx;
+                const ey = Math.sin(ang) * ry;
+                const px = ex * cosT - ey * sinT;
+                const py = ex * sinT + ey * cosT;
+                if (i === 0) g.moveTo(px, py);
+                else g.lineTo(px, py);
+            }
+            g.stroke();
+            break;
+        }
         case 'infinity': {
             g.lineWidth = Math.max(2.6, size * 0.13);
             g.circle(-s * 0.42, 0, s * 0.36);
@@ -131,16 +162,30 @@ export function drawUIIcon(
             break;
         }
         case 'lock': {
-            // 锁环
-            g.lineWidth = Math.max(2.2, size * 0.11);
-            g.arc(0, s * 0.22, s * 0.36, 0, Math.PI, false);
+            // 加粗醒目的锁环与锁孔轮廓，确保 26-30px 小尺寸一眼可辨
+            g.strokeColor = col;
+            g.lineWidth = Math.max(2.8, size * 0.14);
+            g.arc(0, s * 0.28, s * 0.34, 0, Math.PI, false);
+            g.stroke();
+            // 竖直锁脚连接到锁体
+            g.moveTo(-s * 0.34, s * 0.28);
+            g.lineTo(-s * 0.34, s * 0.04);
+            g.moveTo(s * 0.34, s * 0.28);
+            g.lineTo(s * 0.34, s * 0.04);
             g.stroke();
             // 锁体
-            g.roundRect(-s * 0.56, -s * 0.66, s * 1.12, s * 0.88, Math.max(2.5, s * 0.2));
+            g.fillColor = col;
+            g.roundRect(-s * 0.58, -s * 0.72, s * 1.16, s * 0.84, Math.max(3, s * 0.18));
             g.fill();
-            // 锁孔
-            g.fillColor = new Color(15, 23, 42, 230);
-            g.circle(0, -s * 0.22, s * 0.13);
+            // 加大锁孔（圆孔 + 下梯形）
+            g.fillColor = new Color(15, 23, 42, 240);
+            g.circle(0, -s * 0.22, s * 0.16);
+            g.fill();
+            g.moveTo(-s * 0.09, -s * 0.26);
+            g.lineTo(s * 0.09, -s * 0.26);
+            g.lineTo(s * 0.12, -s * 0.52);
+            g.lineTo(-s * 0.12, -s * 0.52);
+            g.close();
             g.fill();
             break;
         }

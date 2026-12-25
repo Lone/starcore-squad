@@ -62,8 +62,8 @@ class WechatAdapterImpl {
     public getSafeAreaInsets(designHeight = 1280): SafeAreaInsets {
         if (!this.isWechat) {
             return {
-                top: 44,
-                bottom: 24,
+                top: 64,
+                bottom: 32,
                 capsuleCenterFromTop: 64,
                 capsuleRightMargin: 196,
             };
@@ -98,7 +98,7 @@ class WechatAdapterImpl {
         } catch {
             return {
                 top: 64,
-                bottom: 24,
+                bottom: 32,
                 capsuleCenterFromTop: 64,
                 capsuleRightMargin: 196,
             };
