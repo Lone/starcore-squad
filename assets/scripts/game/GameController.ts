@@ -126,18 +126,42 @@ export class GameController extends Component {
     private starMapBgSf: SpriteFrame | null = null;
     private starMapPlanetFrames: Record<string, SpriteFrame> = {};
     private starMapSelectedId: SceneId = 'star_mine';
+    private starMapSelectedUnlocked = true;
+    private starMapAmbientGfx: Graphics | null = null;
+    private starMapStars: Array<{ x: number; y: number; r: number; phase: number; speed: number; warm: boolean }> = [];
+    private starMapMotes: Array<{ x: number; y: number; r: number; phase: number; vx: number; vy: number; cyan: boolean }> = [];
+    private starMapRouteFxGfx: Graphics | null = null;
+    private starMapRoutesData: Array<{
+        p0: { x: number; y: number };
+        c: { x: number; y: number };
+        p2: { x: number; y: number };
+        mid: { x: number; y: number };
+        unlocked: boolean;
+    }> = [];
     private starMapNodeRefs: Record<string, {
         planetNode: Node;
         baseScale: number;
+        baseY: number;
+        floatPhase: number;
+        floatSpeed: number;
+        auraNode: Node;
+        auraOpacity: UIOpacity;
         haloNode: Node;
+        orbitRingNode: Node;
         badgeSetSkin: (next: UISkinKey) => void;
     }> = {};
+    private starMapThumbBoxNode: Node | null = null;
+    private starMapThumbGlowGfx: Graphics | null = null;
+    private starMapThumbPopTimer = 0;
     private starMapBottomThumbSprite!: Sprite;
     private starMapBottomThumbFallback!: Node;
     private starMapBottomTitleLabel!: Label;
     private starMapBottomDescLabel!: Label;
     private starMapEnterBtnSprite!: Sprite;
     private starMapEnterBtnFallbackGfx!: Graphics;
+    private starMapEnterGlowNode: Node | null = null;
+    private starMapEnterGlowOpacity: UIOpacity | null = null;
+    private starMapEnterFxGfx: Graphics | null = null;
 
     // 选关 / 图鉴 / 补给 / 榜单页状态
     private selectedSceneId: SceneId = 'star_mine';
@@ -1012,6 +1036,9 @@ export class GameController extends Component {
     }
 
     private selectStarMapScene(sceneId: SceneId): void {
+        if (this.starMapSelectedId !== sceneId) {
+            this.starMapThumbPopTimer = 0.2;
+        }
         this.starMapSelectedId = sceneId;
         this.refreshStarMapSelection();
     }
@@ -1019,6 +1046,15 @@ export class GameController extends Component {
     private rebuildStarMapUI(): void {
         this.starMapLayer.removeAllChildren();
         this.starMapNodeRefs = {};
+        this.starMapRoutesData = [];
+        this.starMapAmbientGfx = null;
+        this.starMapRouteFxGfx = null;
+        this.starMapThumbBoxNode = null;
+        this.starMapThumbGlowGfx = null;
+        this.starMapEnterGlowNode = null;
+        this.starMapEnterGlowOpacity = null;
+        this.starMapEnterFxGfx = null;
+        this.starMapThumbPopTimer = 0;
         const gs = GameState.instance;
 
         // 背景（深空星云 + 螺旋星系 + 底部蓝星地平线）
@@ -1044,21 +1080,60 @@ export class GameController extends Component {
             bgOv.fill();
         }
 
-        // 单行顶栏（对齐微信胶囊，天然避让右上角系统胶囊区）
-        const capsuleBarY = this.fullHeight / 2 - this.capsuleCenterFromTop;
-        const backX = -this.fullWidth / 2 + 52;
-        createGlobalBackButton('StarMapBackBtn', this.starMapLayer, () => this.showHome(), 54).setPosition(backX, capsuleBarY);
+        // 深空动态微星 + 飘浮星尘 + 偶发流星层（置于航道与星球之下）
+        this.starMapAmbientGfx = createUINode('StarMapAmbientFx', this.starMapLayer, this.fullWidth, this.fullHeight).addComponent(Graphics);
+        this.starMapStars = [];
+        this.starMapMotes = [];
+        const seedRand = (i: number, salt: number): number => {
+            const s = Math.sin(i * 127.1 + salt * 311.7) * 43758.5453123;
+            return s - Math.floor(s);
+        };
+        for (let i = 0; i < 30; i++) {
+            this.starMapStars.push({
+                x: (seedRand(i, 1) - 0.5) * (this.fullWidth - 40),
+                y: (seedRand(i, 2) - 0.5) * (this.fullHeight - 100),
+                r: 1.4 + seedRand(i, 3) * 2.1,
+                phase: seedRand(i, 4) * Math.PI * 2,
+                speed: 1.8 + seedRand(i, 5) * 2.6,
+                warm: seedRand(i, 6) > 0.72,
+            });
+        }
+        for (let i = 0; i < 8; i++) {
+            this.starMapMotes.push({
+                x: (seedRand(i, 11) - 0.5) * this.fullWidth,
+                y: (seedRand(i, 12) - 0.5) * this.fullHeight,
+                r: 2.2 + seedRand(i, 13) * 2.8,
+                phase: seedRand(i, 14) * Math.PI * 2,
+                vx: (seedRand(i, 15) - 0.5) * 14,
+                vy: 5 + seedRand(i, 16) * 10,
+                cyan: i % 2 === 0,
+            });
+        }
+        this.drawStarMapAmbientFx(this.animTime);
 
-        const titleW = 264;
-        const titleH = 54;
-        const titleX = backX + 27 + 14 + titleW / 2;
+        // 单行顶栏（对齐微信胶囊，天然避让右上角系统胶囊区；标题底板在返回按钮下方，形成图 2 内凹贴合效果）
+        const capsuleBarY = this.fullHeight / 2 - this.capsuleCenterFromTop;
+        const backX = -this.fullWidth / 2 + 56;
+        const backBtnSize = 64;
+
+        const titleH = 58;
+        const titleW = Math.round(titleH * (261 / 72));
+        const titleX = backX + 16 + titleW / 2;
         const titleNode = createUINode('StarMapTitleBar', this.starMapLayer, titleW, titleH);
         titleNode.setPosition(titleX, capsuleBarY);
         UIKit.attachSkin(titleNode, 'starmap_title_bg', titleW, titleH, (fb) => {
             drawRoundRect(fb, titleW, titleH, 16, '#0E2450E6', Colors.secondary, 2.2);
         });
-        const titleLbl = createLabel('StarMapTitleText', titleNode, '星域探索', 28, Colors.textMain, true, titleW - 44, 42);
-        titleLbl.node.setPosition(-8, 1);
+        const titleLbl = createLabel('StarMapTitleText', titleNode, '星域探索', 28, '#F8FAFC', true, titleW - 52, 42);
+        titleLbl.isBold = true;
+        titleLbl.isItalic = true;
+        titleLbl.enableShadow = true;
+        titleLbl.shadowColor = new Color(6, 18, 48, 240);
+        titleLbl.shadowOffset = new Vec2(0, -2);
+        titleLbl.shadowBlur = 4;
+        titleLbl.node.setPosition(-14, 1);
+
+        createGlobalBackButton('StarMapBackBtn', this.starMapLayer, () => this.showHome(), backBtnSize).setPosition(backX, capsuleBarY);
 
         // 底部固定星域信息面板（避让底部安全区）
         const safeBot = Math.max(UITokens.safeArea.bottomMin, this.safeBottom);
@@ -1073,9 +1148,18 @@ export class GameController extends Component {
             drawRoundRect(fb, panelW, panelH, 24, '#0B1C42EE', Colors.secondary, 2.6);
         });
 
-        // 左侧星域缩略图（复用独立星球透明贴图）
-        const thumbBox = createUINode('StarMapThumbBox', botPanel, 118, 118);
+        // 底部面板顶部细青色高光边缘，增强金属玻璃质感
+        const panelShine = createUINode('StarMapPanelShine', botPanel, panelW - 120, 4).addComponent(Graphics);
+        panelShine.node.setPosition(0, panelH / 2 - 4);
+        panelShine.fillColor = new Color(186, 230, 253, 145);
+        panelShine.rect(-(panelW - 160) / 2, -1, panelW - 160, 2);
+        panelShine.fill();
+
+        // 左侧星域缩略图（复用独立星球透明贴图 + 主题色柔光底座）
+        const thumbBox = createUINode('StarMapThumbBox', botPanel, 128, 128);
         thumbBox.setPosition(-panelW / 2 + 80, 0);
+        this.starMapThumbBoxNode = thumbBox;
+        this.starMapThumbGlowGfx = createUINode('StarMapThumbGlow', thumbBox, 136, 136).addComponent(Graphics);
         this.starMapBottomThumbFallback = createUINode('StarMapThumbFallback', thumbBox, 88, 88);
         const tfg = this.starMapBottomThumbFallback.addComponent(Graphics);
         tfg.fillColor = new Color(56, 189, 248, 85);
@@ -1090,6 +1174,10 @@ export class GameController extends Component {
         // 中间星域名称 + 2 行简介（左对齐）
         this.starMapBottomTitleLabel = createLabel('StarMapBottomTitle', botPanel, '', 26, Colors.textMain, true, 260, 36);
         this.starMapBottomTitleLabel.horizontalAlign = Label.HorizontalAlign.LEFT;
+        this.starMapBottomTitleLabel.enableShadow = true;
+        this.starMapBottomTitleLabel.shadowColor = new Color(4, 12, 30, 230);
+        this.starMapBottomTitleLabel.shadowOffset = new Vec2(0, -1.5);
+        this.starMapBottomTitleLabel.shadowBlur = 2;
         this.starMapBottomTitleLabel.node.setPosition(-panelW / 2 + 282, 28);
 
         this.starMapBottomDescLabel = createLabel('StarMapBottomDesc', botPanel, '', 17, Colors.textSub, false, 260, 56, true);
@@ -1108,7 +1196,7 @@ export class GameController extends Component {
         dg.lineTo(0, 44);
         dg.stroke();
 
-        // 右侧「进入星域」按钮（原样切图 starmap_btn_enter.png，未解锁时置灰）
+        // 右侧「进入星域」按钮（原样切图 starmap_btn_enter.png，解锁态含呼吸暖光与斜向流光，未解锁置灰）
         const enterW = 208;
         const enterH = Math.round(enterW * (103 / 240));
         const enterNode = createUINode('EnterSectorBtn', botPanel, enterW, enterH);
@@ -1119,6 +1207,18 @@ export class GameController extends Component {
             createLabel('EnterFallbackLbl', fb, '进入星域', 26, Colors.textMain, true, enterW - 24, 40);
         });
         this.starMapEnterBtnSprite = enterAttached.sprite;
+
+        const enterGlowNode = createUINode('StarMapEnterGlow', enterNode, enterW + 30, enterH + 30);
+        const enterGlowGfx = enterGlowNode.addComponent(Graphics);
+        this.drawHexButton(enterGlowGfx, enterW + 16, enterH + 10, 22, '#F59E0B38', '#FDE04799', 3.5);
+        this.drawHexButton(enterGlowGfx, enterW + 26, enterH + 18, 25, '#F59E0B1A', '#FBBF2444', 2);
+        this.starMapEnterGlowOpacity = enterGlowNode.addComponent(UIOpacity);
+        this.starMapEnterGlowOpacity.opacity = 165;
+        enterGlowNode.setSiblingIndex(0);
+        this.starMapEnterGlowNode = enterGlowNode;
+
+        this.starMapEnterFxGfx = createUINode('StarMapEnterFx', enterNode, enterW, enterH).addComponent(Graphics);
+
         const enterBtn = enterNode.addComponent(Button);
         enterBtn.transition = Button.Transition.SCALE;
         enterBtn.zoomScale = 0.94;
@@ -1133,7 +1233,7 @@ export class GameController extends Component {
         });
 
         // 中央可扩展星图（4 颗星一屏完整呈现，未来新增第 5+ 颗星自动支持纵向滚动）
-        const mapTop = Math.min(capsuleBarY - 38, this.fullHeight / 2 - topSafe - 14);
+        const mapTop = Math.min(capsuleBarY - 40, this.fullHeight / 2 - topSafe - 14);
         const mapBottom = bottomPanelY + panelH / 2 + 8;
         const viewW = this.fullWidth;
         const viewH = Math.max(480, Math.floor(mapTop - mapBottom));
@@ -1192,7 +1292,7 @@ export class GameController extends Component {
             rg.stroke();
 
             // 内核亮线
-            rg.strokeColor = unlockedTarget ? new Color(186, 230, 253, 225) : new Color(125, 211, 252, 105);
+            rg.strokeColor = unlockedTarget ? new Color(186, 230, 253, 210) : new Color(125, 211, 252, 95);
             rg.lineWidth = 3;
             for (let s = 0; s <= 28; s++) {
                 const t = s / 28;
@@ -1213,7 +1313,19 @@ export class GameController extends Component {
             rg.fillColor = unlockedTarget ? new Color(224, 242, 254, 255) : new Color(148, 163, 184, 190);
             rg.circle(mx, my, unlockedTarget ? 6 : 4.5);
             rg.fill();
+
+            this.starMapRoutesData.push({
+                p0,
+                c: { x: cx, y: cy },
+                p2,
+                mid: { x: mx, y: my },
+                unlocked: unlockedTarget,
+            });
         }
+
+        // 动态航道流光 + 中点扩散涟漪层
+        this.starMapRouteFxGfx = createUINode('StarMapRouteFx', content, viewW, contentH).addComponent(Graphics);
+        this.drawStarMapRouteFx(this.animTime);
 
         // 2) 各星域星球 + 铭牌节点
         const scaleFactor = Math.min(1, viewH / 920);
@@ -1227,21 +1339,59 @@ export class GameController extends Component {
             const holder = createUINode(`StarNode_${cfg.sceneId}`, content, pSize + 40, pSize + 92);
             holder.setPosition(pos.x, pos.y);
 
+            // 星域主题色环境氛围光晕（未解锁淡化）
+            const auraNode = createUINode(`StarAura_${cfg.sceneId}`, holder, pSize + 64, pSize + 64);
+            auraNode.setPosition(0, 14);
+            const ag = auraNode.addComponent(Graphics);
+            const auraCol = new Color().fromHEX(sc.accentHex);
+            ag.fillColor = new Color(auraCol.r, auraCol.g, auraCol.b, prog.unlocked ? 26 : 12);
+            ag.circle(0, 0, pSize * 0.56);
+            ag.fill();
+            ag.fillColor = new Color(auraCol.r, auraCol.g, auraCol.b, prog.unlocked ? 38 : 16);
+            ag.circle(0, 0, pSize * 0.38);
+            ag.fill();
+            const auraOpacity = auraNode.addComponent(UIOpacity);
+            auraOpacity.opacity = prog.unlocked ? 205 : 130;
+
             // 选中态外围柔和脉冲光环
-            const haloNode = createUINode(`StarHalo_${cfg.sceneId}`, holder, pSize + 44, pSize + 44);
+            const haloNode = createUINode(`StarHalo_${cfg.sceneId}`, holder, pSize + 56, pSize + 56);
             haloNode.setPosition(0, 14);
             const hg = haloNode.addComponent(Graphics);
             hg.fillColor = new Color(251, 191, 36, 22);
             hg.circle(0, 0, pSize * 0.51);
             hg.fill();
-            hg.fillColor = new Color(251, 191, 36, 28);
+            hg.fillColor = new Color(251, 191, 36, 30);
             hg.circle(0, 0, pSize * 0.43);
             hg.fill();
             hg.strokeColor = new Color(253, 224, 71, 118);
-            hg.lineWidth = 2.4;
+            hg.lineWidth = 2.2;
             hg.circle(0, 0, pSize * 0.49);
             hg.stroke();
             haloNode.active = false;
+
+            // 选中态缓慢旋转的科幻三段轨道标尺环 + 信标微光点
+            const orbitRingNode = createUINode(`StarOrbitRing_${cfg.sceneId}`, holder, pSize + 72, pSize + 72);
+            orbitRingNode.setPosition(0, 14);
+            const og = orbitRingNode.addComponent(Graphics);
+            const orbitR = pSize * 0.53;
+            og.lineCap = Graphics.LineCap.ROUND;
+            for (let k = 0; k < 3; k++) {
+                const startA = k * (Math.PI * 2 / 3) + 0.16;
+                const endA = startA + 1.18;
+                og.strokeColor = new Color(125, 211, 252, 185);
+                og.lineWidth = 2.4;
+                og.arc(0, 0, orbitR, startA, endA, false);
+                og.stroke();
+                const dx = Math.cos(startA) * orbitR;
+                const dy = Math.sin(startA) * orbitR;
+                og.fillColor = new Color(253, 224, 71, 235);
+                og.circle(dx, dy, 3.6);
+                og.fill();
+                og.fillColor = new Color(254, 240, 138, 95);
+                og.circle(dx, dy, 7.2);
+                og.fill();
+            }
+            orbitRingNode.active = false;
 
             // 星球主体（无锁遮挡，保留完整 3D 细节；未解锁略微降暗）
             const planetNode = createUINode(`Planet_${cfg.sceneId}`, holder, pSize, pSize);
@@ -1277,6 +1427,10 @@ export class GameController extends Component {
 
             if (prog.unlocked) {
                 const nameLbl = createLabel('Name', badgeNode, sc.name, 22, Colors.textMain, true, 160, 28);
+                nameLbl.enableShadow = true;
+                nameLbl.shadowColor = new Color(4, 12, 30, 230);
+                nameLbl.shadowOffset = new Vec2(0, -1.5);
+                nameLbl.shadowBlur = 2;
                 nameLbl.node.setPosition(-8, 13);
                 // 右侧小箭头 ›
                 const chGfx = createUINode('Chevron', badgeNode, 18, 18).addComponent(Graphics);
@@ -1312,6 +1466,10 @@ export class GameController extends Component {
                 unitLbl.node.setPosition(rx + 28 + numW + 24, -15);
             } else {
                 const nameLbl = createLabel('Name', badgeNode, sc.name, 22, '#CBD5E1', true, 160, 28);
+                nameLbl.enableShadow = true;
+                nameLbl.shadowColor = new Color(4, 12, 30, 220);
+                nameLbl.shadowOffset = new Vec2(0, -1.5);
+                nameLbl.shadowBlur = 2;
                 nameLbl.node.setPosition(-14, 13);
                 // 右侧锁图标（不挡星球主体）
                 const lockNode = createUINode('BadgeLock', badgeNode, 22, 22);
@@ -1350,7 +1508,13 @@ export class GameController extends Component {
             this.starMapNodeRefs[cfg.sceneId] = {
                 planetNode,
                 baseScale: 1,
+                baseY: 14,
+                floatPhase: idx * 1.55,
+                floatSpeed: 1.55 + (idx % 3) * 0.22,
+                auraNode,
+                auraOpacity,
                 haloNode,
+                orbitRingNode,
                 badgeSetSkin: badgeSkin.setSkin,
             };
         });
@@ -1365,6 +1529,7 @@ export class GameController extends Component {
             if (!ref) continue;
             const selected = cfg.sceneId === this.starMapSelectedId;
             ref.haloNode.active = selected;
+            ref.orbitRingNode.active = selected;
             ref.badgeSetSkin(selected ? 'starmap_badge_selected' : 'starmap_badge_normal');
             const targetScale = selected ? 1.07 : 1.0;
             ref.planetNode.setScale(targetScale, targetScale, 1);
@@ -1374,6 +1539,19 @@ export class GameController extends Component {
         const selCfg = getStarMapNode(this.starMapSelectedId);
         const selScene = getSceneById(this.starMapSelectedId);
         const prog = gs.getSceneUnlockProgress(this.starMapSelectedId);
+        this.starMapSelectedUnlocked = prog.unlocked;
+
+        if (this.starMapThumbGlowGfx && this.starMapThumbGlowGfx.isValid) {
+            const tg = this.starMapThumbGlowGfx;
+            const tc = new Color().fromHEX(selScene.accentHex);
+            tg.clear();
+            tg.fillColor = new Color(tc.r, tc.g, tc.b, prog.unlocked ? 38 : 16);
+            tg.circle(0, 0, 62);
+            tg.fill();
+            tg.fillColor = new Color(tc.r, tc.g, tc.b, prog.unlocked ? 62 : 24);
+            tg.circle(0, 0, 44);
+            tg.fill();
+        }
 
         const thumbSf = this.starMapPlanetFrames[selCfg.planetAssetKey];
         if (thumbSf && this.starMapBottomThumbSprite && this.starMapBottomThumbSprite.isValid) {
@@ -1407,6 +1585,12 @@ export class GameController extends Component {
                 prog.unlocked ? Colors.primaryHighlight : '#64748B',
                 3
             );
+        }
+        if (this.starMapEnterGlowNode && this.starMapEnterGlowNode.isValid) {
+            this.starMapEnterGlowNode.active = prog.unlocked;
+        }
+        if (!prog.unlocked && this.starMapEnterFxGfx && this.starMapEnterFxGfx.isValid) {
+            this.starMapEnterFxGfx.clear();
         }
     }
 
@@ -3921,6 +4105,207 @@ export class GameController extends Component {
         }
     }
 
+    private drawStarMapAmbientFx(t: number): void {
+        const g = this.starMapAmbientGfx;
+        if (!g || !g.isValid) return;
+        g.clear();
+
+        // 1) 轻柔闪烁的深空微星（峰值带四角十字微芒）
+        for (const s of this.starMapStars) {
+            const p = (Math.sin(t * s.speed + s.phase) + 1) * 0.5;
+            const tw = 0.25 + 0.75 * p * p;
+            const col = s.warm
+                ? new Color(254, 240, 178, Math.round(205 * tw))
+                : new Color(196, 235, 255, Math.round(215 * tw));
+            g.fillColor = col;
+            g.circle(s.x, s.y, s.r * (0.65 + 0.35 * tw));
+            g.fill();
+            if (p > 0.78 && s.r > 2.2) {
+                const len = s.r * (1.8 + 1.4 * (p - 0.78) / 0.22);
+                const inner = s.r * 0.3;
+                g.moveTo(s.x, s.y + len);
+                g.lineTo(s.x + inner, s.y + inner);
+                g.lineTo(s.x + len, s.y);
+                g.lineTo(s.x + inner, s.y - inner);
+                g.lineTo(s.x, s.y - len);
+                g.lineTo(s.x - inner, s.y - inner);
+                g.lineTo(s.x - len, s.y);
+                g.lineTo(s.x - inner, s.y + inner);
+                g.close();
+                g.fillColor = new Color(col.r, col.g, col.b, Math.round(135 * tw));
+                g.fill();
+            }
+        }
+
+        // 2) 缓慢漂移的宇宙微尘光斑
+        const hw = this.fullWidth * 0.5 + 16;
+        const hh = this.fullHeight * 0.5 + 16;
+        for (const m of this.starMapMotes) {
+            const rawX = ((m.x + t * m.vx + hw) % (hw * 2) + hw * 2) % (hw * 2) - hw;
+            const rawY = ((m.y + t * m.vy + hh) % (hh * 2) + hh * 2) % (hh * 2) - hh;
+            const pulse = 0.4 + 0.6 * ((Math.sin(t * 1.4 + m.phase) + 1) * 0.5);
+            g.fillColor = m.cyan
+                ? new Color(56, 189, 248, Math.round(48 * pulse))
+                : new Color(253, 224, 71, Math.round(36 * pulse));
+            g.circle(rawX, rawY, m.r * 2.2);
+            g.fill();
+            g.fillColor = m.cyan
+                ? new Color(224, 242, 254, Math.round(118 * pulse))
+                : new Color(254, 249, 195, Math.round(96 * pulse));
+            g.circle(rawX, rawY, m.r * 0.72);
+            g.fill();
+        }
+
+        // 3) 每 4.8s 划过一道细腻斜向流星
+        const period = 4.8;
+        const phase = t % period;
+        if (phase < 0.68) {
+            const u = phase / 0.68;
+            const ease = u * u * (3 - 2 * u);
+            const sx = this.fullWidth * 0.46 - ease * this.fullWidth * 0.92;
+            const sy = this.fullHeight * 0.36 - ease * this.fullHeight * 0.44;
+            const fade = Math.sin(u * Math.PI);
+            const tx = sx + 118;
+            const ty = sy + 56;
+            g.strokeColor = new Color(186, 230, 253, Math.round(125 * fade));
+            g.lineWidth = 3.2;
+            g.lineCap = Graphics.LineCap.ROUND;
+            g.moveTo(sx, sy);
+            g.lineTo(tx, ty);
+            g.stroke();
+            g.strokeColor = new Color(240, 249, 255, Math.round(220 * fade));
+            g.lineWidth = 1.4;
+            g.moveTo(sx, sy);
+            g.lineTo(sx + 54, sy + 26);
+            g.stroke();
+            g.fillColor = new Color(255, 255, 255, Math.round(245 * fade));
+            g.circle(sx, sy, 2.8);
+            g.fill();
+        }
+    }
+
+    private drawStarMapRouteFx(t: number): void {
+        const g = this.starMapRouteFxGfx;
+        if (!g || !g.isValid) return;
+        g.clear();
+
+        for (let rIdx = 0; rIdx < this.starMapRoutesData.length; rIdx++) {
+            const rt = this.starMapRoutesData[rIdx];
+            const { p0, c, p2, mid, unlocked } = rt;
+            const speed = unlocked ? 0.34 : 0.16;
+
+            // 3 道错位能量流光沿二次贝塞尔航道滑行
+            const pulseCount = unlocked ? 3 : 2;
+            for (let k = 0; k < pulseCount; k++) {
+                const head = (t * speed + k / pulseCount + rIdx * 0.27) % 1;
+                const steps = 6;
+                for (let s = steps; s >= 0; s--) {
+                    const u = head - s * 0.022;
+                    if (u < 0 || u > 1) continue;
+                    const inv = 1 - u;
+                    const px = inv * inv * p0.x + 2 * inv * u * c.x + u * u * p2.x;
+                    const py = inv * inv * p0.y + 2 * inv * u * c.y + u * u * p2.y;
+                    const fade = (1 - s / (steps + 1)) * Math.sin(u * Math.PI);
+                    const rad = unlocked ? (3.2 + (steps - s) * 0.55) : (2.2 + (steps - s) * 0.28);
+                    g.fillColor = unlocked
+                        ? new Color(125, 211, 252, Math.round(135 * fade))
+                        : new Color(125, 211, 252, Math.round(52 * fade));
+                    g.circle(px, py, rad * 1.9);
+                    g.fill();
+                    if (s <= 1) {
+                        g.fillColor = unlocked
+                            ? new Color(240, 249, 255, Math.round(245 * fade))
+                            : new Color(186, 230, 253, Math.round(92 * fade));
+                        g.circle(px, py, rad * 0.72);
+                        g.fill();
+                    }
+                }
+            }
+
+            // 中点跃迁光球扩散涟漪 + 呼吸亮核
+            const rip = (t * (unlocked ? 0.85 : 0.45) + rIdx * 0.37) % 1;
+            const ripR = (unlocked ? 10 : 8) + rip * (unlocked ? 26 : 16);
+            g.strokeColor = unlocked
+                ? new Color(125, 211, 252, Math.round(170 * (1 - rip)))
+                : new Color(125, 211, 252, Math.round(68 * (1 - rip)));
+            g.lineWidth = 2.0 * (1 - rip * 0.5);
+            g.circle(mid.x, mid.y, ripR);
+            g.stroke();
+
+            const corePulse = 0.75 + 0.25 * Math.sin(t * 3.4 + rIdx * 1.7);
+            g.fillColor = unlocked
+                ? new Color(240, 249, 255, Math.round(230 * corePulse))
+                : new Color(186, 230, 253, Math.round(115 * corePulse));
+            g.circle(mid.x, mid.y, (unlocked ? 5.6 : 3.8) * corePulse);
+            g.fill();
+        }
+    }
+
+    private drawStarMapEnterFx(t: number): void {
+        const g = this.starMapEnterFxGfx;
+        if (!g || !g.isValid) return;
+        g.clear();
+        if (!this.starMapSelectedUnlocked) return;
+
+        // 2.9s 周期斜向流光扫过（纯 TS 凸六边形裁剪，兼容微信小游戏/鸿蒙）
+        const hw = 98;
+        const hh = 38;
+        const chamfer = 22;
+        const cycle = t % 2.9;
+        if (cycle < 0.68) {
+            const u = cycle / 0.68;
+            const ease = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+            const cx = -132 + ease * 264;
+            const slant = 18;
+            const bandH = 44;
+            const drawBand = (offsetX: number, halfW: number, color: Color): void => {
+                const mx = cx + offsetX;
+                const raw: Array<[number, number]> = [
+                    [mx - halfW + slant, bandH],
+                    [mx + halfW + slant, bandH],
+                    [mx + halfW - slant, -bandH],
+                    [mx - halfW - slant, -bandH],
+                ];
+                const clipped = this.clipPolyToConvexHex(raw, hw, hh, chamfer);
+                if (clipped.length < 3) return;
+                g.moveTo(clipped[0][0], clipped[0][1]);
+                for (let i = 1; i < clipped.length; i++) {
+                    g.lineTo(clipped[i][0], clipped[i][1]);
+                }
+                g.close();
+                g.fillColor = color;
+                g.fill();
+            };
+            drawBand(0, 26, new Color(255, 248, 210, 56));
+            drawBand(0, 9, new Color(255, 255, 245, 148));
+            drawBand(-20, 4, new Color(255, 245, 200, 92));
+        }
+
+        // 2 颗柔和边缘四角星微闪
+        const sparkles: Array<[number, number, number, number, number]> = [
+            [-68, 30, 8.5, 3.5, 0.4],
+            [74, -26, 8.0, 3.9, 2.3],
+        ];
+        for (const [sx, sy, maxR, spd, phase] of sparkles) {
+            const pulse = Math.max(0, Math.sin(t * spd + phase));
+            const tw = pulse * pulse;
+            if (tw < 0.08) continue;
+            const r = maxR * (0.45 + 0.55 * tw);
+            const inner = r * 0.25;
+            g.moveTo(sx, sy + r);
+            g.lineTo(sx + inner, sy + inner);
+            g.lineTo(sx + r, sy);
+            g.lineTo(sx + inner, sy - inner);
+            g.lineTo(sx, sy - r);
+            g.lineTo(sx - inner, sy - inner);
+            g.lineTo(sx - r, sy);
+            g.lineTo(sx - inner, sy + inner);
+            g.close();
+            g.fillColor = new Color(255, 252, 224, Math.round(230 * tw));
+            g.fill();
+        }
+    }
+
     protected update(dt: number): void {
         this.animTime += dt;
 
@@ -3961,13 +4346,51 @@ export class GameController extends Component {
         }
 
         if (GameState.instance.phase === 'starmap') {
-            const selRef = this.starMapNodeRefs[this.starMapSelectedId];
-            if (selRef) {
-                const s = selRef.baseScale * (1 + Math.sin(this.animTime * 2.6) * 0.018);
-                selRef.planetNode.setScale(s, s, 1);
-                const hs = 1 + Math.sin(this.animTime * 2.6) * 0.032;
-                selRef.haloNode.setScale(hs, hs, 1);
+            const t = this.animTime;
+            this.drawStarMapAmbientFx(t);
+            this.drawStarMapRouteFx(t);
+
+            for (const cfg of STAR_MAP_NODES) {
+                const ref = this.starMapNodeRefs[cfg.sceneId];
+                if (!ref) continue;
+                const bob = Math.sin(t * ref.floatSpeed + ref.floatPhase) * 4.2;
+                ref.planetNode.setPosition(0, ref.baseY + bob);
+                const auraPulse = 0.8 + 0.2 * Math.sin(t * ref.floatSpeed * 0.9 + ref.floatPhase);
+                if (ref.auraOpacity && ref.auraOpacity.isValid) {
+                    const isUnlocked = GameState.instance.isSceneUnlocked(cfg.sceneId);
+                    ref.auraOpacity.opacity = Math.round((isUnlocked ? 215 : 120) * auraPulse);
+                }
+                if (cfg.sceneId === this.starMapSelectedId) {
+                    const s = ref.baseScale * (1 + Math.sin(t * 2.6) * 0.018);
+                    ref.planetNode.setScale(s, s, 1);
+                    const hs = 1 + Math.sin(t * 2.6) * 0.032;
+                    ref.haloNode.setScale(hs, hs, 1);
+                    ref.haloNode.setPosition(0, ref.baseY + bob * 0.55);
+                    ref.orbitRingNode.setPosition(0, ref.baseY + bob * 0.55);
+                    ref.orbitRingNode.angle = (t * 22) % 360;
+                }
             }
+
+            if (this.starMapThumbBoxNode && this.starMapThumbBoxNode.isValid) {
+                let popScale = 1;
+                if (this.starMapThumbPopTimer > 0) {
+                    this.starMapThumbPopTimer = Math.max(0, this.starMapThumbPopTimer - dt);
+                    const u = 1 - this.starMapThumbPopTimer / 0.2;
+                    const c1 = 1.70158;
+                    const c3 = c1 + 1;
+                    popScale = 0.84 + 0.16 * (1 + c3 * Math.pow(u - 1, 3) + c1 * Math.pow(u - 1, 2));
+                }
+                this.starMapThumbBoxNode.setScale(popScale, popScale, 1);
+                this.starMapThumbBoxNode.setPosition(this.starMapThumbBoxNode.position.x, Math.sin(t * 2.1) * 2.4);
+            }
+
+            if (this.starMapSelectedUnlocked && this.starMapEnterGlowNode && this.starMapEnterGlowNode.isValid && this.starMapEnterGlowOpacity) {
+                const gp = (Math.sin(t * 3.0) + 1) * 0.5;
+                const gs = 1 + gp * 0.04;
+                this.starMapEnterGlowNode.setScale(gs, gs, 1);
+                this.starMapEnterGlowOpacity.opacity = Math.round(115 + gp * 115);
+            }
+            this.drawStarMapEnterFx(t);
             return;
         }
 
