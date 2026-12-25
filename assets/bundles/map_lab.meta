@@ -1,0 +1,17 @@
+{
+  "ver": "1.2.0",
+  "importer": "directory",
+  "imported": true,
+  "uuid": "26e0fd82-30ae-4317-8ff9-070ce71745e1",
+  "files": [],
+  "subMetas": {},
+  "userData": {
+    "isBundle": true,
+    "bundleName": "map_lab",
+    "priority": 1,
+    "compressionType": {
+      "miniGame": "subpackage",
+      "wechatgame": "subpackage"
+    }
+  }
+}
