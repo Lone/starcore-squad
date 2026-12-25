@@ -47,6 +47,7 @@ import {
     WechatAdapter,
 } from '../platform/WechatAdapter';
 import { Colors, DESIGN_HEIGHT, DESIGN_WIDTH, UITokens } from '../ui/Theme';
+import { ParallaxController } from '../ui/ParallaxController';
 import { createButton, createGlobalBackButton, createGlobalPageHeader, createIconButton, createLabel, createUINode, drawRoundRect } from '../ui/UIHelper';
 import { drawUIIcon, UIIconType } from '../ui/UIIcons';
 import { UIKit, UISkinKey } from '../ui/UIKit';
@@ -127,6 +128,10 @@ export class GameController extends Component {
     private starMapPlanetFrames: Record<string, SpriteFrame> = {};
     private starMapSelectedId: SceneId = 'star_mine';
     private starMapSelectedUnlocked = true;
+    private starMapParallax = new ParallaxController();
+    private starMapBgImgNode: Node | null = null;
+    private starMapAmbientNode: Node | null = null;
+    private starMapRouteParallaxNode: Node | null = null;
     private starMapAmbientGfx: Graphics | null = null;
     private starMapStars: Array<{ x: number; y: number; r: number; phase: number; speed: number; warm: boolean }> = [];
     private starMapMotes: Array<{ x: number; y: number; r: number; phase: number; vx: number; vy: number; cyan: boolean }> = [];
@@ -139,6 +144,10 @@ export class GameController extends Component {
         unlocked: boolean;
     }> = [];
     private starMapNodeRefs: Record<string, {
+        holderNode: Node;
+        holderBaseX: number;
+        holderBaseY: number;
+        depthFactor: number;
         planetNode: Node;
         baseScale: number;
         baseY: number;
@@ -887,7 +896,12 @@ export class GameController extends Component {
         });
     }
 
+    protected onDestroy(): void {
+        this.starMapParallax.stop();
+    }
+
     private hideAllLayers(): void {
+        this.starMapParallax.stop();
         this.homeLayer.active = false;
         this.starMapLayer.active = false;
         this.selectLayer.active = false;
@@ -1033,6 +1047,7 @@ export class GameController extends Component {
         this.starMapLayer.active = true;
         this.closeModal();
         this.rebuildStarMapUI();
+        this.starMapParallax.start();
     }
 
     private selectStarMapScene(sceneId: SceneId): void {
@@ -1047,6 +1062,9 @@ export class GameController extends Component {
         this.starMapLayer.removeAllChildren();
         this.starMapNodeRefs = {};
         this.starMapRoutesData = [];
+        this.starMapBgImgNode = null;
+        this.starMapAmbientNode = null;
+        this.starMapRouteParallaxNode = null;
         this.starMapAmbientGfx = null;
         this.starMapRouteFxGfx = null;
         this.starMapThumbBoxNode = null;
@@ -1057,9 +1075,10 @@ export class GameController extends Component {
         this.starMapThumbPopTimer = 0;
         const gs = GameState.instance;
 
-        // 背景（深空星云 + 螺旋星系 + 底部蓝星地平线）
-        const bgScale = Math.max(this.fullWidth / DESIGN_WIDTH, this.fullHeight / DESIGN_HEIGHT);
+        // 背景（深空星云 + 螺旋星系 + 底部蓝星地平线；额外放大 1.10x 作为重力视差 Overscan 防露黑边）
+        const bgScale = Math.max(this.fullWidth / DESIGN_WIDTH, this.fullHeight / DESIGN_HEIGHT) * 1.1;
         const bgImg = createUINode('StarMapBgImg', this.starMapLayer, Math.ceil(DESIGN_WIDTH * bgScale), Math.ceil(DESIGN_HEIGHT * bgScale));
+        this.starMapBgImgNode = bgImg;
         const bgSp = bgImg.addComponent(Sprite);
         bgSp.sizeMode = Sprite.SizeMode.CUSTOM;
         const bgOv = createUINode('StarMapBgOverlay', this.starMapLayer, this.fullWidth, this.fullHeight).addComponent(Graphics);
@@ -1080,8 +1099,10 @@ export class GameController extends Component {
             bgOv.fill();
         }
 
-        // 深空动态微星 + 飘浮星尘 + 偶发流星层（置于航道与星球之下）
-        this.starMapAmbientGfx = createUINode('StarMapAmbientFx', this.starMapLayer, this.fullWidth, this.fullHeight).addComponent(Graphics);
+        // 深空动态微星 + 飘浮星尘 + 偶发流星层（置于航道与星球之下，跟随中远景视差）
+        const ambientNode = createUINode('StarMapAmbientFx', this.starMapLayer, this.fullWidth, this.fullHeight);
+        this.starMapAmbientNode = ambientNode;
+        this.starMapAmbientGfx = ambientNode.addComponent(Graphics);
         this.starMapStars = [];
         this.starMapMotes = [];
         const seedRand = (i: number, salt: number): number => {
@@ -1245,8 +1266,10 @@ export class GameController extends Component {
             };
         };
 
-        // 1) S 形发光跃迁航道 + 中点光球（按配置动态连接相邻星域）
-        const routeNode = createUINode('StarMapRoutes', content, viewW, contentH);
+        // 1) S 形发光跃迁航道 + 中点光球（独立视差层容器，随倾斜轻轻前景偏移）
+        const routeParallaxNode = createUINode('StarMapRouteParallax', content, viewW, contentH);
+        this.starMapRouteParallaxNode = routeParallaxNode;
+        const routeNode = createUINode('StarMapRoutes', routeParallaxNode, viewW, contentH);
         const rg = routeNode.addComponent(Graphics);
         for (let i = 0; i < STAR_MAP_NODES.length - 1; i++) {
             const aCfg = STAR_MAP_NODES[i];
@@ -1305,7 +1328,7 @@ export class GameController extends Component {
         }
 
         // 动态航道流光 + 中点扩散涟漪层
-        this.starMapRouteFxGfx = createUINode('StarMapRouteFx', content, viewW, contentH).addComponent(Graphics);
+        this.starMapRouteFxGfx = createUINode('StarMapRouteFx', routeParallaxNode, viewW, contentH).addComponent(Graphics);
         this.drawStarMapRouteFx(this.animTime);
 
         // 2) 各星域星球 + 铭牌节点
@@ -1486,7 +1509,17 @@ export class GameController extends Component {
                 this.selectStarMapScene(cfg.sceneId);
             });
 
+            const depthMap: Record<string, number> = {
+                star_mine: 1.1,
+                cyber_city: 0.95,
+                deep_lab: 0.88,
+                star_fortress: 1.08,
+            };
             this.starMapNodeRefs[cfg.sceneId] = {
+                holderNode: holder,
+                holderBaseX: pos.x,
+                holderBaseY: pos.y,
+                depthFactor: depthMap[cfg.sceneId] ?? 1.0,
                 planetNode,
                 baseScale: 1,
                 baseY: 14,
@@ -4325,12 +4358,30 @@ export class GameController extends Component {
 
         if (GameState.instance.phase === 'starmap') {
             const t = this.animTime;
+            const p = this.starMapParallax.step(dt);
+
+            if (this.starMapBgImgNode && this.starMapBgImgNode.isValid) {
+                this.starMapBgImgNode.setPosition(-p.x * 26, -p.y * 20);
+            }
+            if (this.starMapAmbientNode && this.starMapAmbientNode.isValid) {
+                this.starMapAmbientNode.setPosition(-p.x * 15, -p.y * 11);
+            }
+            if (this.starMapRouteParallaxNode && this.starMapRouteParallaxNode.isValid) {
+                this.starMapRouteParallaxNode.setPosition(p.x * 7.0, p.y * 5.2);
+            }
+
             this.drawStarMapAmbientFx(t);
             this.drawStarMapRouteFx(t);
 
             for (const cfg of STAR_MAP_NODES) {
                 const ref = this.starMapNodeRefs[cfg.sceneId];
                 if (!ref) continue;
+                if (ref.holderNode && ref.holderNode.isValid) {
+                    ref.holderNode.setPosition(
+                        ref.holderBaseX + p.x * 9.5 * ref.depthFactor,
+                        ref.holderBaseY + p.y * 7.0 * ref.depthFactor
+                    );
+                }
                 const bob = Math.sin(t * ref.floatSpeed + ref.floatPhase) * 4.2;
                 ref.planetNode.setPosition(0, ref.baseY + bob);
                 const auraPulse = 0.8 + 0.2 * Math.sin(t * ref.floatSpeed * 0.9 + ref.floatPhase);

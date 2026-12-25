@@ -33,6 +33,12 @@ export interface GameClubSharePayload {
 
 export type GameClubShareStatus = 'ok' | 'cancelled' | 'unsupported' | 'busy' | 'error';
 
+export interface TiltSample {
+    x: number;
+    y: number;
+    z: number;
+}
+
 export interface WechatUserProfile {
     nickName: string;
     avatarUrl: string;
@@ -46,6 +52,10 @@ export interface GameClubShareResult {
 class WechatAdapterImpl {
     private vibrateEnabled = true;
     private gameClubPosting = false;
+    private accelListening = false;
+    private accelChangeCb: ((res: any) => void) | null = null;
+    private accelHideCb: (() => void) | null = null;
+    private accelShowCb: (() => void) | null = null;
 
     public get isWechat(): boolean {
         return typeof wx !== 'undefined' && typeof wx.getSystemInfoSync === 'function';
@@ -416,6 +426,103 @@ class WechatAdapterImpl {
         } catch {
             return false;
         }
+    }
+
+    public startAccelerometer(onSample: (sample: TiltSample) => void): boolean {
+        this.stopAccelerometer();
+        if (
+            !this.isWechat ||
+            typeof wx.startAccelerometer !== 'function' ||
+            typeof wx.onAccelerometerChange !== 'function'
+        ) {
+            return false;
+        }
+        try {
+            this.accelChangeCb = (res: any) => {
+                if (!res) return;
+                onSample({
+                    x: Number(res.x) || 0,
+                    y: Number(res.y) || 0,
+                    z: Number(res.z) || 0,
+                });
+            };
+            wx.onAccelerometerChange(this.accelChangeCb);
+            wx.startAccelerometer({
+                interval: 'game',
+                fail: () => {
+                    // 忽略不支持该采样率的机型
+                },
+            });
+
+            if (typeof wx.onHide === 'function') {
+                this.accelHideCb = () => {
+                    if (!this.accelListening) return;
+                    try {
+                        wx.stopAccelerometer();
+                    } catch {
+                        // 忽略
+                    }
+                };
+                wx.onHide(this.accelHideCb);
+            }
+            if (typeof wx.onShow === 'function') {
+                this.accelShowCb = () => {
+                    if (!this.accelListening) return;
+                    try {
+                        wx.startAccelerometer({ interval: 'game', fail: () => {} });
+                    } catch {
+                        // 忽略
+                    }
+                };
+                wx.onShow(this.accelShowCb);
+            }
+
+            this.accelListening = true;
+            return true;
+        } catch {
+            this.stopAccelerometer();
+            return false;
+        }
+    }
+
+    public stopAccelerometer(): void {
+        if (!this.accelListening && !this.accelChangeCb && !this.accelHideCb && !this.accelShowCb) {
+            return;
+        }
+        this.accelListening = false;
+        if (this.isWechat) {
+            try {
+                if (this.accelChangeCb && typeof wx.offAccelerometerChange === 'function') {
+                    wx.offAccelerometerChange(this.accelChangeCb);
+                }
+            } catch {
+                // 忽略
+            }
+            try {
+                if (this.accelHideCb && typeof wx.offHide === 'function') {
+                    wx.offHide(this.accelHideCb);
+                }
+            } catch {
+                // 忽略
+            }
+            try {
+                if (this.accelShowCb && typeof wx.offShow === 'function') {
+                    wx.offShow(this.accelShowCb);
+                }
+            } catch {
+                // 忽略
+            }
+            try {
+                if (typeof wx.stopAccelerometer === 'function') {
+                    wx.stopAccelerometer();
+                }
+            } catch {
+                // 忽略
+            }
+        }
+        this.accelChangeCb = null;
+        this.accelHideCb = null;
+        this.accelShowCb = null;
     }
 
     public getAppId(): string {
