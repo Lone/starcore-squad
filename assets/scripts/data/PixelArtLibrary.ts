@@ -9,8 +9,8 @@ export interface PixelArtLevelDef {
 }
 
 /**
- * 200 关原创满格科幻像素画库（4 大未来科技场景 × 50 关）
- * 1~50: 星际矿场 | 51~100: 星环天区 | 101~150: 深空实验室 | 151~200: 星际要塞
+ * 200 关原创满格科幻像素画库（10 大递进宇宙星域 × 20 关）
+ * 1~20: 星际矿场 | 21~40: 星环天区 | 41~60: 深空实验室 | 61~80: 星际要塞 | 81~100: 流光星云 | 101~120: 双星回廊 | 121~140: 脉冲星渊 | 141~160: 失落星穹 | 161~180: 视界边缘 | 181~200: 创世奇点
  */
 export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   {
@@ -568,7 +568,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 21,
-    "sceneId": "star_mine",
+    "sceneId": "cyber_city",
     "name": "等离子灯塔",
     "palette": {
       "B": "#3B82F6",
@@ -596,7 +596,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 22,
-    "sceneId": "star_mine",
+    "sceneId": "cyber_city",
     "name": "矿道信标",
     "palette": {
       "B": "#2563EB",
@@ -625,7 +625,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 23,
-    "sceneId": "star_mine",
+    "sceneId": "cyber_city",
     "name": "悬浮晶箱",
     "palette": {
       "C": "#22D3EE",
@@ -652,7 +652,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 24,
-    "sceneId": "star_mine",
+    "sceneId": "cyber_city",
     "name": "核能胶囊",
     "palette": {
       "C": "#60A5FA",
@@ -680,7 +680,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 25,
-    "sceneId": "star_mine",
+    "sceneId": "cyber_city",
     "name": "星尘棱镜",
     "palette": {
       "C": "#38BDF8",
@@ -707,7 +707,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 26,
-    "sceneId": "star_mine",
+    "sceneId": "cyber_city",
     "name": "星轨锚点",
     "palette": {
       "B": "#1D4ED8",
@@ -735,7 +735,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 27,
-    "sceneId": "star_mine",
+    "sceneId": "cyber_city",
     "name": "量子储罐",
     "palette": {
       "C": "#60A5FA",
@@ -761,7 +761,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 28,
-    "sceneId": "star_mine",
+    "sceneId": "cyber_city",
     "name": "晶脉枢纽",
     "palette": {
       "C": "#38BDF8",
@@ -789,7 +789,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 29,
-    "sceneId": "star_mine",
+    "sceneId": "cyber_city",
     "name": "护卫机甲",
     "palette": {
       "B": "#1D4ED8",
@@ -816,7 +816,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 30,
-    "sceneId": "star_mine",
+    "sceneId": "cyber_city",
     "name": "星际采矿舰",
     "palette": {
       "C": "#60A5FA",
@@ -844,7 +844,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 31,
-    "sceneId": "star_mine",
+    "sceneId": "cyber_city",
     "name": "深钻机甲",
     "palette": {
       "B": "#2563EB",
@@ -870,7 +870,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 32,
-    "sceneId": "star_mine",
+    "sceneId": "cyber_city",
     "name": "矿轨车厢",
     "palette": {
       "G": "#34D399",
@@ -896,7 +896,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 33,
-    "sceneId": "star_mine",
+    "sceneId": "cyber_city",
     "name": "等离子镐",
     "palette": {
       "C": "#38BDF8",
@@ -922,7 +922,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 34,
-    "sceneId": "star_mine",
+    "sceneId": "cyber_city",
     "name": "晶簇原矿",
     "palette": {
       "B": "#3B82F6",
@@ -948,7 +948,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 35,
-    "sceneId": "star_mine",
+    "sceneId": "cyber_city",
     "name": "聚变矿灯",
     "palette": {
       "B": "#2563EB",
@@ -974,7 +974,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 36,
-    "sceneId": "star_mine",
+    "sceneId": "cyber_city",
     "name": "星核金库",
     "palette": {
       "C": "#2DD4BF",
@@ -1000,7 +1000,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 37,
-    "sceneId": "star_mine",
+    "sceneId": "cyber_city",
     "name": "矿脉罗盘",
     "palette": {
       "C": "#38BDF8",
@@ -1026,7 +1026,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 38,
-    "sceneId": "star_mine",
+    "sceneId": "cyber_city",
     "name": "涡轮钻头",
     "palette": {
       "C": "#22D3EE",
@@ -1052,7 +1052,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 39,
-    "sceneId": "star_mine",
+    "sceneId": "cyber_city",
     "name": "采掘信标",
     "palette": {
       "B": "#2563EB",
@@ -1078,7 +1078,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 40,
-    "sceneId": "star_mine",
+    "sceneId": "cyber_city",
     "name": "矿舱空投",
     "palette": {
       "C": "#2DD4BF",
@@ -1104,7 +1104,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 41,
-    "sceneId": "star_mine",
+    "sceneId": "deep_lab",
     "name": "裂隙护盾",
     "palette": {
       "C": "#38BDF8",
@@ -1130,7 +1130,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 42,
-    "sceneId": "star_mine",
+    "sceneId": "deep_lab",
     "name": "掘进炮塔",
     "palette": {
       "B": "#3B82F6",
@@ -1156,7 +1156,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 43,
-    "sceneId": "star_mine",
+    "sceneId": "deep_lab",
     "name": "深井闸门",
     "palette": {
       "C": "#38BDF8",
@@ -1182,7 +1182,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 44,
-    "sceneId": "star_mine",
+    "sceneId": "deep_lab",
     "name": "岩层爆破",
     "palette": {
       "C": "#2DD4BF",
@@ -1208,7 +1208,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 45,
-    "sceneId": "star_mine",
+    "sceneId": "deep_lab",
     "name": "矿石货舰",
     "palette": {
       "C": "#38BDF8",
@@ -1234,7 +1234,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 46,
-    "sceneId": "star_mine",
+    "sceneId": "deep_lab",
     "name": "矿工头盔",
     "palette": {
       "B": "#3B82F6",
@@ -1260,7 +1260,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 47,
-    "sceneId": "star_mine",
+    "sceneId": "deep_lab",
     "name": "晶刃铲具",
     "palette": {
       "B": "#2563EB",
@@ -1286,7 +1286,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 48,
-    "sceneId": "star_mine",
+    "sceneId": "deep_lab",
     "name": "重型掘步",
     "palette": {
       "C": "#2DD4BF",
@@ -1312,7 +1312,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 49,
-    "sceneId": "star_mine",
+    "sceneId": "deep_lab",
     "name": "探测无人机",
     "palette": {
       "O": "#FB923C",
@@ -1338,7 +1338,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 50,
-    "sceneId": "star_mine",
+    "sceneId": "deep_lab",
     "name": "轨道矿星",
     "palette": {
       "B": "#3B82F6",
@@ -1364,7 +1364,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 51,
-    "sceneId": "cyber_city",
+    "sceneId": "deep_lab",
     "name": "霓虹摩天塔",
     "palette": {
       "B": "#7C3AED",
@@ -1392,7 +1392,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 52,
-    "sceneId": "cyber_city",
+    "sceneId": "deep_lab",
     "name": "全息芯片",
     "palette": {
       "C": "#38BDF8",
@@ -1420,7 +1420,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 53,
-    "sceneId": "cyber_city",
+    "sceneId": "deep_lab",
     "name": "量子光剑",
     "palette": {
       "B": "#4F46E5",
@@ -1448,7 +1448,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 54,
-    "sceneId": "cyber_city",
+    "sceneId": "deep_lab",
     "name": "飞行摩托",
     "palette": {
       "B": "#7C3AED",
@@ -1476,7 +1476,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 55,
-    "sceneId": "cyber_city",
+    "sceneId": "deep_lab",
     "name": "赛博耳机",
     "palette": {
       "C": "#38BDF8",
@@ -1503,7 +1503,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 56,
-    "sceneId": "cyber_city",
+    "sceneId": "deep_lab",
     "name": "霓虹电子猫",
     "palette": {
       "B": "#4F46E5",
@@ -1530,7 +1530,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 57,
-    "sceneId": "cyber_city",
+    "sceneId": "deep_lab",
     "name": "VR全息镜",
     "palette": {
       "C": "#22D3EE",
@@ -1557,7 +1557,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 58,
-    "sceneId": "cyber_city",
+    "sceneId": "deep_lab",
     "name": "磁浮快车",
     "palette": {
       "B": "#6D28D9",
@@ -1584,7 +1584,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 59,
-    "sceneId": "cyber_city",
+    "sceneId": "deep_lab",
     "name": "复古街机",
     "palette": {
       "C": "#06B6D4",
@@ -1611,7 +1611,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 60,
-    "sceneId": "cyber_city",
+    "sceneId": "deep_lab",
     "name": "数据魔方",
     "palette": {
       "C": "#22D3EE",
@@ -1639,7 +1639,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 61,
-    "sceneId": "cyber_city",
+    "sceneId": "star_fortress",
     "name": "量子腕表",
     "palette": {
       "C": "#38BDF8",
@@ -1665,7 +1665,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 62,
-    "sceneId": "cyber_city",
+    "sceneId": "star_fortress",
     "name": "霓虹无人机",
     "palette": {
       "C": "#06B6D4",
@@ -1692,7 +1692,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 63,
-    "sceneId": "cyber_city",
+    "sceneId": "star_fortress",
     "name": "悬浮滑板",
     "palette": {
       "C": "#22D3EE",
@@ -1719,7 +1719,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 64,
-    "sceneId": "cyber_city",
+    "sceneId": "star_fortress",
     "name": "AI中枢脑",
     "palette": {
       "B": "#6D28D9",
@@ -1748,7 +1748,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 65,
-    "sceneId": "cyber_city",
+    "sceneId": "star_fortress",
     "name": "电音吉他",
     "palette": {
       "B": "#4F46E5",
@@ -1777,7 +1777,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 66,
-    "sceneId": "cyber_city",
+    "sceneId": "star_fortress",
     "name": "全息基站",
     "palette": {
       "C": "#22D3EE",
@@ -1804,7 +1804,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 67,
-    "sceneId": "cyber_city",
+    "sceneId": "star_fortress",
     "name": "机械蝴蝶",
     "palette": {
       "C": "#38BDF8",
@@ -1832,7 +1832,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 68,
-    "sceneId": "cyber_city",
+    "sceneId": "star_fortress",
     "name": "赛博闪电",
     "palette": {
       "C": "#06B6D4",
@@ -1860,7 +1860,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 69,
-    "sceneId": "cyber_city",
+    "sceneId": "star_fortress",
     "name": "能量特饮杯",
     "palette": {
       "B": "#7C3AED",
@@ -1888,7 +1888,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 70,
-    "sceneId": "cyber_city",
+    "sceneId": "star_fortress",
     "name": "机械键盘",
     "palette": {
       "C": "#38BDF8",
@@ -1914,7 +1914,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 71,
-    "sceneId": "cyber_city",
+    "sceneId": "star_fortress",
     "name": "脉冲音箱",
     "palette": {
       "C": "#06B6D4",
@@ -1942,7 +1942,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 72,
-    "sceneId": "cyber_city",
+    "sceneId": "star_fortress",
     "name": "霓虹金字塔",
     "palette": {
       "B": "#7C3AED",
@@ -1970,7 +1970,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 73,
-    "sceneId": "cyber_city",
+    "sceneId": "star_fortress",
     "name": "全息皇冠",
     "palette": {
       "C": "#38BDF8",
@@ -1997,7 +1997,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 74,
-    "sceneId": "cyber_city",
+    "sceneId": "star_fortress",
     "name": "赛博通行卡",
     "palette": {
       "B": "#4F46E5",
@@ -2024,7 +2024,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 75,
-    "sceneId": "cyber_city",
+    "sceneId": "star_fortress",
     "name": "机械蜻蜓",
     "palette": {
       "C": "#22D3EE",
@@ -2051,7 +2051,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 76,
-    "sceneId": "cyber_city",
+    "sceneId": "star_fortress",
     "name": "霓虹双塔",
     "palette": {
       "C": "#38BDF8",
@@ -2078,7 +2078,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 77,
-    "sceneId": "cyber_city",
+    "sceneId": "star_fortress",
     "name": "量子充电桩",
     "palette": {
       "C": "#06B6D4",
@@ -2105,7 +2105,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 78,
-    "sceneId": "cyber_city",
+    "sceneId": "star_fortress",
     "name": "全息黑胶",
     "palette": {
       "C": "#22D3EE",
@@ -2132,7 +2132,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 79,
-    "sceneId": "cyber_city",
+    "sceneId": "star_fortress",
     "name": "赛博面具",
     "palette": {
       "B": "#6D28D9",
@@ -2160,7 +2160,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 80,
-    "sceneId": "cyber_city",
+    "sceneId": "star_fortress",
     "name": "天际指挥塔",
     "palette": {
       "B": "#4F46E5",
@@ -2188,7 +2188,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 81,
-    "sceneId": "cyber_city",
+    "sceneId": "luminous_nebula",
     "name": "悬浮摩托",
     "palette": {
       "C": "#22D3EE",
@@ -2214,7 +2214,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 82,
-    "sceneId": "cyber_city",
+    "sceneId": "luminous_nebula",
     "name": "霓虹街机",
     "palette": {
       "G": "#34D399",
@@ -2240,7 +2240,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 83,
-    "sceneId": "cyber_city",
+    "sceneId": "luminous_nebula",
     "name": "超频芯片",
     "palette": {
       "O": "#FB923C",
@@ -2266,7 +2266,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 84,
-    "sceneId": "cyber_city",
+    "sceneId": "luminous_nebula",
     "name": "电弧闪电",
     "palette": {
       "C": "#06B6D4",
@@ -2292,7 +2292,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 85,
-    "sceneId": "cyber_city",
+    "sceneId": "luminous_nebula",
     "name": "赛博飞翼",
     "palette": {
       "C": "#22D3EE",
@@ -2318,7 +2318,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 86,
-    "sceneId": "cyber_city",
+    "sceneId": "luminous_nebula",
     "name": "全息皇冠·86",
     "palette": {
       "C": "#38BDF8",
@@ -2344,7 +2344,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 87,
-    "sceneId": "cyber_city",
+    "sceneId": "luminous_nebula",
     "name": "脉冲晶棱",
     "palette": {
       "C": "#2DD4BF",
@@ -2370,7 +2370,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 88,
-    "sceneId": "cyber_city",
+    "sceneId": "luminous_nebula",
     "name": "幻光核心",
     "palette": {
       "C": "#06B6D4",
@@ -2396,7 +2396,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 89,
-    "sceneId": "cyber_city",
+    "sceneId": "luminous_nebula",
     "name": "数据双链",
     "palette": {
       "C": "#22D3EE",
@@ -2421,7 +2421,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 90,
-    "sceneId": "cyber_city",
+    "sceneId": "luminous_nebula",
     "name": "霓虹药瓶",
     "palette": {
       "C": "#38BDF8",
@@ -2447,7 +2447,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 91,
-    "sceneId": "cyber_city",
+    "sceneId": "luminous_nebula",
     "name": "光波棱镜",
     "palette": {
       "C": "#2DD4BF",
@@ -2473,7 +2473,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 92,
-    "sceneId": "cyber_city",
+    "sceneId": "luminous_nebula",
     "name": "幻影机车",
     "palette": {
       "G": "#4ADE80",
@@ -2499,7 +2499,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 93,
-    "sceneId": "cyber_city",
+    "sceneId": "luminous_nebula",
     "name": "全息传送",
     "palette": {
       "P": "#C084FC",
@@ -2525,7 +2525,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 94,
-    "sceneId": "cyber_city",
+    "sceneId": "luminous_nebula",
     "name": "秘钥终端",
     "palette": {
       "C": "#38BDF8",
@@ -2551,7 +2551,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 95,
-    "sceneId": "cyber_city",
+    "sceneId": "luminous_nebula",
     "name": "赛博勋章",
     "palette": {
       "C": "#2DD4BF",
@@ -2577,7 +2577,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 96,
-    "sceneId": "cyber_city",
+    "sceneId": "luminous_nebula",
     "name": "天际机翼",
     "palette": {
       "C": "#06B6D4",
@@ -2603,7 +2603,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 97,
-    "sceneId": "cyber_city",
+    "sceneId": "luminous_nebula",
     "name": "霓虹头盔",
     "palette": {
       "C": "#22D3EE",
@@ -2629,7 +2629,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 98,
-    "sceneId": "cyber_city",
+    "sceneId": "luminous_nebula",
     "name": "光刃太刀",
     "palette": {
       "C": "#38BDF8",
@@ -2655,7 +2655,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 99,
-    "sceneId": "cyber_city",
+    "sceneId": "luminous_nebula",
     "name": "街机堡垒",
     "palette": {
       "C": "#2DD4BF",
@@ -2681,7 +2681,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 100,
-    "sceneId": "cyber_city",
+    "sceneId": "luminous_nebula",
     "name": "超导飞碟",
     "palette": {
       "C": "#06B6D4",
@@ -2707,7 +2707,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 101,
-    "sceneId": "deep_lab",
+    "sceneId": "binary_corridor",
     "name": "DNA双螺旋",
     "palette": {
       "B": "#0284C7",
@@ -2735,7 +2735,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 102,
-    "sceneId": "deep_lab",
+    "sceneId": "binary_corridor",
     "name": "量子原子",
     "palette": {
       "C": "#38BDF8",
@@ -2763,7 +2763,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 103,
-    "sceneId": "deep_lab",
+    "sceneId": "binary_corridor",
     "name": "黑洞视界",
     "palette": {
       "C": "#22D3EE",
@@ -2791,7 +2791,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 104,
-    "sceneId": "deep_lab",
+    "sceneId": "binary_corridor",
     "name": "太空望远镜",
     "palette": {
       "C": "#2DD4BF",
@@ -2818,7 +2818,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 105,
-    "sceneId": "deep_lab",
+    "sceneId": "binary_corridor",
     "name": "虫洞星门",
     "palette": {
       "C": "#38BDF8",
@@ -2846,7 +2846,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 106,
-    "sceneId": "deep_lab",
+    "sceneId": "binary_corridor",
     "name": "戴森球核",
     "palette": {
       "G": "#10B981",
@@ -2873,7 +2873,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 107,
-    "sceneId": "deep_lab",
+    "sceneId": "binary_corridor",
     "name": "引力波纹",
     "palette": {
       "B": "#0284C7",
@@ -2902,7 +2902,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 108,
-    "sceneId": "deep_lab",
+    "sceneId": "binary_corridor",
     "name": "超新星核",
     "palette": {
       "B": "#0D9488",
@@ -2931,7 +2931,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 109,
-    "sceneId": "deep_lab",
+    "sceneId": "binary_corridor",
     "name": "反物质舱",
     "palette": {
       "C": "#22D3EE",
@@ -2959,7 +2959,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 110,
-    "sceneId": "deep_lab",
+    "sceneId": "binary_corridor",
     "name": "星云旋涡",
     "palette": {
       "C": "#2DD4BF",
@@ -2987,7 +2987,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 111,
-    "sceneId": "deep_lab",
+    "sceneId": "binary_corridor",
     "name": "量子沙漏",
     "palette": {
       "C": "#38BDF8",
@@ -3015,7 +3015,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 112,
-    "sceneId": "deep_lab",
+    "sceneId": "binary_corridor",
     "name": "全息星图",
     "palette": {
       "B": "#2563EB",
@@ -3044,7 +3044,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 113,
-    "sceneId": "deep_lab",
+    "sceneId": "binary_corridor",
     "name": "培养皿核心",
     "palette": {
       "C": "#2DD4BF",
@@ -3071,7 +3071,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 114,
-    "sceneId": "deep_lab",
+    "sceneId": "binary_corridor",
     "name": "等离子光球",
     "palette": {
       "C": "#38BDF8",
@@ -3099,7 +3099,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 115,
-    "sceneId": "deep_lab",
+    "sceneId": "binary_corridor",
     "name": "超立方体",
     "palette": {
       "B": "#2563EB",
@@ -3127,7 +3127,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 116,
-    "sceneId": "deep_lab",
+    "sceneId": "binary_corridor",
     "name": "恒星熔炉",
     "palette": {
       "C": "#2DD4BF",
@@ -3155,7 +3155,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 117,
-    "sceneId": "deep_lab",
+    "sceneId": "binary_corridor",
     "name": "星际罗盘",
     "palette": {
       "B": "#0D9488",
@@ -3183,7 +3183,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 118,
-    "sceneId": "deep_lab",
+    "sceneId": "binary_corridor",
     "name": "量子密钥",
     "palette": {
       "C": "#22D3EE",
@@ -3211,7 +3211,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 119,
-    "sceneId": "deep_lab",
+    "sceneId": "binary_corridor",
     "name": "光子护盾",
     "palette": {
       "C": "#2DD4BF",
@@ -3239,7 +3239,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 120,
-    "sceneId": "deep_lab",
+    "sceneId": "binary_corridor",
     "name": "暗物质晶",
     "palette": {
       "C": "#38BDF8",
@@ -3267,7 +3267,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 121,
-    "sceneId": "deep_lab",
+    "sceneId": "pulsar_abyss",
     "name": "轨道空间站",
     "palette": {
       "C": "#22D3EE",
@@ -3294,7 +3294,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 122,
-    "sceneId": "deep_lab",
+    "sceneId": "pulsar_abyss",
     "name": "星海鲸影",
     "palette": {
       "B": "#0284C7",
@@ -3322,7 +3322,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 123,
-    "sceneId": "deep_lab",
+    "sceneId": "pulsar_abyss",
     "name": "宇宙灯塔",
     "palette": {
       "B": "#0D9488",
@@ -3350,7 +3350,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 124,
-    "sceneId": "deep_lab",
+    "sceneId": "pulsar_abyss",
     "name": "脉冲星环",
     "palette": {
       "B": "#2563EB",
@@ -3379,7 +3379,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 125,
-    "sceneId": "deep_lab",
+    "sceneId": "pulsar_abyss",
     "name": "次元传送阵",
     "palette": {
       "C": "#2DD4BF",
@@ -3407,7 +3407,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 126,
-    "sceneId": "deep_lab",
+    "sceneId": "pulsar_abyss",
     "name": "曲率引擎",
     "palette": {
       "B": "#0D9488",
@@ -3436,7 +3436,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 127,
-    "sceneId": "deep_lab",
+    "sceneId": "pulsar_abyss",
     "name": "能量圣杯",
     "palette": {
       "B": "#2563EB",
@@ -3464,7 +3464,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 128,
-    "sceneId": "deep_lab",
+    "sceneId": "pulsar_abyss",
     "name": "神经矩阵",
     "palette": {
       "C": "#2DD4BF",
@@ -3491,7 +3491,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 129,
-    "sceneId": "deep_lab",
+    "sceneId": "pulsar_abyss",
     "name": "星象天体仪",
     "palette": {
       "B": "#0D9488",
@@ -3519,7 +3519,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 130,
-    "sceneId": "deep_lab",
+    "sceneId": "pulsar_abyss",
     "name": "创世星核",
     "palette": {
       "C": "#22D3EE",
@@ -3547,7 +3547,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 131,
-    "sceneId": "deep_lab",
+    "sceneId": "pulsar_abyss",
     "name": "虫洞跃迁",
     "palette": {
       "C": "#38BDF8",
@@ -3573,7 +3573,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 132,
-    "sceneId": "deep_lab",
+    "sceneId": "pulsar_abyss",
     "name": "量子胶囊",
     "palette": {
       "B": "#60A5FA",
@@ -3599,7 +3599,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 133,
-    "sceneId": "deep_lab",
+    "sceneId": "pulsar_abyss",
     "name": "基因双螺",
     "palette": {
       "C": "#22D3EE",
@@ -3624,7 +3624,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 134,
-    "sceneId": "deep_lab",
+    "sceneId": "pulsar_abyss",
     "name": "引力球体",
     "palette": {
       "C": "#38BDF8",
@@ -3650,7 +3650,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 135,
-    "sceneId": "deep_lab",
+    "sceneId": "pulsar_abyss",
     "name": "分光棱镜",
     "palette": {
       "C": "#38BDF8",
@@ -3676,7 +3676,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 136,
-    "sceneId": "deep_lab",
+    "sceneId": "pulsar_abyss",
     "name": "聚变反应",
     "palette": {
       "B": "#60A5FA",
@@ -3702,7 +3702,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 137,
-    "sceneId": "deep_lab",
+    "sceneId": "pulsar_abyss",
     "name": "超新星晶",
     "palette": {
       "G": "#4ADE80",
@@ -3728,7 +3728,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 138,
-    "sceneId": "deep_lab",
+    "sceneId": "pulsar_abyss",
     "name": "量子试剂",
     "palette": {
       "B": "#3B82F6",
@@ -3754,7 +3754,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 139,
-    "sceneId": "deep_lab",
+    "sceneId": "pulsar_abyss",
     "name": "磁能芯片",
     "palette": {
       "C": "#38BDF8",
@@ -3780,7 +3780,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 140,
-    "sceneId": "deep_lab",
+    "sceneId": "pulsar_abyss",
     "name": "电离雷束",
     "palette": {
       "B": "#60A5FA",
@@ -3806,7 +3806,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 141,
-    "sceneId": "deep_lab",
+    "sceneId": "lost_ruins",
     "name": "同步卫星",
     "palette": {
       "C": "#22D3EE",
@@ -3832,7 +3832,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 142,
-    "sceneId": "deep_lab",
+    "sceneId": "lost_ruins",
     "name": "纳米机械",
     "palette": {
       "B": "#3B82F6",
@@ -3858,7 +3858,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 143,
-    "sceneId": "deep_lab",
+    "sceneId": "lost_ruins",
     "name": "星图罗盘",
     "palette": {
       "G": "#34D399",
@@ -3884,7 +3884,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 144,
-    "sceneId": "deep_lab",
+    "sceneId": "lost_ruins",
     "name": "时空密钥",
     "palette": {
       "C": "#2DD4BF",
@@ -3910,7 +3910,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 145,
-    "sceneId": "deep_lab",
+    "sceneId": "lost_ruins",
     "name": "实验穹顶",
     "palette": {
       "C": "#22D3EE",
@@ -3936,7 +3936,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 146,
-    "sceneId": "deep_lab",
+    "sceneId": "lost_ruins",
     "name": "深空信标",
     "palette": {
       "B": "#3B82F6",
@@ -3962,7 +3962,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 147,
-    "sceneId": "deep_lab",
+    "sceneId": "lost_ruins",
     "name": "能量涡轮",
     "palette": {
       "C": "#38BDF8",
@@ -3988,7 +3988,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 148,
-    "sceneId": "deep_lab",
+    "sceneId": "lost_ruins",
     "name": "量子王冠",
     "palette": {
       "B": "#60A5FA",
@@ -4014,7 +4014,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 149,
-    "sceneId": "deep_lab",
+    "sceneId": "lost_ruins",
     "name": "重离子炮",
     "palette": {
       "C": "#22D3EE",
@@ -4040,7 +4040,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 150,
-    "sceneId": "deep_lab",
+    "sceneId": "lost_ruins",
     "name": "科研巡航",
     "palette": {
       "B": "#3B82F6",
@@ -4066,7 +4066,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 151,
-    "sceneId": "star_fortress",
+    "sceneId": "lost_ruins",
     "name": "要塞主城",
     "palette": {
       "O": "#F97316",
@@ -4092,7 +4092,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 152,
-    "sceneId": "star_fortress",
+    "sceneId": "lost_ruins",
     "name": "重装炮塔",
     "palette": {
       "C": "#60A5FA",
@@ -4118,7 +4118,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 153,
-    "sceneId": "star_fortress",
+    "sceneId": "lost_ruins",
     "name": "泰坦神盾",
     "palette": {
       "G": "#34D399",
@@ -4144,7 +4144,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 154,
-    "sceneId": "star_fortress",
+    "sceneId": "lost_ruins",
     "name": "轨道巨炮",
     "palette": {
       "B": "#60A5FA",
@@ -4170,7 +4170,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 155,
-    "sceneId": "star_fortress",
+    "sceneId": "lost_ruins",
     "name": "星舰巡洋",
     "palette": {
       "O": "#F59E0B",
@@ -4196,7 +4196,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 156,
-    "sceneId": "star_fortress",
+    "sceneId": "lost_ruins",
     "name": "指挥战盔",
     "palette": {
       "O": "#F97316",
@@ -4222,7 +4222,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 157,
-    "sceneId": "star_fortress",
+    "sceneId": "lost_ruins",
     "name": "星辉光剑",
     "palette": {
       "C": "#60A5FA",
@@ -4248,7 +4248,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 158,
-    "sceneId": "star_fortress",
+    "sceneId": "lost_ruins",
     "name": "重型步行",
     "palette": {
       "G": "#34D399",
@@ -4274,7 +4274,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 159,
-    "sceneId": "star_fortress",
+    "sceneId": "lost_ruins",
     "name": "护卫战机",
     "palette": {
       "B": "#60A5FA",
@@ -4300,7 +4300,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 160,
-    "sceneId": "star_fortress",
+    "sceneId": "lost_ruins",
     "name": "防空卫星",
     "palette": {
       "O": "#F59E0B",
@@ -4326,7 +4326,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 161,
-    "sceneId": "star_fortress",
+    "sceneId": "event_horizon",
     "name": "绯红核心",
     "palette": {
       "O": "#F97316",
@@ -4352,7 +4352,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 162,
-    "sceneId": "star_fortress",
+    "sceneId": "event_horizon",
     "name": "战机双翼",
     "palette": {
       "C": "#60A5FA",
@@ -4378,7 +4378,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 163,
-    "sceneId": "star_fortress",
+    "sceneId": "event_horizon",
     "name": "统帅冠冕",
     "palette": {
       "G": "#34D399",
@@ -4404,7 +4404,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 164,
-    "sceneId": "star_fortress",
+    "sceneId": "event_horizon",
     "name": "堡垒晶核",
     "palette": {
       "B": "#60A5FA",
@@ -4430,7 +4430,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 165,
-    "sceneId": "star_fortress",
+    "sceneId": "event_horizon",
     "name": "能量护罩",
     "palette": {
       "O": "#F59E0B",
@@ -4456,7 +4456,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 166,
-    "sceneId": "star_fortress",
+    "sceneId": "event_horizon",
     "name": "跃迁星门",
     "palette": {
       "O": "#F97316",
@@ -4482,7 +4482,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 167,
-    "sceneId": "star_fortress",
+    "sceneId": "event_horizon",
     "name": "指令秘钥",
     "palette": {
       "C": "#60A5FA",
@@ -4508,7 +4508,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 168,
-    "sceneId": "star_fortress",
+    "sceneId": "event_horizon",
     "name": "荣耀勋章",
     "palette": {
       "G": "#34D399",
@@ -4534,7 +4534,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 169,
-    "sceneId": "star_fortress",
+    "sceneId": "event_horizon",
     "name": "要塞闸门",
     "palette": {
       "B": "#60A5FA",
@@ -4560,7 +4560,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 170,
-    "sceneId": "star_fortress",
+    "sceneId": "event_horizon",
     "name": "爆能涡轮",
     "palette": {
       "O": "#F59E0B",
@@ -4586,7 +4586,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 171,
-    "sceneId": "star_fortress",
+    "sceneId": "event_horizon",
     "name": "警戒灯塔",
     "palette": {
       "O": "#F97316",
@@ -4612,7 +4612,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 172,
-    "sceneId": "star_fortress",
+    "sceneId": "event_horizon",
     "name": "战备空投",
     "palette": {
       "C": "#60A5FA",
@@ -4638,7 +4638,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 173,
-    "sceneId": "star_fortress",
+    "sceneId": "event_horizon",
     "name": "突击战斧",
     "palette": {
       "G": "#34D399",
@@ -4664,7 +4664,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 174,
-    "sceneId": "star_fortress",
+    "sceneId": "event_horizon",
     "name": "装甲运输",
     "palette": {
       "B": "#60A5FA",
@@ -4690,7 +4690,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 175,
-    "sceneId": "star_fortress",
+    "sceneId": "event_horizon",
     "name": "星核钻机",
     "palette": {
       "O": "#F59E0B",
@@ -4716,7 +4716,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 176,
-    "sceneId": "star_fortress",
+    "sceneId": "event_horizon",
     "name": "战术罗盘",
     "palette": {
       "O": "#F97316",
@@ -4742,7 +4742,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 177,
-    "sceneId": "star_fortress",
+    "sceneId": "event_horizon",
     "name": "量子护盾",
     "palette": {
       "C": "#60A5FA",
@@ -4768,7 +4768,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 178,
-    "sceneId": "star_fortress",
+    "sceneId": "event_horizon",
     "name": "脉冲巨炮",
     "palette": {
       "G": "#34D399",
@@ -4794,7 +4794,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 179,
-    "sceneId": "star_fortress",
+    "sceneId": "event_horizon",
     "name": "烈焰巡舰",
     "palette": {
       "B": "#60A5FA",
@@ -4820,7 +4820,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 180,
-    "sceneId": "star_fortress",
+    "sceneId": "event_horizon",
     "name": "重甲头盔",
     "palette": {
       "C": "#60A5FA",
@@ -4846,7 +4846,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 181,
-    "sceneId": "star_fortress",
+    "sceneId": "genesis_singularity",
     "name": "裁决之刃",
     "palette": {
       "O": "#F97316",
@@ -4872,7 +4872,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 182,
-    "sceneId": "star_fortress",
+    "sceneId": "genesis_singularity",
     "name": "钢铁巨像",
     "palette": {
       "B": "#60A5FA",
@@ -4898,7 +4898,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 183,
-    "sceneId": "star_fortress",
+    "sceneId": "genesis_singularity",
     "name": "僚机编队",
     "palette": {
       "G": "#34D399",
@@ -4924,7 +4924,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 184,
-    "sceneId": "star_fortress",
+    "sceneId": "genesis_singularity",
     "name": "预警轨道",
     "palette": {
       "B": "#60A5FA",
@@ -4950,7 +4950,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 185,
-    "sceneId": "star_fortress",
+    "sceneId": "genesis_singularity",
     "name": "赤焰反应",
     "palette": {
       "C": "#60A5FA",
@@ -4976,7 +4976,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 186,
-    "sceneId": "star_fortress",
+    "sceneId": "genesis_singularity",
     "name": "天使战翼",
     "palette": {
       "O": "#F97316",
@@ -5002,7 +5002,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 187,
-    "sceneId": "star_fortress",
+    "sceneId": "genesis_singularity",
     "name": "帝星之冠",
     "palette": {
       "C": "#60A5FA",
@@ -5028,7 +5028,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 188,
-    "sceneId": "star_fortress",
+    "sceneId": "genesis_singularity",
     "name": "赤晶棱柱",
     "palette": {
       "G": "#34D399",
@@ -5054,7 +5054,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 189,
-    "sceneId": "star_fortress",
+    "sceneId": "genesis_singularity",
     "name": "聚能光球",
     "palette": {
       "B": "#60A5FA",
@@ -5080,7 +5080,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 190,
-    "sceneId": "star_fortress",
+    "sceneId": "genesis_singularity",
     "name": "虫洞要塞",
     "palette": {
       "C": "#60A5FA",
@@ -5106,7 +5106,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 191,
-    "sceneId": "star_fortress",
+    "sceneId": "genesis_singularity",
     "name": "装甲金库",
     "palette": {
       "O": "#F97316",
@@ -5132,7 +5132,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 192,
-    "sceneId": "star_fortress",
+    "sceneId": "genesis_singularity",
     "name": "战术芯片",
     "palette": {
       "C": "#60A5FA",
@@ -5158,7 +5158,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 193,
-    "sceneId": "star_fortress",
+    "sceneId": "genesis_singularity",
     "name": "电浆闪电",
     "palette": {
       "G": "#34D399",
@@ -5184,7 +5184,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 194,
-    "sceneId": "star_fortress",
+    "sceneId": "genesis_singularity",
     "name": "星战双链",
     "palette": {
       "B": "#60A5FA",
@@ -5209,7 +5209,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 195,
-    "sceneId": "star_fortress",
+    "sceneId": "genesis_singularity",
     "name": "能源药舱",
     "palette": {
       "O": "#F59E0B",
@@ -5235,7 +5235,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 196,
-    "sceneId": "star_fortress",
+    "sceneId": "genesis_singularity",
     "name": "烽火信标",
     "palette": {
       "O": "#F97316",
@@ -5261,7 +5261,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 197,
-    "sceneId": "star_fortress",
+    "sceneId": "genesis_singularity",
     "name": "星舰机车",
     "palette": {
       "C": "#60A5FA",
@@ -5287,7 +5287,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 198,
-    "sceneId": "star_fortress",
+    "sceneId": "genesis_singularity",
     "name": "指挥街机",
     "palette": {
       "G": "#34D399",
@@ -5313,7 +5313,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 199,
-    "sceneId": "star_fortress",
+    "sceneId": "genesis_singularity",
     "name": "曙光晶簇",
     "palette": {
       "B": "#60A5FA",
@@ -5339,7 +5339,7 @@ export const CAMPAIGN_LEVELS: PixelArtLevelDef[] = [
   },
   {
     "level": 200,
-    "sceneId": "star_fortress",
+    "sceneId": "genesis_singularity",
     "name": "终极要塞",
     "palette": {
       "C": "#60A5FA",

@@ -157,12 +157,20 @@ export class GameController extends Component {
         mid: { x: number; y: number };
         unlocked: boolean;
     }> = [];
+    private starMapScrollView: ScrollView | null = null;
+    private starMapContentNode: Node | null = null;
+    private starMapViewH = 900;
+    private starMapContentH = 900;
+    private starMapFocusVy = 0;
+    private starMapAutoSnapping = false;
     private starMapNodeRefs: Record<string, {
         holderNode: Node;
+        holderOpacity: UIOpacity;
         holderBaseX: number;
         holderBaseY: number;
         depthFactor: number;
         planetNode: Node;
+        badgeNode: Node;
         baseScale: number;
         baseY: number;
         floatPhase: number;
@@ -1182,6 +1190,9 @@ export class GameController extends Component {
         this.starMapRouteParallaxNode = null;
         this.starMapAmbientGfx = null;
         this.starMapRouteFxGfx = null;
+        this.starMapScrollView = null;
+        this.starMapContentNode = null;
+        this.starMapAutoSnapping = false;
         this.starMapThumbBoxNode = null;
         this.starMapThumbGlowGfx = null;
         this.starMapEnterGlowNode = null;
@@ -1344,13 +1355,20 @@ export class GameController extends Component {
             this.showLevelSelect(this.starMapSelectedId);
         });
 
-        // 中央可扩展星图（4 颗星一屏完整呈现，未来新增第 5+ 颗星自动支持纵向滚动）
+        // 中央可扩展宇宙星图（自下而上远征航道，10 星域纵向惯性滚动 + 对称景深焦点缩放）
         const mapTop = Math.min(capsuleBarY - 40, this.fullHeight / 2 - topSafe - 14);
         const mapBottom = bottomPanelY + panelH / 2 + 8;
         const viewW = this.fullWidth;
         const viewH = Math.max(480, Math.floor(mapTop - mapBottom));
         const viewCenterY = Math.round((mapTop + mapBottom) / 2);
-        const contentH = Math.max(viewH, STAR_MAP_NODES.length > 4 ? Math.round(viewH * (STAR_MAP_NODES.length / 4)) : viewH);
+        const nodeCount = STAR_MAP_NODES.length;
+        const stepY = Math.round(Math.max(300, viewH * 0.35));
+        const padBottom = Math.round(viewH * 0.55);
+        const padTop = Math.round(viewH * 0.48);
+        const contentH = nodeCount > 4 ? padBottom + (nodeCount - 1) * stepY + padTop : viewH;
+        this.starMapViewH = viewH;
+        this.starMapContentH = contentH;
+        this.starMapFocusVy = Math.round(viewH * 0.03);
 
         const needsScroll = contentH > viewH + 2;
         const scrollNode = createUINode('StarMapScrollView', this.starMapLayer, viewW, viewH);
@@ -1361,6 +1379,7 @@ export class GameController extends Component {
         sv.elastic = true;
         sv.inertia = true;
         sv.brake = 0.62;
+        this.starMapScrollView = sv;
 
         const vp = createUINode('Viewport', scrollNode, viewW, viewH);
         // 仅在真正需要滚动（5+ 星域）时挂载 Mask，避免微信真机 WebGL1 下模板裁剪引起上下明暗分界
@@ -1371,14 +1390,47 @@ export class GameController extends Component {
         const content = createUINode('Content', vp, viewW, contentH);
         content.setPosition(0, viewH / 2 - contentH / 2);
         sv.content = content;
+        this.starMapContentNode = content;
 
         const nodePos = (idx: number): { x: number; y: number } => {
             const n = STAR_MAP_NODES[idx];
             return {
                 x: (n.normX - 0.5) * viewW,
-                y: (n.normY - 0.5) * contentH,
+                y: nodeCount > 4
+                    ? -contentH * 0.5 + padBottom + idx * stepY
+                    : (n.normY - 0.5) * contentH,
             };
         };
+
+        if (needsScroll) {
+            scrollNode.on(ScrollView.EventType.SCROLL_BEGAN, () => {
+                this.starMapAutoSnapping = false;
+            });
+            scrollNode.on(ScrollView.EventType.SCROLL_ENDED, () => {
+                if (this.starMapAutoSnapping) {
+                    this.starMapAutoSnapping = false;
+                    return;
+                }
+                const cy = content.isValid ? content.position.y : 0;
+                let closestId: SceneId = this.starMapSelectedId;
+                let bestDist = Infinity;
+                for (const cfg of STAR_MAP_NODES) {
+                    const ref = this.starMapNodeRefs[cfg.sceneId];
+                    if (!ref) continue;
+                    const dist = Math.abs(cy + ref.holderBaseY - this.starMapFocusVy);
+                    if (dist < bestDist) {
+                        bestDist = dist;
+                        closestId = cfg.sceneId;
+                    }
+                }
+                if (closestId !== this.starMapSelectedId) {
+                    this.selectStarMapScene(closestId);
+                }
+                if (bestDist > 6) {
+                    this.scrollStarMapToScene(closestId, 0.22);
+                }
+            });
+        }
 
         // 1) S 形发光跃迁航道 + 中点光球（独立视差层容器，随倾斜轻轻前景偏移）
         const routeParallaxNode = createUINode('StarMapRouteParallax', content, viewW, contentH);
@@ -1392,7 +1444,7 @@ export class GameController extends Component {
             const p2 = nodePos(i + 1);
             const off = aCfg.routeControlOffset || { dx: 0.04, dy: 0.06 };
             const cx = (p0.x + p2.x) * 0.5 + off.dx * viewW;
-            const cy = (p0.y + p2.y) * 0.5 + off.dy * contentH;
+            const cy = (p0.y + p2.y) * 0.5 + off.dy * viewH;
             const unlockedTarget = gs.isSceneUnlocked(bCfg.sceneId);
 
             // 外层柔和光晕
@@ -1456,6 +1508,8 @@ export class GameController extends Component {
 
             const holder = createUINode(`StarNode_${cfg.sceneId}`, content, pSize + 40, pSize + 92);
             holder.setPosition(pos.x, pos.y);
+            const holderOpacity = holder.addComponent(UIOpacity);
+            holderOpacity.opacity = 255;
 
             // 星域主题色环境氛围光晕（未解锁淡化）
             const auraNode = createUINode(`StarAura_${cfg.sceneId}`, holder, pSize + 64, pSize + 64);
@@ -1523,9 +1577,20 @@ export class GameController extends Component {
                 ps.color = prog.unlocked ? Color.WHITE : new Color(180, 196, 222, 232);
             } else {
                 const pg = planetNode.addComponent(Graphics);
-                pg.fillColor = new Color().fromHEX(sc.accentHex);
-                pg.circle(0, 0, pSize * 0.34);
+                const baseCol = new Color().fromHEX(sc.accentHex);
+                pg.fillColor = new Color(baseCol.r, baseCol.g, baseCol.b, 56);
+                pg.circle(0, 0, pSize * 0.42);
                 pg.fill();
+                pg.fillColor = new Color(baseCol.r, baseCol.g, baseCol.b, prog.unlocked ? 245 : 170);
+                pg.circle(0, 0, pSize * 0.30);
+                pg.fill();
+                pg.fillColor = new Color(255, 255, 255, 110);
+                pg.circle(-pSize * 0.08, pSize * 0.09, pSize * 0.11);
+                pg.fill();
+                pg.strokeColor = new Color(baseCol.r, baseCol.g, baseCol.b, 210);
+                pg.lineWidth = 4;
+                pg.ellipse(0, 0, pSize * 0.44, pSize * 0.14);
+                pg.stroke();
             }
 
             // 底部铭牌（仅显示星数，不显示 18/50 或百分比；未解锁直接写明解锁条件）
@@ -1614,27 +1679,24 @@ export class GameController extends Component {
                 condLbl.node.setPosition(0, -16);
             }
 
-            // 整块星球+铭牌可点击选中
+            // 整块星球+铭牌可点击选中并平滑滚动至视觉焦点区
             const tapBtn = holder.addComponent(Button);
             tapBtn.transition = Button.Transition.SCALE;
             tapBtn.zoomScale = 0.96;
             holder.on(Button.EventType.CLICK, () => {
                 AudioManager.playClick();
                 this.selectStarMapScene(cfg.sceneId);
+                this.scrollStarMapToScene(cfg.sceneId, 0.32);
             });
 
-            const depthMap: Record<string, number> = {
-                star_mine: 1.24,
-                cyber_city: 0.96,
-                deep_lab: 0.80,
-                star_fortress: 1.18,
-            };
             this.starMapNodeRefs[cfg.sceneId] = {
                 holderNode: holder,
+                holderOpacity,
                 holderBaseX: pos.x,
                 holderBaseY: pos.y,
-                depthFactor: depthMap[cfg.sceneId] ?? 1.0,
+                depthFactor: cfg.depthFactor ?? 1.0,
                 planetNode,
+                badgeNode,
                 baseScale: 1,
                 baseY: 14,
                 floatPhase: idx * 1.55,
@@ -1648,6 +1710,32 @@ export class GameController extends Component {
         });
 
         this.refreshStarMapSelection();
+        this.scrollStarMapToScene(this.starMapSelectedId, 0);
+    }
+
+    private scrollStarMapToScene(sceneId: SceneId, duration: number): void {
+        const sv = this.starMapScrollView;
+        const content = this.starMapContentNode;
+        const ref = this.starMapNodeRefs[sceneId];
+        if (!sv || !sv.isValid || !content || !content.isValid || !ref) return;
+        const maxOffset = Math.max(0, this.starMapContentH - this.starMapViewH);
+        if (maxOffset <= 1) return;
+
+        const targetOffsetY = Math.max(
+            0,
+            Math.min(maxOffset, this.starMapFocusVy - ref.holderBaseY + maxOffset * 0.5)
+        );
+        const targetContentY = (this.starMapViewH - this.starMapContentH) * 0.5 + targetOffsetY;
+        if (duration <= 0) {
+            this.starMapAutoSnapping = false;
+            sv.stopAutoScroll();
+            content.setPosition(0, targetContentY);
+            sv.scrollToOffset(new Vec2(0, targetOffsetY), 0, false);
+        } else {
+            if (Math.abs(content.position.y - targetContentY) < 2) return;
+            this.starMapAutoSnapping = true;
+            sv.scrollToOffset(new Vec2(0, targetOffsetY), duration, true);
+        }
     }
 
     private refreshStarMapSelection(): void {
@@ -1723,7 +1811,7 @@ export class GameController extends Component {
     }
 
     // =========================================================================
-    // 2. 四大星域 × 50 关 选关页（LevelSelectLayer — 过渡期保持原样）
+    // 2. 10 星域 × 20 关 选关页（LevelSelectLayer）
     // =========================================================================
 
     private showLevelSelect(sceneId: SceneId): void {
@@ -2530,37 +2618,23 @@ export class GameController extends Component {
         createGlobalPageHeader('SelectHeader', this.selectLayer, '选择关卡', () => this.showStarMap(this.selectedSceneId))
             .node.setPosition(-this.fullWidth / 2 + 56, capsuleBarY);
 
-        // 4 个场景切换 Tab（单行排布，保证不撞到右侧胶囊底部安全线）
+        // 单星域标题横幅（替代旧版 4-Tab 行，兼容 10 星域无拥挤）
         const tabY = Math.min(capsuleBarY - 76, this.fullHeight / 2 - this.safeTop - 46);
-        const tabW = 162;
-        const tabStep = 172;
-        SCENES.forEach((sc, idx) => {
-            const active = sc.id === this.selectedSceneId;
-            const tx = (idx - (SCENES.length - 1) / 2) * tabStep;
-            const tabSkin: UISkinKey = active
-                ? sc.id === 'cyber_city'
-                    ? 'btn_purple'
-                    : sc.id === 'deep_lab'
-                        ? 'btn_success'
-                        : sc.id === 'star_fortress'
-                            ? 'btn_primary'
-                            : 'btn_secondary'
-                : 'btn_disabled';
-            const btn = createButton(
-                `Tab_${sc.id}`,
-                this.selectLayer,
-                `${sc.name}\n${sc.startLevel}-${sc.endLevel}关`,
-                tabW,
-                68,
-                active ? sc.accentHex : '#162244',
-                active ? Colors.textMain : Colors.textSub,
-                17,
-                () => this.showLevelSelect(sc.id),
-                active ? '#FFFFFF' : Colors.cardBorder,
-                tabSkin
-            );
-            btn.node.setPosition(tx, tabY);
-        });
+        const bannerW = 660;
+        const bannerH = 62;
+        const bannerNode = createUINode('SceneBanner', this.selectLayer, bannerW, bannerH);
+        bannerNode.setPosition(0, tabY);
+        drawRoundRect(bannerNode, bannerW, bannerH, 16, '#0F1D3EE8', scene.accentHex, 2.4);
+        createLabel(
+            'SceneBannerText',
+            bannerNode,
+            `${scene.name} · 第 ${scene.startLevel}-${scene.endLevel} 关`,
+            24,
+            Colors.textMain,
+            true,
+            bannerW - 36,
+            40
+        );
 
         // 自适应高度 ScrollView + Mask 滚动像素画廊（支持任意屏高滑动查看全部 50 关）
         const viewTop = tabY - 46;
@@ -4041,9 +4115,9 @@ export class GameController extends Component {
 
         const story =
             '遥远星域的蔚蓝母星，曾依靠「星核矩阵」维持生机与灯火。\n\n' +
-            '一场突如其来的星际磁暴震碎了母星的能量中枢，珍贵的菱形星核散落在四大星区：星际矿场、星环天区、深空实验室与星际要塞。\n\n' +
+            '一场突如其来的星际磁暴震碎了母星的能量中枢，珍贵的菱形星核散落在十座递进深空的星域之中，自母星近轨一路延伸至创世奇点。\n\n' +
             '危机之下，履带机甲小队【星河奇兵】全员出动！指挥机器人沿星际轨道绕行突进，巧妙调度停机槽位，将散落的星核悉数回收。\n\n' +
-            '收集星核，修复母星，拯救世界！';
+            '收集星核，修复母星，向宇宙尽头远航！';
 
         const storyLabel = createLabel('StoryContent', box, story, 19, '#E2E8F0', false, 468, 352, true);
         storyLabel.lineHeight = 28;
@@ -4634,9 +4708,16 @@ export class GameController extends Component {
         if (GameState.instance.phase === 'starmap') {
             const t = this.animTime;
             const p = this.starMapParallax.step(dt);
+            const contentY = this.starMapContentNode && this.starMapContentNode.isValid
+                ? this.starMapContentNode.position.y
+                : 0;
+            const maxOffset = Math.max(1, this.starMapContentH - this.starMapViewH);
+            const curOffset = Math.max(0, Math.min(maxOffset, contentY - (this.starMapViewH - this.starMapContentH) * 0.5));
+            const scrollRatio = 1 - curOffset / maxOffset; // 0 = 星域01(底) → 1 = 星域10(顶)
 
             if (this.starMapBgImgNode && this.starMapBgImgNode.isValid) {
-                this.starMapBgImgNode.setPosition(-p.x * 58, -p.y * 44);
+                const bgScrollDriftY = (0.5 - scrollRatio) * 32;
+                this.starMapBgImgNode.setPosition(-p.x * 58, -p.y * 44 + bgScrollDriftY);
             }
             if (this.starMapAmbientNode && this.starMapAmbientNode.isValid) {
                 this.starMapAmbientNode.setPosition(-p.x * 34, -p.y * 26);
@@ -4652,6 +4733,9 @@ export class GameController extends Component {
             this.drawStarMapMeteorFx(t);
             this.drawStarMapRouteFx(t);
 
+            const focusRange = Math.max(240, this.starMapViewH * 0.48);
+            const fadeStart = this.starMapViewH * 0.40;
+            const fadeEnd = this.starMapViewH * 0.54;
             for (const cfg of STAR_MAP_NODES) {
                 const ref = this.starMapNodeRefs[cfg.sceneId];
                 if (!ref) continue;
@@ -4661,24 +4745,48 @@ export class GameController extends Component {
                         ref.holderBaseY + p.y * 16 * ref.depthFactor
                     );
                 }
+
+                // 对称景深焦点缩放 + 分层铭牌缩放 + 上下边缘柔Fade
+                const vy = contentY + ref.holderBaseY;
+                const normDist = Math.min(1, Math.abs(vy - this.starMapFocusVy) / focusRange);
+                const smoothDist = normDist * normDist * (3 - 2 * normDist);
+                const focusWeight = 1 - smoothDist;
+
+                const planetDepthScale = 0.76 + 0.39 * focusWeight; // 0.76x 远景 → 1.15x 焦点
+                const badgeDepthScale = 0.88 + 0.16 * focusWeight;  // 0.88x 远景 → 1.04x 焦点
+                const depthAlpha = 0.62 + 0.38 * focusWeight;
+                const absVy = Math.abs(vy);
+                const edgeFade = absVy <= fadeStart
+                    ? 1
+                    : Math.max(0, 1 - (absVy - fadeStart) / Math.max(1, fadeEnd - fadeStart));
+                if (ref.holderOpacity && ref.holderOpacity.isValid) {
+                    ref.holderOpacity.opacity = Math.round(255 * depthAlpha * edgeFade);
+                }
+                if (ref.badgeNode && ref.badgeNode.isValid) {
+                    ref.badgeNode.setScale(badgeDepthScale, badgeDepthScale, 1);
+                }
+
                 const bob = Math.sin(t * ref.floatSpeed + ref.floatPhase) * 4.2;
                 const planetPx = p.x * 5.5 * ref.depthFactor;
                 const planetPy = p.y * 4.0 * ref.depthFactor;
+                const isSelected = cfg.sceneId === this.starMapSelectedId;
+                const pScale = planetDepthScale * (isSelected ? 1 + Math.sin(t * 2.6) * 0.018 : 1);
                 ref.planetNode.setPosition(planetPx, ref.baseY + bob + planetPy);
+                ref.planetNode.setScale(pScale, pScale, 1);
                 if (ref.auraNode && ref.auraNode.isValid) {
                     ref.auraNode.setPosition(-p.x * 3.0 * ref.depthFactor, ref.baseY - p.y * 2.2 * ref.depthFactor);
+                    ref.auraNode.setScale(planetDepthScale, planetDepthScale, 1);
                 }
                 const auraPulse = 0.8 + 0.2 * Math.sin(t * ref.floatSpeed * 0.9 + ref.floatPhase);
                 if (ref.auraOpacity && ref.auraOpacity.isValid) {
                     const isUnlocked = GameState.instance.isSceneUnlocked(cfg.sceneId);
-                    ref.auraOpacity.opacity = Math.round((isUnlocked ? 215 : 120) * auraPulse);
+                    ref.auraOpacity.opacity = Math.round((isUnlocked ? 215 : 120) * auraPulse * (0.65 + 0.35 * focusWeight));
                 }
-                if (cfg.sceneId === this.starMapSelectedId) {
-                    const s = ref.baseScale * (1 + Math.sin(t * 2.6) * 0.018);
-                    ref.planetNode.setScale(s, s, 1);
-                    const hs = 1 + Math.sin(t * 2.6) * 0.032;
+                if (isSelected) {
+                    const hs = planetDepthScale * (1 + Math.sin(t * 2.6) * 0.032);
                     ref.haloNode.setScale(hs, hs, 1);
                     ref.haloNode.setPosition(planetPx * 0.65, ref.baseY + bob * 0.55 + planetPy * 0.65);
+                    ref.orbitRingNode.setScale(planetDepthScale, planetDepthScale, 1);
                     ref.orbitRingNode.setPosition(planetPx * 0.85, ref.baseY + bob * 0.55 + planetPy * 0.85);
                     ref.orbitRingNode.angle = (t * 22) % 360;
                 }

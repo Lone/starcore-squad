@@ -13,11 +13,14 @@ export interface WorldMapRegionConfig {
 
 export interface WorldMapLevelConfig {
     level: number;
-    regionId: number;
+    /** 可选：所属地标区域 ID（不分区底图可省略） */
+    regionId?: number;
     /** 归一化坐标（左上角为 (0,0)，右下角为 (1,1)） */
     x: number;
     y: number;
     isBoss?: boolean;
+    /** 可选：关卡节点专属贴地环境光颜色（优先于 region.ambientHex 与 defaultAmbientHex） */
+    ambientHex?: string;
 }
 
 export interface WorldMapSceneConfig {
@@ -25,6 +28,8 @@ export interface WorldMapSceneConfig {
     title: string;
     /** 对应分包名（如 map_mine） */
     bundleName: string;
+    /** 可选：节点三态框资源所在分包（支持跨星域复用同一套框图，默认同 bundleName） */
+    nodeSkinBundle?: string;
     worldWidth: number;
     worldHeight: number;
     tileCols: number;
@@ -33,16 +38,19 @@ export interface WorldMapSceneConfig {
     nodeSize: number;
     /** 攻坚关（Boss）相对普通关的放大倍数（不显示文字角标，改以尺寸与环绕能量特效凸显） */
     bossScale: number;
-    /** 三态统一节点框资源路径（相对 bundleName 根目录） */
+    /** 不分区时的默认贴地环境光反射色 */
+    defaultAmbientHex?: string;
+    /** 三态统一节点框资源路径（相对 nodeSkinBundle || bundleName 根目录） */
     nodeSkins: {
         locked: string;
         active: string;
         cleared: string;
     };
-    regions: WorldMapRegionConfig[];
+    /** 可选：地标铭牌列表（允许 0 个或任意数量） */
+    regions?: WorldMapRegionConfig[];
     levels: WorldMapLevelConfig[];
-    /** 跨区桥梁/弯道路径拐点，key 格式："起点关-终点关"（如 "10-11"） */
-    routeWaypoints: Record<string, Array<{ x: number; y: number }>>;
+    /** 可选：跨区桥梁/弯道路径拐点，key 格式："起点关-终点关"（如 "10-11"） */
+    routeWaypoints?: Record<string, Array<{ x: number; y: number }>>;
 }
 
 export const STAR_MINE_WORLD_MAP: WorldMapSceneConfig = {
@@ -54,86 +62,46 @@ export const STAR_MINE_WORLD_MAP: WorldMapSceneConfig = {
     tileCols: 2,
     tileRows: 2,
     tilePrefix: 'bg',
-    nodeSize: 106,
+    nodeSize: 108,
     bossScale: 1.24,
+    defaultAmbientHex: '#F59E0B',
     nodeSkins: {
         locked: 'node_locked',
         active: 'node_active',
         cleared: 'node_cleared',
     },
-    regions: [
-        { id: 1, name: '晶矿平原', startLevel: 1, endLevel: 10, labelPos: { x: 0.33, y: 0.695 }, ambientHex: '#84D660' },
-        { id: 2, name: '陨石峡谷', startLevel: 11, endLevel: 20, labelPos: { x: 0.87, y: 0.905 }, ambientHex: '#F4823E' },
-        { id: 3, name: '废弃矿区', startLevel: 21, endLevel: 30, labelPos: { x: 0.27, y: 0.375 }, ambientHex: '#CCA26C' },
-        { id: 4, name: '能源裂谷', startLevel: 31, endLevel: 40, labelPos: { x: 0.68, y: 0.11 }, ambientHex: '#44CEFF' },
-        { id: 5, name: '核心矿脉', startLevel: 41, endLevel: 50, labelPos: { x: 0.29, y: 0.045 }, ambientHex: '#B676FF' },
-    ],
+    regions: [],
     levels: [
-        // 区域 1：晶矿平原（01-10，左下）
-        { level: 1, regionId: 1, x: 0.150, y: 0.945 },
-        { level: 2, regionId: 1, x: 0.245, y: 0.945 },
-        { level: 3, regionId: 1, x: 0.305, y: 0.880 },
-        { level: 4, regionId: 1, x: 0.380, y: 0.905 },
-        { level: 5, regionId: 1, x: 0.445, y: 0.855 },
-        { level: 6, regionId: 1, x: 0.375, y: 0.815 },
-        { level: 7, regionId: 1, x: 0.295, y: 0.765 },
-        { level: 8, regionId: 1, x: 0.355, y: 0.715 },
-        { level: 9, regionId: 1, x: 0.435, y: 0.765 },
-        { level: 10, regionId: 1, x: 0.520, y: 0.855, isBoss: true },
-
-        // 区域 2：陨石峡谷（11-20，右下）
-        { level: 11, regionId: 2, x: 0.620, y: 0.785 },
-        { level: 12, regionId: 2, x: 0.695, y: 0.840 },
-        { level: 13, regionId: 2, x: 0.785, y: 0.855 },
-        { level: 14, regionId: 2, x: 0.880, y: 0.825 },
-        { level: 15, regionId: 2, x: 0.930, y: 0.735 },
-        { level: 16, regionId: 2, x: 0.895, y: 0.635 },
-        { level: 17, regionId: 2, x: 0.805, y: 0.625 },
-        { level: 18, regionId: 2, x: 0.715, y: 0.675 },
-        { level: 19, regionId: 2, x: 0.640, y: 0.690 },
-        { level: 20, regionId: 2, x: 0.595, y: 0.610, isBoss: true },
-
-        // 区域 3：废弃矿区（21-30，中左）
-        { level: 21, regionId: 3, x: 0.485, y: 0.585 },
-        { level: 22, regionId: 3, x: 0.390, y: 0.595 },
-        { level: 23, regionId: 3, x: 0.305, y: 0.625 },
-        { level: 24, regionId: 3, x: 0.215, y: 0.605 },
-        { level: 25, regionId: 3, x: 0.115, y: 0.585 },
-        { level: 26, regionId: 3, x: 0.085, y: 0.485 },
-        { level: 27, regionId: 3, x: 0.195, y: 0.495 },
-        { level: 28, regionId: 3, x: 0.295, y: 0.470 },
-        { level: 29, regionId: 3, x: 0.365, y: 0.505 },
-        { level: 30, regionId: 3, x: 0.460, y: 0.465, isBoss: true },
-
-        // 区域 4：能源裂谷（31-40，右上）
-        { level: 31, regionId: 4, x: 0.575, y: 0.415 },
-        { level: 32, regionId: 4, x: 0.665, y: 0.425 },
-        { level: 33, regionId: 4, x: 0.775, y: 0.415 },
-        { level: 34, regionId: 4, x: 0.880, y: 0.415 },
-        { level: 35, regionId: 4, x: 0.935, y: 0.315 },
-        { level: 36, regionId: 4, x: 0.865, y: 0.265 },
-        { level: 37, regionId: 4, x: 0.765, y: 0.255 },
-        { level: 38, regionId: 4, x: 0.675, y: 0.305 },
-        { level: 39, regionId: 4, x: 0.610, y: 0.255 },
-        { level: 40, regionId: 4, x: 0.560, y: 0.335, isBoss: true },
-
-        // 区域 5：核心矿脉（41-50，左上）
-        { level: 41, regionId: 5, x: 0.485, y: 0.285 },
-        { level: 42, regionId: 5, x: 0.405, y: 0.305 },
-        { level: 43, regionId: 5, x: 0.320, y: 0.310 },
-        { level: 44, regionId: 5, x: 0.230, y: 0.315 },
-        { level: 45, regionId: 5, x: 0.125, y: 0.260 },
-        { level: 46, regionId: 5, x: 0.085, y: 0.170 },
-        { level: 47, regionId: 5, x: 0.145, y: 0.105 },
-        { level: 48, regionId: 5, x: 0.210, y: 0.065 },
-        { level: 49, regionId: 5, x: 0.395, y: 0.095 },
-        { level: 50, regionId: 5, x: 0.470, y: 0.175, isBoss: true },
+        // 底部晶矿营地（1-5）
+        { level: 1, x: 0.14, y: 0.92, ambientHex: '#84D660' },
+        { level: 2, x: 0.28, y: 0.87, ambientHex: '#84D660' },
+        { level: 3, x: 0.23, y: 0.77, ambientHex: '#F59E0B' },
+        { level: 4, x: 0.37, y: 0.78, ambientHex: '#84D660' },
+        { level: 5, x: 0.50, y: 0.86, ambientHex: '#F59E0B' },
+        // 右下陨石峡谷（6-10，第 10 关攻坚）
+        { level: 6, x: 0.65, y: 0.86, ambientHex: '#F4823E' },
+        { level: 7, x: 0.81, y: 0.88, ambientHex: '#F4823E' },
+        { level: 8, x: 0.90, y: 0.74, ambientHex: '#F4823E' },
+        { level: 9, x: 0.76, y: 0.69, ambientHex: '#F4823E' },
+        { level: 10, x: 0.62, y: 0.64, isBoss: true, ambientHex: '#F4823E' },
+        // 中左矿道与栈桥（11-14）
+        { level: 11, x: 0.44, y: 0.62, ambientHex: '#CCA26C' },
+        { level: 12, x: 0.27, y: 0.61, ambientHex: '#CCA26C' },
+        { level: 13, x: 0.12, y: 0.54, ambientHex: '#CCA26C' },
+        { level: 14, x: 0.26, y: 0.44, ambientHex: '#CCA26C' },
+        // 右上能源裂谷（15-17）
+        { level: 15, x: 0.53, y: 0.42, ambientHex: '#44CEFF' },
+        { level: 16, x: 0.69, y: 0.40, ambientHex: '#44CEFF' },
+        { level: 17, x: 0.85, y: 0.27, ambientHex: '#44CEFF' },
+        // 左上核心紫晶矿脉（18-20，第 20 关攻坚）
+        { level: 18, x: 0.62, y: 0.24, ambientHex: '#B676FF' },
+        { level: 19, x: 0.46, y: 0.27, ambientHex: '#B676FF' },
+        { level: 20, x: 0.29, y: 0.17, isBoss: true, ambientHex: '#B676FF' },
     ],
     routeWaypoints: {
-        '10-11': [{ x: 0.570, y: 0.825 }],
-        '20-21': [{ x: 0.540, y: 0.595 }],
-        '30-31': [{ x: 0.520, y: 0.435 }],
-        '40-41': [{ x: 0.530, y: 0.265 }],
+        '10-11': [{ x: 0.53, y: 0.64 }],
+        '16-17': [{ x: 0.78, y: 0.32 }],
+        '18-19': [{ x: 0.54, y: 0.28 }],
     },
 };
 
@@ -146,86 +114,48 @@ export const CYBER_CITY_WORLD_MAP: WorldMapSceneConfig = {
     tileCols: 2,
     tileRows: 2,
     tilePrefix: 'bg',
-    nodeSize: 106,
+    nodeSize: 108,
     bossScale: 1.24,
+    defaultAmbientHex: '#C084FC',
     nodeSkins: {
         locked: 'node_locked',
         active: 'node_active',
         cleared: 'node_cleared',
     },
     regions: [
-        { id: 1, name: '星港广场', startLevel: 51, endLevel: 60, labelPos: { x: 0.240, y: 0.580 }, ambientHex: '#38BDF8' },
-        { id: 2, name: '磁浮干道', startLevel: 61, endLevel: 70, labelPos: { x: 0.470, y: 0.300 }, ambientHex: '#818CF8' },
-        { id: 3, name: '霓虹商业街', startLevel: 71, endLevel: 80, labelPos: { x: 0.760, y: 0.570 }, ambientHex: '#E879F9' },
-        { id: 4, name: '数据中枢', startLevel: 81, endLevel: 90, labelPos: { x: 0.770, y: 0.070 }, ambientHex: '#A855F7' },
-        { id: 5, name: '天环圣殿', startLevel: 91, endLevel: 100, labelPos: { x: 0.250, y: 0.055 }, ambientHex: '#FBBF24' },
+        { id: 1, name: '星港环廊', startLevel: 21, endLevel: 30, labelPos: { x: 0.26, y: 0.55 }, ambientHex: '#38BDF8' },
+        { id: 2, name: '天环圣殿', startLevel: 31, endLevel: 40, labelPos: { x: 0.25, y: 0.05 }, ambientHex: '#FBBF24' },
     ],
     levels: [
-        // 区域 1：星港广场
-        { level: 51, regionId: 1, x: 0.140, y: 0.865 },
-        { level: 52, regionId: 1, x: 0.220, y: 0.905 },
-        { level: 53, regionId: 1, x: 0.305, y: 0.875 },
-        { level: 54, regionId: 1, x: 0.375, y: 0.825 },
-        { level: 55, regionId: 1, x: 0.415, y: 0.745 },
-        { level: 56, regionId: 1, x: 0.355, y: 0.680 },
-        { level: 57, regionId: 1, x: 0.275, y: 0.635 },
-        { level: 58, regionId: 1, x: 0.185, y: 0.635 },
-        { level: 59, regionId: 1, x: 0.105, y: 0.720 },
-        { level: 60, regionId: 1, x: 0.225, y: 0.775, isBoss: true },
-
-        // 区域 2：磁浮干道
-        { level: 61, regionId: 2, x: 0.340, y: 0.470 },
-        { level: 62, regionId: 2, x: 0.385, y: 0.390 },
-        { level: 63, regionId: 2, x: 0.465, y: 0.355 },
-        { level: 64, regionId: 2, x: 0.545, y: 0.385 },
-        { level: 65, regionId: 2, x: 0.590, y: 0.455 },
-        { level: 66, regionId: 2, x: 0.540, y: 0.520 },
-        { level: 67, regionId: 2, x: 0.455, y: 0.545 },
-        { level: 68, regionId: 2, x: 0.385, y: 0.530 },
-        { level: 69, regionId: 2, x: 0.465, y: 0.450 },
-        { level: 70, regionId: 2, x: 0.610, y: 0.565, isBoss: true },
-
-        // 区域 3：霓虹商业街
-        { level: 71, regionId: 3, x: 0.655, y: 0.635 },
-        { level: 72, regionId: 3, x: 0.595, y: 0.705 },
-        { level: 73, regionId: 3, x: 0.610, y: 0.790 },
-        { level: 74, regionId: 3, x: 0.685, y: 0.855 },
-        { level: 75, regionId: 3, x: 0.775, y: 0.880 },
-        { level: 76, regionId: 3, x: 0.865, y: 0.840 },
-        { level: 77, regionId: 3, x: 0.915, y: 0.755 },
-        { level: 78, regionId: 3, x: 0.880, y: 0.660 },
-        { level: 79, regionId: 3, x: 0.795, y: 0.630 },
-        { level: 80, regionId: 3, x: 0.755, y: 0.735, isBoss: true },
-
-        // 区域 4：数据中枢
-        { level: 81, regionId: 4, x: 0.860, y: 0.335 },
-        { level: 82, regionId: 4, x: 0.895, y: 0.255 },
-        { level: 83, regionId: 4, x: 0.845, y: 0.180 },
-        { level: 84, regionId: 4, x: 0.755, y: 0.135 },
-        { level: 85, regionId: 4, x: 0.655, y: 0.160 },
-        { level: 86, regionId: 4, x: 0.595, y: 0.250 },
-        { level: 87, regionId: 4, x: 0.675, y: 0.340 },
-        { level: 88, regionId: 4, x: 0.775, y: 0.365 },
-        { level: 89, regionId: 4, x: 0.765, y: 0.265 },
-        { level: 90, regionId: 4, x: 0.685, y: 0.255, isBoss: true },
-
-        // 区域 5：天环圣殿
-        { level: 91, regionId: 5, x: 0.375, y: 0.255 },
-        { level: 92, regionId: 5, x: 0.425, y: 0.185 },
-        { level: 93, regionId: 5, x: 0.385, y: 0.115 },
-        { level: 94, regionId: 5, x: 0.295, y: 0.085 },
-        { level: 95, regionId: 5, x: 0.195, y: 0.095 },
-        { level: 96, regionId: 5, x: 0.115, y: 0.155 },
-        { level: 97, regionId: 5, x: 0.115, y: 0.235 },
-        { level: 98, regionId: 5, x: 0.195, y: 0.280 },
-        { level: 99, regionId: 5, x: 0.295, y: 0.280 },
-        { level: 100, regionId: 5, x: 0.255, y: 0.185, isBoss: true },
+        // 左下星港平台（21-25）
+        { level: 21, regionId: 1, x: 0.18, y: 0.85 },
+        { level: 22, regionId: 1, x: 0.32, y: 0.86 },
+        { level: 23, regionId: 1, x: 0.40, y: 0.75 },
+        { level: 24, regionId: 1, x: 0.28, y: 0.70 },
+        { level: 25, regionId: 1, x: 0.20, y: 0.61 },
+        // 右下霓虹商业区（26-29）
+        { level: 26, x: 0.62, y: 0.62, ambientHex: '#E879F9' },
+        { level: 27, x: 0.71, y: 0.82, ambientHex: '#E879F9' },
+        { level: 28, x: 0.84, y: 0.73, ambientHex: '#E879F9' },
+        { level: 29, x: 0.76, y: 0.59, ambientHex: '#E879F9' },
+        // 中央磁浮枢纽（30 攻坚）
+        { level: 30, x: 0.49, y: 0.48, isBoss: true, ambientHex: '#818CF8' },
+        // 右上数据塔群（31-35）
+        { level: 31, x: 0.66, y: 0.34, ambientHex: '#A855F7' },
+        { level: 32, x: 0.81, y: 0.38, ambientHex: '#A855F7' },
+        { level: 33, x: 0.88, y: 0.25, ambientHex: '#A855F7' },
+        { level: 34, x: 0.76, y: 0.16, ambientHex: '#A855F7' },
+        { level: 35, x: 0.64, y: 0.23, ambientHex: '#A855F7' },
+        // 左上天环圣殿（36-40，第 40 关攻坚）
+        { level: 36, regionId: 2, x: 0.38, y: 0.31 },
+        { level: 37, regionId: 2, x: 0.25, y: 0.31 },
+        { level: 38, regionId: 2, x: 0.14, y: 0.22 },
+        { level: 39, regionId: 2, x: 0.36, y: 0.17 },
+        { level: 40, regionId: 2, x: 0.24, y: 0.15, isBoss: true },
     ],
     routeWaypoints: {
-        '60-61': [{ x: 0.300, y: 0.620 }, { x: 0.350, y: 0.560 }],
-        '70-71': [{ x: 0.620, y: 0.580 }],
-        '80-81': [{ x: 0.830, y: 0.500 }],
-        '90-91': [{ x: 0.520, y: 0.300 }],
+        '25-26': [{ x: 0.36, y: 0.53 }, { x: 0.49, y: 0.48 }, { x: 0.56, y: 0.55 }],
+        '35-36': [{ x: 0.55, y: 0.38 }, { x: 0.48, y: 0.43 }, { x: 0.42, y: 0.36 }],
     },
 };
 
@@ -238,86 +168,46 @@ export const DEEP_LAB_WORLD_MAP: WorldMapSceneConfig = {
     tileCols: 2,
     tileRows: 2,
     tilePrefix: 'bg',
-    nodeSize: 106,
+    nodeSize: 108,
     bossScale: 1.24,
+    defaultAmbientHex: '#38BDF8',
     nodeSkins: {
         locked: 'node_locked',
         active: 'node_active',
         cleared: 'node_cleared',
     },
-    regions: [
-        { id: 1, name: '冰原前哨', startLevel: 101, endLevel: 110, labelPos: { x: 0.220, y: 0.575 }, ambientHex: '#7DD3FC' },
-        { id: 2, name: '低温冷却湾', startLevel: 111, endLevel: 120, labelPos: { x: 0.760, y: 0.945 }, ambientHex: '#38BDF8' },
-        { id: 3, name: '生态培育区', startLevel: 121, endLevel: 130, labelPos: { x: 0.400, y: 0.325 }, ambientHex: '#34D399' },
-        { id: 4, name: '粒子加速廊', startLevel: 131, endLevel: 140, labelPos: { x: 0.760, y: 0.085 }, ambientHex: '#60A5FA' },
-        { id: 5, name: '量子核心室', startLevel: 141, endLevel: 150, labelPos: { x: 0.220, y: 0.055 }, ambientHex: '#2DD4BF' },
-    ],
+    regions: [],
     levels: [
-        // 区域 1：冰原前哨
-        { level: 101, regionId: 1, x: 0.145, y: 0.915 },
-        { level: 102, regionId: 1, x: 0.245, y: 0.935 },
-        { level: 103, regionId: 1, x: 0.335, y: 0.895 },
-        { level: 104, regionId: 1, x: 0.390, y: 0.820 },
-        { level: 105, regionId: 1, x: 0.305, y: 0.755 },
-        { level: 106, regionId: 1, x: 0.270, y: 0.665 },
-        { level: 107, regionId: 1, x: 0.175, y: 0.655 },
-        { level: 108, regionId: 1, x: 0.095, y: 0.720 },
-        { level: 109, regionId: 1, x: 0.095, y: 0.825 },
-        { level: 110, regionId: 1, x: 0.395, y: 0.715, isBoss: true },
-
-        // 区域 2：低温冷却湾
-        { level: 111, regionId: 2, x: 0.560, y: 0.720 },
-        { level: 112, regionId: 2, x: 0.605, y: 0.815 },
-        { level: 113, regionId: 2, x: 0.695, y: 0.875 },
-        { level: 114, regionId: 2, x: 0.805, y: 0.875 },
-        { level: 115, regionId: 2, x: 0.895, y: 0.820 },
-        { level: 116, regionId: 2, x: 0.925, y: 0.720 },
-        { level: 117, regionId: 2, x: 0.875, y: 0.615 },
-        { level: 118, regionId: 2, x: 0.780, y: 0.575 },
-        { level: 119, regionId: 2, x: 0.675, y: 0.615 },
-        { level: 120, regionId: 2, x: 0.615, y: 0.560, isBoss: true },
-
-        // 区域 3：生态培育区
-        { level: 121, regionId: 3, x: 0.555, y: 0.495 },
-        { level: 122, regionId: 3, x: 0.505, y: 0.425 },
-        { level: 123, regionId: 3, x: 0.425, y: 0.385 },
-        { level: 124, regionId: 3, x: 0.335, y: 0.385 },
-        { level: 125, regionId: 3, x: 0.240, y: 0.435 },
-        { level: 126, regionId: 3, x: 0.195, y: 0.515 },
-        { level: 127, regionId: 3, x: 0.275, y: 0.565 },
-        { level: 128, regionId: 3, x: 0.375, y: 0.575 },
-        { level: 129, regionId: 3, x: 0.455, y: 0.530 },
-        { level: 130, regionId: 3, x: 0.515, y: 0.355, isBoss: true },
-
-        // 区域 4：粒子加速廊
-        { level: 131, regionId: 4, x: 0.615, y: 0.305 },
-        { level: 132, regionId: 4, x: 0.700, y: 0.355 },
-        { level: 133, regionId: 4, x: 0.795, y: 0.365 },
-        { level: 134, regionId: 4, x: 0.880, y: 0.310 },
-        { level: 135, regionId: 4, x: 0.895, y: 0.215 },
-        { level: 136, regionId: 4, x: 0.820, y: 0.150 },
-        { level: 137, regionId: 4, x: 0.715, y: 0.140 },
-        { level: 138, regionId: 4, x: 0.615, y: 0.180 },
-        { level: 139, regionId: 4, x: 0.555, y: 0.245 },
-        { level: 140, regionId: 4, x: 0.665, y: 0.240, isBoss: true },
-
-        // 区域 5：量子核心室
-        { level: 141, regionId: 5, x: 0.395, y: 0.265 },
-        { level: 142, regionId: 5, x: 0.345, y: 0.185 },
-        { level: 143, regionId: 5, x: 0.280, y: 0.115 },
-        { level: 144, regionId: 5, x: 0.190, y: 0.085 },
-        { level: 145, regionId: 5, x: 0.105, y: 0.135 },
-        { level: 146, regionId: 5, x: 0.085, y: 0.225 },
-        { level: 147, regionId: 5, x: 0.145, y: 0.295 },
-        { level: 148, regionId: 5, x: 0.235, y: 0.310 },
-        { level: 149, regionId: 5, x: 0.320, y: 0.305 },
-        { level: 150, regionId: 5, x: 0.225, y: 0.205, isBoss: true },
+        // 左下冰原前哨（41-44）
+        { level: 41, x: 0.18, y: 0.90, ambientHex: '#7DD3FC' },
+        { level: 42, x: 0.15, y: 0.75, ambientHex: '#7DD3FC' },
+        { level: 43, x: 0.29, y: 0.79, ambientHex: '#7DD3FC' },
+        { level: 44, x: 0.39, y: 0.69, ambientHex: '#7DD3FC' },
+        // 右下低温冷却湾（45-49）
+        { level: 45, x: 0.59, y: 0.69, ambientHex: '#38BDF8' },
+        { level: 46, x: 0.67, y: 0.84, ambientHex: '#38BDF8' },
+        { level: 47, x: 0.85, y: 0.83, ambientHex: '#38BDF8' },
+        { level: 48, x: 0.90, y: 0.67, ambientHex: '#38BDF8' },
+        { level: 49, x: 0.76, y: 0.63, ambientHex: '#38BDF8' },
+        // 中央生态培育穹顶（50 攻坚，51-53）
+        { level: 50, x: 0.56, y: 0.48, isBoss: true, ambientHex: '#34D399' },
+        { level: 51, x: 0.40, y: 0.51, ambientHex: '#34D399' },
+        { level: 52, x: 0.26, y: 0.44, ambientHex: '#34D399' },
+        { level: 53, x: 0.41, y: 0.38, ambientHex: '#34D399' },
+        // 右上雷达观测阵列（54-57）
+        { level: 54, x: 0.61, y: 0.33, ambientHex: '#60A5FA' },
+        { level: 55, x: 0.76, y: 0.34, ambientHex: '#60A5FA' },
+        { level: 56, x: 0.86, y: 0.21, ambientHex: '#60A5FA' },
+        { level: 57, x: 0.67, y: 0.20, ambientHex: '#60A5FA' },
+        // 左上量子核心穹顶（58-60，第 60 关攻坚）
+        { level: 58, x: 0.39, y: 0.22, ambientHex: '#2DD4BF' },
+        { level: 59, x: 0.12, y: 0.24, ambientHex: '#2DD4BF' },
+        { level: 60, x: 0.24, y: 0.15, isBoss: true, ambientHex: '#2DD4BF' },
     ],
     routeWaypoints: {
-        '110-111': [{ x: 0.480, y: 0.700 }],
-        '120-121': [{ x: 0.590, y: 0.530 }],
-        '130-131': [{ x: 0.560, y: 0.330 }],
-        '140-141': [{ x: 0.520, y: 0.220 }],
+        '44-45': [{ x: 0.49, y: 0.69 }],
+        '53-54': [{ x: 0.52, y: 0.36 }],
+        '57-58': [{ x: 0.55, y: 0.35 }, { x: 0.44, y: 0.37 }],
     },
 };
 
@@ -330,86 +220,47 @@ export const STAR_FORTRESS_WORLD_MAP: WorldMapSceneConfig = {
     tileCols: 2,
     tileRows: 2,
     tilePrefix: 'bg',
-    nodeSize: 106,
+    nodeSize: 108,
     bossScale: 1.24,
+    defaultAmbientHex: '#F59E0B',
     nodeSkins: {
         locked: 'node_locked',
         active: 'node_active',
         cleared: 'node_cleared',
     },
     regions: [
-        { id: 1, name: '外环哨卡', startLevel: 151, endLevel: 160, labelPos: { x: 0.220, y: 0.580 }, ambientHex: '#F59E0B' },
-        { id: 2, name: '重炮阵地', startLevel: 161, endLevel: 170, labelPos: { x: 0.475, y: 0.285 }, ambientHex: '#94A3B8' },
-        { id: 3, name: '熔炉军工厂', startLevel: 171, endLevel: 180, labelPos: { x: 0.760, y: 0.515 }, ambientHex: '#FB7185' },
-        { id: 4, name: '机甲停机坪', startLevel: 181, endLevel: 190, labelPos: { x: 0.760, y: 0.080 }, ambientHex: '#60A5FA' },
-        { id: 5, name: '终极指挥塔', startLevel: 191, endLevel: 200, labelPos: { x: 0.250, y: 0.055 }, ambientHex: '#FACC15' },
+        { id: 1, name: '终极核心', startLevel: 71, endLevel: 80, labelPos: { x: 0.24, y: 0.05 }, ambientHex: '#FACC15' },
     ],
     levels: [
-        // 区域 1：外环哨卡
-        { level: 151, regionId: 1, x: 0.145, y: 0.875 },
-        { level: 152, regionId: 1, x: 0.240, y: 0.905 },
-        { level: 153, regionId: 1, x: 0.330, y: 0.865 },
-        { level: 154, regionId: 1, x: 0.395, y: 0.785 },
-        { level: 155, regionId: 1, x: 0.405, y: 0.695 },
-        { level: 156, regionId: 1, x: 0.340, y: 0.635 },
-        { level: 157, regionId: 1, x: 0.245, y: 0.625 },
-        { level: 158, regionId: 1, x: 0.150, y: 0.655 },
-        { level: 159, regionId: 1, x: 0.095, y: 0.735 },
-        { level: 160, regionId: 1, x: 0.235, y: 0.755, isBoss: true },
-
-        // 区域 2：重炮阵地
-        { level: 161, regionId: 2, x: 0.335, y: 0.535 },
-        { level: 162, regionId: 2, x: 0.320, y: 0.445 },
-        { level: 163, regionId: 2, x: 0.375, y: 0.370 },
-        { level: 164, regionId: 2, x: 0.465, y: 0.345 },
-        { level: 165, regionId: 2, x: 0.555, y: 0.375 },
-        { level: 166, regionId: 2, x: 0.610, y: 0.445 },
-        { level: 167, regionId: 2, x: 0.580, y: 0.525 },
-        { level: 168, regionId: 2, x: 0.495, y: 0.555 },
-        { level: 169, regionId: 2, x: 0.405, y: 0.535 },
-        { level: 170, regionId: 2, x: 0.475, y: 0.445, isBoss: true },
-
-        // 区域 3：熔炉军工厂
-        { level: 171, regionId: 3, x: 0.640, y: 0.605 },
-        { level: 172, regionId: 3, x: 0.590, y: 0.695 },
-        { level: 173, regionId: 3, x: 0.615, y: 0.785 },
-        { level: 174, regionId: 3, x: 0.695, y: 0.845 },
-        { level: 175, regionId: 3, x: 0.790, y: 0.860 },
-        { level: 176, regionId: 3, x: 0.880, y: 0.810 },
-        { level: 177, regionId: 3, x: 0.925, y: 0.720 },
-        { level: 178, regionId: 3, x: 0.885, y: 0.625 },
-        { level: 179, regionId: 3, x: 0.805, y: 0.575 },
-        { level: 180, regionId: 3, x: 0.735, y: 0.705, isBoss: true },
-
-        // 区域 4：机甲停机坪
-        { level: 181, regionId: 4, x: 0.865, y: 0.345 },
-        { level: 182, regionId: 4, x: 0.905, y: 0.260 },
-        { level: 183, regionId: 4, x: 0.855, y: 0.175 },
-        { level: 184, regionId: 4, x: 0.765, y: 0.125 },
-        { level: 185, regionId: 4, x: 0.665, y: 0.145 },
-        { level: 186, regionId: 4, x: 0.595, y: 0.235 },
-        { level: 187, regionId: 4, x: 0.665, y: 0.325 },
-        { level: 188, regionId: 4, x: 0.765, y: 0.365 },
-        { level: 189, regionId: 4, x: 0.775, y: 0.255 },
-        { level: 190, regionId: 4, x: 0.685, y: 0.235, isBoss: true },
-
-        // 区域 5：终极指挥塔
-        { level: 191, regionId: 5, x: 0.375, y: 0.265 },
-        { level: 192, regionId: 5, x: 0.425, y: 0.185 },
-        { level: 193, regionId: 5, x: 0.380, y: 0.105 },
-        { level: 194, regionId: 5, x: 0.285, y: 0.080 },
-        { level: 195, regionId: 5, x: 0.185, y: 0.095 },
-        { level: 196, regionId: 5, x: 0.105, y: 0.155 },
-        { level: 197, regionId: 5, x: 0.105, y: 0.240 },
-        { level: 198, regionId: 5, x: 0.185, y: 0.295 },
-        { level: 199, regionId: 5, x: 0.285, y: 0.295 },
-        { level: 200, regionId: 5, x: 0.250, y: 0.185, isBoss: true },
+        // 左下外环停机坪（61-64）
+        { level: 61, x: 0.15, y: 0.85, ambientHex: '#F59E0B' },
+        { level: 62, x: 0.29, y: 0.88, ambientHex: '#F59E0B' },
+        { level: 63, x: 0.39, y: 0.75, ambientHex: '#F59E0B' },
+        { level: 64, x: 0.25, y: 0.71, ambientHex: '#F59E0B' },
+        // 右下熔炉军工厂（65-69）
+        { level: 65, x: 0.58, y: 0.62, ambientHex: '#FB7185' },
+        { level: 66, x: 0.68, y: 0.81, ambientHex: '#FB7185' },
+        { level: 67, x: 0.85, y: 0.78, ambientHex: '#FB7185' },
+        { level: 68, x: 0.89, y: 0.64, ambientHex: '#FB7185' },
+        { level: 69, x: 0.74, y: 0.61, ambientHex: '#FB7185' },
+        // 中央装甲枢纽（70 攻坚）
+        { level: 70, x: 0.49, y: 0.48, isBoss: true, ambientHex: '#94A3B8' },
+        // 右上重装机甲港（71-75）
+        { level: 71, x: 0.65, y: 0.35, ambientHex: '#60A5FA' },
+        { level: 72, x: 0.82, y: 0.37, ambientHex: '#60A5FA' },
+        { level: 73, x: 0.89, y: 0.24, ambientHex: '#60A5FA' },
+        { level: 74, x: 0.75, y: 0.14, ambientHex: '#60A5FA' },
+        { level: 75, x: 0.62, y: 0.21, ambientHex: '#60A5FA' },
+        // 左上终极核心塔（76-80，第 80 关攻坚）
+        { level: 76, regionId: 1, x: 0.39, y: 0.29 },
+        { level: 77, regionId: 1, x: 0.27, y: 0.32 },
+        { level: 78, regionId: 1, x: 0.13, y: 0.24 },
+        { level: 79, regionId: 1, x: 0.36, y: 0.16 },
+        { level: 80, regionId: 1, x: 0.24, y: 0.14, isBoss: true },
     ],
     routeWaypoints: {
-        '160-161': [{ x: 0.290, y: 0.630 }],
-        '170-171': [{ x: 0.590, y: 0.540 }],
-        '180-181': [{ x: 0.830, y: 0.480 }],
-        '190-191': [{ x: 0.520, y: 0.290 }],
+        '64-65': [{ x: 0.38, y: 0.57 }, { x: 0.49, y: 0.48 }, { x: 0.54, y: 0.55 }],
+        '75-76': [{ x: 0.54, y: 0.39 }, { x: 0.48, y: 0.44 }, { x: 0.42, y: 0.35 }],
     },
 };
 

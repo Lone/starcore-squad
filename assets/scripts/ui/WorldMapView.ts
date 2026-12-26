@@ -87,6 +87,7 @@ export class WorldMapView {
     private activeTouchId: number | null = null;
     private activeTouches = new Map<number, Vec2>();
     private multiTouchActive = false;
+    private readonly baseScale: number;
 
     constructor(
         parent: Node,
@@ -104,6 +105,11 @@ export class WorldMapView {
         this.capsuleBarY = capsuleBarY;
         this.safeBottom = safeBottom;
         this.callbacks = callbacks;
+        this.baseScale = Math.max(
+            1,
+            this.viewW / this.config.worldWidth,
+            this.viewH / this.config.worldHeight
+        );
 
         this.build();
         void this.loadAssetsAsync();
@@ -118,8 +124,8 @@ export class WorldMapView {
 
     private getMaxPan(): { maxX: number; maxY: number } {
         return {
-            maxX: Math.max(0, (this.config.worldWidth - this.viewW) * 0.5),
-            maxY: Math.max(0, (this.config.worldHeight - this.viewH) * 0.5),
+            maxX: Math.max(0, (this.config.worldWidth * this.baseScale - this.viewW) * 0.5),
+            maxY: Math.max(0, (this.config.worldHeight * this.baseScale - this.viewH) * 0.5),
         };
     }
 
@@ -137,6 +143,7 @@ export class WorldMapView {
 
         this.viewportNode = createUINode('WorldMapViewport', this.parent, this.viewW, this.viewH);
         this.mapContainer = createUINode('WorldMapContainer', this.viewportNode, cfg.worldWidth, cfg.worldHeight);
+        this.mapContainer.setScale(this.baseScale, this.baseScale, 1);
 
         // 1) 背景切片层（2×2 切块，+1px 消除 WebGL1 接缝）
         const bgLayer = createUINode('BgTilesLayer', this.mapContainer, cfg.worldWidth, cfg.worldHeight);
@@ -185,13 +192,14 @@ export class WorldMapView {
             lvMap.set(l.level, l);
         }
 
+        const routeWaypoints = cfg.routeWaypoints || {};
         const sortedLevels = cfg.levels.slice().sort((a, b) => a.level - b.level);
         for (let i = 0; i < sortedLevels.length - 1; i++) {
             const a = sortedLevels[i];
             const b = sortedLevels[i + 1];
             const pts: Array<{ x: number; y: number }> = [this.toLocal(a.x, a.y)];
             const wpKey = `${a.level}-${b.level}`;
-            const wps = cfg.routeWaypoints[wpKey];
+            const wps = routeWaypoints[wpKey];
             if (wps) {
                 for (const wp of wps) {
                     pts.push(this.toLocal(wp.x, wp.y));
@@ -219,7 +227,8 @@ export class WorldMapView {
 
         // 3) 关卡节点层（统一三态框 + 像素画剪影/全彩 + 贴地阴影与地貌环境光 + Boss 双环特效）
         const regionMap = new Map<number, { ambientHex: string }>();
-        for (const r of cfg.regions) {
+        const regions = cfg.regions || [];
+        for (const r of regions) {
             regionMap.set(r.id, r);
         }
 
@@ -234,7 +243,11 @@ export class WorldMapView {
             const state: NodeStateKind = cleared ? 'cleared' : isActive ? 'active' : 'locked';
             const isBoss = Boolean(lvCfg.isBoss);
             const size = Math.round(cfg.nodeSize * (isBoss ? cfg.bossScale : 1));
-            const regHex = regionMap.get(lvCfg.regionId)?.ambientHex || '#38BDF8';
+            const regHex =
+                lvCfg.ambientHex ||
+                (lvCfg.regionId !== undefined ? regionMap.get(lvCfg.regionId)?.ambientHex : undefined) ||
+                cfg.defaultAmbientHex ||
+                '#38BDF8';
 
             const holder = createUINode(`LvNode_${lv}`, nodesLayer, size, size);
             holder.setPosition(pos.x, pos.y);
@@ -420,16 +433,18 @@ export class WorldMapView {
             });
         }
 
-        // 4) 区域名称铭牌层（支持自定义文字，位于地图世界坐标）
-        const labelsLayer = createUINode('RegionLabelsLayer', this.mapContainer, cfg.worldWidth, cfg.worldHeight);
-        for (const reg of cfg.regions) {
-            const lp = this.toLocal(reg.labelPos.x, reg.labelPos.y);
-            const plate = createRegionNameplate(`Region_${reg.id}`, labelsLayer, reg.name, {
-                minWidth: 184,
-                height: 46,
-                fontSize: 23,
-            });
-            plate.node.setPosition(lp.x, lp.y);
+        // 4) 区域名称铭牌层（可选：支持 0 个或任意数量地标铭牌，位于地图世界坐标）
+        if (regions.length > 0) {
+            const labelsLayer = createUINode('RegionLabelsLayer', this.mapContainer, cfg.worldWidth, cfg.worldHeight);
+            for (const reg of regions) {
+                const lp = this.toLocal(reg.labelPos.x, reg.labelPos.y);
+                const plate = createRegionNameplate(`Region_${reg.id}`, labelsLayer, reg.name, {
+                    minWidth: 184,
+                    height: 46,
+                    fontSize: 23,
+                });
+                plate.node.setPosition(lp.x, lp.y);
+            }
         }
 
         // 绑定四向拖动 + 点击防误触事件
@@ -641,8 +656,8 @@ export class WorldMapView {
     private handleTap(e: EventTouch): void {
         const loc = e.getUILocation();
         const vis = view.getVisibleSize();
-        const localX = loc.x - vis.width * 0.5 - this.camX;
-        const localY = loc.y - vis.height * 0.5 - this.camY;
+        const localX = (loc.x - vis.width * 0.5 - this.camX) / this.baseScale;
+        const localY = (loc.y - vis.height * 0.5 - this.camY) / this.baseScale;
 
         let hit: LevelNodeRuntime | null = null;
         let bestDist = Infinity;
@@ -661,7 +676,7 @@ export class WorldMapView {
     public focusLevel(level: number, animated: boolean): void {
         const rt = this.nodeMap.get(level);
         if (!rt) return;
-        const clamped = this.clampCamera(-rt.x, -rt.y);
+        const clamped = this.clampCamera(-rt.x * this.baseScale, -rt.y * this.baseScale);
         if (!animated) {
             this.camX = clamped.x;
             this.camY = clamped.y;
@@ -690,10 +705,11 @@ export class WorldMapView {
             return { entry, sf };
         });
 
+        const skinBundle = cfg.nodeSkinBundle || cfg.bundleName;
         const [lockedSf, activeSf, clearedSf, tileResults] = await Promise.all([
-            BundleLoader.loadSpriteFrame(cfg.bundleName, cfg.nodeSkins.locked),
-            BundleLoader.loadSpriteFrame(cfg.bundleName, cfg.nodeSkins.active),
-            BundleLoader.loadSpriteFrame(cfg.bundleName, cfg.nodeSkins.cleared),
+            BundleLoader.loadSpriteFrame(skinBundle, cfg.nodeSkins.locked),
+            BundleLoader.loadSpriteFrame(skinBundle, cfg.nodeSkins.active),
+            BundleLoader.loadSpriteFrame(skinBundle, cfg.nodeSkins.cleared),
             Promise.all(tilePromises),
         ]);
 
