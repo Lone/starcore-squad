@@ -7,7 +7,9 @@
         "minified": true,
         "newFeature": false,
         "enhance": true,
-        "useIsolateContext": true
+        "useIsolateContext": true,
+        "ignoreDevUnusedFiles": false,
+        "ignoreUploadUnusedFiles": false
     },
     "compileType": "game",
     "libVersion": "widelyUsed",

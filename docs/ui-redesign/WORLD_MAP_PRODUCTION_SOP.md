@@ -181,6 +181,7 @@ export const WORLD_MAP_CONFIGS: Partial<Record<SceneId, WorldMapSceneConfig>> = 
 
 | 坑点 | 原因 | 正确做法 |
 |---|---|---|
+| **微信真机报 `readFile:fail no such file or directory`（`subpackages/*/import/*.json`）** | ① 微信开发者工具默认「上传时过滤无依赖文件」可能误剔除动态分包 JSON；② 未开启 `md5Cache` 时，`config.json` 文件名固定但合并包 hash 每次构建都会变化，真机/体验版缓存混配旧 `config.json` 与新 `import/` | 在 `build-templates/wechatgame/project.config.json` 中固定设置 `ignoreDevUnusedFiles: false`、`ignoreUploadUnusedFiles: false`；在微信构建配置开启 `md5Cache: true`（`excludes` 排除 `splash_title.png` 与 `share/**`）；上传前先删 `build/wechatgame` 全量重构建并重启微信开发者工具清缓存 |
 | **微信真机图片不显示（网页/模拟器正常）** | 8-bit 索引色 PNG（`mode='P'` / Color Type 3 / `PLTE+tRNS`）在微信真机底层解码异常 | 所有 PNG 必须导出为标准 32-bit TrueColor RGBA（Color Type 6，无 `PLTE`/`tRNS`）；如需瘦身，量化后先 `.convert('RGBA')` 并归零透明像素 RGB 再保存 |
 | **微信主包暴涨超 4 MB** | Cocos Creator 3.8.8 以 `settings/v2/packages/builder.json` 的 `bundleConfig` 为准，仅写旧版 `.meta` 字段会回退进主包 | 已在 `builder.json` 全局配置 `wechatgame.compressionType = "subpackage"`；新分包建好后务必检查构建产物 `game.json` |
 | **真机上下出现半透明暗色蒙层（网页正常）** | 微信 WebGL1 下 `Mask.Type.GRAPHICS_RECT` 模板裁剪可能导致明暗分界异常 | `WorldMapView` 全屏视口**不挂 Mask**；`StarMapScrollView` 也仅在 5+ 星域需滚动时才挂 `Mask` |
