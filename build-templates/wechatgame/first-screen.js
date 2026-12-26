@@ -439,8 +439,9 @@ function tick() {
     });
 }
 
-function end() {
-    return setProgress(1).then(() => {
+function end(finalProgress) {
+    const p = typeof finalProgress === 'number' ? finalProgress : 1;
+    return setProgress(p).then(() => {
         cancelAnimationFrame(rafHandle);
         gl.useProgram(null);
         gl.bindTexture(gl.TEXTURE_2D, null);

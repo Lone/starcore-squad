@@ -58,6 +58,32 @@ firstScreen.start('<%= alpha %>', '<%= antialias %>', '<%= useWebgl2 %>').then((
     console.error(err);
 });
 
+function preloadLobbySubpackage() {
+    return new Promise((resolve) => {
+        if (typeof wx === 'undefined' || typeof wx.loadSubpackage !== 'function') {
+            resolve();
+            return;
+        }
+        let settled = false;
+        const done = () => {
+            if (settled) return;
+            settled = true;
+            resolve();
+        };
+        const timer = setTimeout(done, 4000);
+        try {
+            wx.loadSubpackage({
+                name: 'lobby',
+                success: () => { clearTimeout(timer); done(); },
+                fail: () => { clearTimeout(timer); done(); },
+            });
+        } catch (e) {
+            clearTimeout(timer);
+            done();
+        }
+    });
+}
+
 function onApplicationCreated(application) {
     return System.import('cc').then((module) => {
         return firstScreen.setProgress(0.6).then(() => Promise.resolve(module));
@@ -65,7 +91,11 @@ function onApplicationCreated(application) {
         require('./engine-adapter');
         return application.init(cc);
     }).then(() => {
-        return firstScreen.end().then(() => application.start());
+        return preloadLobbySubpackage();
+    }).then(() => {
+        return firstScreen.setProgress(0.86);
+    }).then(() => {
+        return firstScreen.end(0.88).then(() => application.start());
     });
 }
 

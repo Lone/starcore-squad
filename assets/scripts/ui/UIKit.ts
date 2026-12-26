@@ -73,17 +73,22 @@ class UIKitImpl {
     private fontTargets: FontTarget[] = [];
     private loaded = false;
 
-    public async loadAll(): Promise<void> {
-        const keys = Object.keys(SKIN_INSETS) as UISkinKey[];
+    public async loadSubset(keys: UISkinKey[], includeFonts = false): Promise<void> {
+        const pendingKeys = keys.filter((k) => !this.frames.has(k));
+        const pendingFonts = includeFonts ? FONT_KEYS.filter((k) => !this.fonts.has(k)) : [];
+        if (pendingKeys.length === 0 && pendingFonts.length === 0) {
+            return;
+        }
+
         const [skinResults, fontResults] = await Promise.all([
             Promise.all(
-                keys.map(async (key) => {
+                pendingKeys.map(async (key) => {
                     const sf = await BundleLoader.loadSpriteFrame('lobby', getSkinBundlePath(key));
                     return { key, sf };
                 })
             ),
             Promise.all(
-                FONT_KEYS.map(async (key) => {
+                pendingFonts.map(async (key) => {
                     const f = await BundleLoader.loadFont('lobby', `fonts/${key}`);
                     return { key, f };
                 })
@@ -109,6 +114,10 @@ class UIKitImpl {
         this.loaded = this.frames.size > 0;
         this.refreshAllTargets();
         this.refreshAllFontTargets();
+    }
+
+    public async loadAll(): Promise<void> {
+        return this.loadSubset(Object.keys(SKIN_INSETS) as UISkinKey[], true);
     }
 
     public getFrame(key: UISkinKey): SpriteFrame | null {

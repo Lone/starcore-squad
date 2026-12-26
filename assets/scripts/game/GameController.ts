@@ -80,6 +80,12 @@ export class GameController extends Component {
     private rankLayer!: Node;
     private playLayer!: Node;
     private modalLayer!: Node;
+    private bootOverlayNode: Node | null = null;
+    private bootOverlayOpacity: UIOpacity | null = null;
+    private bootProgressGfx: Graphics | null = null;
+    private bootProgress = 0;
+    private bootTargetProgress = 0;
+    private bootFadingOut = false;
 
     // 资源缓存
     private bgFrames: Record<string, SpriteFrame> = {};
@@ -247,10 +253,11 @@ export class GameController extends Component {
             rootTf.setContentSize(this.fullWidth, this.fullHeight);
         }
         const bgNode = createUINode('GlobalBg', this.rootNode, this.fullWidth, this.fullHeight);
-        drawRoundRect(bgNode, this.fullWidth, this.fullHeight, 0, '#0B1228');
+        drawRoundRect(bgNode, this.fullWidth, this.fullHeight, 0, '#0D1B3E');
 
         AudioManager.init(this.rootNode);
         this.buildHomeLayer();
+        this.homeLayer.active = false;
         this.starMapLayer = createUINode('StarMapLayer', this.rootNode, this.fullWidth, this.fullHeight);
         this.starMapLayer.active = false;
         this.selectLayer = createUINode('LevelSelectLayer', this.rootNode, this.fullWidth, this.fullHeight);
@@ -264,6 +271,7 @@ export class GameController extends Component {
         this.buildPlayLayer();
         this.modalLayer = createUINode('ModalLayer', this.rootNode, this.fullWidth, this.fullHeight);
         this.modalLayer.active = false;
+        this.buildBootOverlay();
         this.buildToastLayer();
 
         // 后台静默同步已授权微信头像/昵称（未授权不弹窗）
@@ -271,17 +279,52 @@ export class GameController extends Component {
             if (prof) GameState.instance.setUserProfile(prof.nickName, prof.avatarUrl);
         });
 
-        if (!GameState.instance.save.tutorialCompleted) {
-            this.startTutorialLevel();
-        } else {
-            this.showHome();
-        }
-        void this.loadAssetsAsync();
+        void this.bootstrapAndLoadAssets();
     }
 
-    private async loadAssetsAsync(): Promise<void> {
-        await BundleLoader.preloadAll();
+    private buildBootOverlay(): void {
+        const layer = createUINode('BootOverlayLayer', this.rootNode, this.fullWidth, this.fullHeight);
+        drawRoundRect(layer, this.fullWidth, this.fullHeight, 0, '#0D1B3E');
+        layer.on(Input.EventType.TOUCH_START, () => {
+            // 吞掉启动过渡期间的误触点击
+        });
 
+        const barW = Math.round(this.fullWidth * 0.54);
+        const barH = 8;
+        const barNode = createUINode('BootProgressBar', layer, barW + 8, barH + 8);
+        barNode.setPosition(0, Math.round(-this.fullHeight * 0.34));
+        this.bootProgressGfx = barNode.addComponent(Graphics);
+
+        this.bootOverlayNode = layer;
+        this.bootOverlayOpacity = layer.addComponent(UIOpacity);
+        this.bootOverlayOpacity.opacity = 255;
+        this.bootProgress = WechatAdapter.isWechat ? 0.88 : 0.35;
+        this.bootTargetProgress = WechatAdapter.isWechat ? 0.96 : 0.88;
+        this.bootFadingOut = false;
+        this.drawBootProgress(this.bootProgress);
+    }
+
+    private drawBootProgress(ratio: number): void {
+        const g = this.bootProgressGfx;
+        if (!g || !g.isValid) return;
+        const r = Math.max(0, Math.min(1, ratio));
+        const barW = Math.round(this.fullWidth * 0.54);
+        const barH = 8;
+        const halfW = barW / 2;
+        const halfH = barH / 2;
+        g.clear();
+        g.fillColor = new Color(26, 48, 92, 255);
+        g.rect(-halfW, -halfH, barW, barH);
+        g.fill();
+        if (r > 0.001) {
+            g.fillColor = new Color(56, 189, 248, 255);
+            g.rect(-halfW, -halfH, barW * r, barH);
+            g.fill();
+        }
+    }
+
+    private async bootstrapAndLoadAssets(): Promise<void> {
+        const needsTutorial = !GameState.instance.save.tutorialCompleted;
         const homeIconKeys = [
             'icon_settings',
             'icon_star',
@@ -290,72 +333,129 @@ export class GameController extends Component {
             'icon_codex',
             'icon_supply',
             'icon_rank',
-            'icon_lock',
         ];
+        const homeSkinKeys: UISkinKey[] = needsTutorial
+            ? [
+                'home_btn_round',
+                'home_progress_pill',
+                'home_btn_start',
+                'home_btn_endless',
+                'home_nav_bar',
+                'btn_primary',
+                'btn_secondary',
+                'btn_purple',
+                'btn_success',
+                'btn_disabled',
+                'panel_modal',
+                'pill_hud',
+            ]
+            : [
+                'home_btn_round',
+                'home_progress_pill',
+                'home_btn_start',
+                'home_btn_endless',
+                'home_nav_bar',
+            ];
+
+        // 阶段一：仅加载首页必需资源（带 4 秒兜底超时，防止弱网/异常阻塞启动）
+        const phase1 = (async () => {
+            await BundleLoader.loadBundle('lobby').catch(() => null);
+            const [mascot, titleLogo, homeBg, bgOre, ...restIcons] = await Promise.all([
+                BundleLoader.loadSpriteFrame('lobby', 'mascot_robot'),
+                BundleLoader.loadSpriteFrame('lobby', 'title_logo'),
+                BundleLoader.loadSpriteFrame('lobby', 'bg_home'),
+                needsTutorial ? BundleLoader.loadSpriteFrame('gameplay', 'bg_ore') : Promise.resolve(null),
+                ...homeIconKeys.map((k) => BundleLoader.loadSpriteFrame('lobby', `ui/icons/${k}`)),
+                UIKit.loadSubset(homeSkinKeys, true),
+            ]);
+
+            homeIconKeys.forEach((k, idx) => {
+                const sf = restIcons[idx] as SpriteFrame | null;
+                if (sf) this.homeIconFrames[k] = sf;
+            });
+            this.refreshHomeIconBindings();
+
+            if (mascot) {
+                this.mascotSf = mascot;
+                if (this.homeMascotSprite && this.homeMascotSprite.isValid) {
+                    this.homeMascotSprite.spriteFrame = mascot;
+                    const orig = mascot.originalSize;
+                    // 主角与紧凑圆台一体居中展示，保持比例清晰
+                    const sc = Math.min(470 / Math.max(1, orig.width), 440 / Math.max(1, orig.height));
+                    const tf = this.homeMascotNode.getComponent(UITransform);
+                    if (tf) {
+                        tf.setContentSize(Math.round(orig.width * sc), Math.round(orig.height * sc));
+                    }
+                    this.homeMascotNode.active = true;
+                }
+            }
+            if (titleLogo && this.homeTitleLogoSprite && this.homeTitleLogoSprite.isValid) {
+                this.homeTitleLogoSprite.spriteFrame = titleLogo;
+                const orig = titleLogo.originalSize;
+                const scale = Math.min(540 / Math.max(1, orig.width), 210 / Math.max(1, orig.height));
+                const tf = this.homeTitleLogoNode.getComponent(UITransform);
+                if (tf) {
+                    tf.setContentSize(Math.round(orig.width * scale), Math.round(orig.height * scale));
+                }
+                this.homeTitleLogoNode.active = true;
+                if (this.homeTitleFallbackNode && this.homeTitleFallbackNode.isValid) {
+                    this.homeTitleFallbackNode.active = false;
+                }
+            }
+            if (homeBg) this.homeBgSf = homeBg;
+            if (bgOre) this.bgFrames['bg_ore'] = bgOre;
+            this.applyHomeBackground();
+        })();
+
+        const timeout = new Promise<void>((resolve) => {
+            setTimeout(resolve, 4000);
+        });
+        await Promise.race([phase1, timeout]);
+
+        if (needsTutorial) {
+            this.startTutorialLevel();
+        } else {
+            this.showHome();
+        }
+
+        this.bootProgress = 1;
+        this.bootTargetProgress = 1;
+        this.drawBootProgress(1);
+        this.bootFadingOut = true;
+
+        // 阶段二：后台静默预加载星域页、局内背景、音频与其余皮肤
+        void this.loadSecondaryAssetsAsync();
+    }
+
+    private async loadSecondaryAssetsAsync(): Promise<void> {
+        await BundleLoader.preloadAll();
 
         const planetKeys = STAR_MAP_NODES.map((n) => n.planetAssetKey);
-        const [mascot, titleLogo, homeBg, starMapBg, bgOre, bgCyber, bgLab, bgFortress, ...restFrames] = await Promise.all([
-            BundleLoader.loadSpriteFrame('lobby', 'mascot_robot'),
-            BundleLoader.loadSpriteFrame('lobby', 'title_logo'),
-            BundleLoader.loadSpriteFrame('lobby', 'bg_home'),
+        const [starMapBg, iconLock, bgOre, bgCyber, bgLab, bgFortress, ...planetFrames] = await Promise.all([
             BundleLoader.loadSpriteFrame('lobby', 'starmap/bg_starmap'),
+            BundleLoader.loadSpriteFrame('lobby', 'ui/icons/icon_lock'),
             BundleLoader.loadSpriteFrame('gameplay', 'bg_ore'),
             BundleLoader.loadSpriteFrame('gameplay', 'bg_cyber'),
             BundleLoader.loadSpriteFrame('gameplay', 'bg_lab'),
             BundleLoader.loadSpriteFrame('gameplay', 'bg_fortress'),
-            ...homeIconKeys.map((k) => BundleLoader.loadSpriteFrame('lobby', `ui/icons/${k}`)),
             ...planetKeys.map((k) => BundleLoader.loadSpriteFrame('lobby', `starmap/${k}`)),
             UIKit.loadAll(),
         ]);
 
-        homeIconKeys.forEach((k, idx) => {
-            const sf = restFrames[idx] as SpriteFrame | null;
-            if (sf) this.homeIconFrames[k] = sf;
-        });
+        if (iconLock) this.homeIconFrames['icon_lock'] = iconLock;
         planetKeys.forEach((k, idx) => {
-            const sf = restFrames[homeIconKeys.length + idx] as SpriteFrame | null;
+            const sf = planetFrames[idx] as SpriteFrame | null;
             if (sf) this.starMapPlanetFrames[k] = sf;
         });
         if (starMapBg) this.starMapBgSf = starMapBg;
-        this.refreshHomeIconBindings();
-        if (GameState.instance.phase === 'starmap') {
-            this.rebuildStarMapUI();
-        }
-
-        if (mascot) {
-            this.mascotSf = mascot;
-            if (this.homeMascotSprite && this.homeMascotSprite.isValid) {
-                this.homeMascotSprite.spriteFrame = mascot;
-                const orig = mascot.originalSize;
-                // 主角与紧凑圆台一体居中展示，保持比例清晰
-                const sc = Math.min(470 / Math.max(1, orig.width), 440 / Math.max(1, orig.height));
-                const tf = this.homeMascotNode.getComponent(UITransform);
-                if (tf) {
-                    tf.setContentSize(Math.round(orig.width * sc), Math.round(orig.height * sc));
-                }
-                this.homeMascotNode.active = true;
-            }
-        }
-        if (titleLogo && this.homeTitleLogoSprite && this.homeTitleLogoSprite.isValid) {
-            this.homeTitleLogoSprite.spriteFrame = titleLogo;
-            const orig = titleLogo.originalSize;
-            const scale = Math.min(540 / Math.max(1, orig.width), 210 / Math.max(1, orig.height));
-            const tf = this.homeTitleLogoNode.getComponent(UITransform);
-            if (tf) {
-                tf.setContentSize(Math.round(orig.width * scale), Math.round(orig.height * scale));
-            }
-            this.homeTitleLogoNode.active = true;
-            if (this.homeTitleFallbackNode && this.homeTitleFallbackNode.isValid) {
-                this.homeTitleFallbackNode.active = false;
-            }
-        }
-        if (homeBg) this.homeBgSf = homeBg;
         if (bgOre) this.bgFrames['bg_ore'] = bgOre;
         if (bgCyber) this.bgFrames['bg_cyber'] = bgCyber;
         if (bgLab) this.bgFrames['bg_lab'] = bgLab;
         if (bgFortress) this.bgFrames['bg_fortress'] = bgFortress;
 
-        this.applyHomeBackground();
+        if (GameState.instance.phase === 'starmap') {
+            this.rebuildStarMapUI();
+        }
         if (GameState.instance.phase === 'select' && this.selectBgSprite && this.selectBgSprite.isValid) {
             const sc = getSceneById(this.selectedSceneId);
             this.applySceneBackground(this.selectBgSprite, this.selectBgOverlay, sc.id, sc.tintAlpha);
@@ -4468,6 +4568,27 @@ export class GameController extends Component {
 
     protected update(dt: number): void {
         this.animTime += dt;
+
+        if (this.bootOverlayNode && this.bootOverlayNode.isValid && this.bootOverlayNode.active) {
+            if (this.bootFadingOut) {
+                if (this.bootOverlayOpacity && this.bootOverlayOpacity.isValid) {
+                    const nextOp = this.bootOverlayOpacity.opacity - Math.round(dt * 1400);
+                    if (nextOp <= 0) {
+                        this.bootOverlayOpacity.opacity = 0;
+                        this.bootOverlayNode.active = false;
+                        this.bootFadingOut = false;
+                    } else {
+                        this.bootOverlayOpacity.opacity = nextOp;
+                    }
+                } else {
+                    this.bootOverlayNode.active = false;
+                    this.bootFadingOut = false;
+                }
+            } else if (this.bootProgress < this.bootTargetProgress) {
+                this.bootProgress = Math.min(this.bootTargetProgress, this.bootProgress + dt * 0.45);
+                this.drawBootProgress(this.bootProgress);
+            }
+        }
 
         if (this.toastTimer > 0) {
             this.toastTimer -= dt;
