@@ -84,6 +84,9 @@ export class WorldMapView {
     private animTime = 0;
     private disposed = false;
     private pressedNode: LevelNodeRuntime | null = null;
+    private activeTouchId: number | null = null;
+    private activeTouches = new Map<number, Vec2>();
+    private multiTouchActive = false;
 
     constructor(
         parent: Node,
@@ -409,6 +412,9 @@ export class WorldMapView {
             // 直接挂在节点自身利用 Cocos 原生 UI 射线命中，并允许冒泡至 viewport 支持节点上起手拖动
             holder.on(Node.EventType.TOUCH_START, (e: EventTouch) => {
                 e.preventSwallow = true;
+                const all = typeof e.getAllTouches === 'function' ? e.getAllTouches() : null;
+                if (all && all.length > 1) return;
+                if (!all && (this.activeTouchId !== null || this.activeTouches.size > 0)) return;
                 this.pressedNode = rt;
                 rt.node.setScale(0.92, 0.92, 1);
             });
@@ -483,20 +489,63 @@ export class WorldMapView {
         });
     }
 
+    private cancelPressedNode(): void {
+        if (this.pressedNode && this.pressedNode.node.isValid) {
+            this.pressedNode.node.setScale(1, 1, 1);
+        }
+        this.pressedNode = null;
+    }
+
     private bindTouchHandlers(): void {
         this.viewportNode.on(Node.EventType.TOUCH_START, (e: EventTouch) => {
-            this.dragging = true;
-            this.dragMoved = false;
-            this.focusing = false;
-            this.velX = 0;
-            this.velY = 0;
-            e.getUILocation(this.dragStartUi);
-            this.lastTouchUi.set(this.dragStartUi);
+            const id = e.getID();
+            const loc = e.getUILocation();
+
+            // 异常丢失 TOUCH_END/CANCEL 后的兜底清理
+            const all = typeof e.getAllTouches === 'function' ? e.getAllTouches() : null;
+            if (all && all.length === 1 && all[0].getID() === id) {
+                this.activeTouches.clear();
+                this.activeTouchId = null;
+                this.multiTouchActive = false;
+            }
+
+            this.activeTouches.set(id, new Vec2(loc.x, loc.y));
+
+            if (this.activeTouchId === null) {
+                this.activeTouchId = id;
+                this.multiTouchActive = this.activeTouches.size > 1;
+                this.dragging = true;
+                this.dragMoved = this.multiTouchActive;
+                this.focusing = false;
+                this.velX = 0;
+                this.velY = 0;
+                this.dragStartUi.set(loc);
+                this.lastTouchUi.set(loc);
+                if (this.multiTouchActive) {
+                    this.cancelPressedNode();
+                }
+            } else if (id !== this.activeTouchId) {
+                // 第二指落下时锁定主触点，不覆盖 lastTouchUi/dragStartUi，避免画面跳变与误触
+                this.multiTouchActive = true;
+                this.dragMoved = true;
+                this.velX = 0;
+                this.velY = 0;
+                this.cancelPressedNode();
+            }
         });
 
         this.viewportNode.on(Node.EventType.TOUCH_MOVE, (e: EventTouch) => {
-            if (!this.dragging) return;
+            const id = e.getID();
             const loc = e.getUILocation();
+            const stored = this.activeTouches.get(id);
+            if (stored) {
+                stored.set(loc.x, loc.y);
+            } else {
+                this.activeTouches.set(id, new Vec2(loc.x, loc.y));
+            }
+
+            if (!this.dragging || id !== this.activeTouchId) return;
+
             const dx = loc.x - this.lastTouchUi.x;
             const dy = loc.y - this.lastTouchUi.y;
             this.lastTouchUi.set(loc);
@@ -505,10 +554,7 @@ export class WorldMapView {
                 const total = Math.hypot(loc.x - this.dragStartUi.x, loc.y - this.dragStartUi.y);
                 if (total > 14) {
                     this.dragMoved = true;
-                    if (this.pressedNode && this.pressedNode.node.isValid) {
-                        this.pressedNode.node.setScale(1, 1, 1);
-                    }
-                    this.pressedNode = null;
+                    this.cancelPressedNode();
                 }
             }
             if (this.dragMoved) {
@@ -516,18 +562,58 @@ export class WorldMapView {
                 this.camX = clamped.x;
                 this.camY = clamped.y;
                 this.mapContainer.setPosition(this.camX, this.camY);
-                this.velX = this.velX * 0.45 + dx * 32;
-                this.velY = this.velY * 0.45 + dy * 32;
+                if (this.activeTouches.size > 1) {
+                    this.velX = 0;
+                    this.velY = 0;
+                } else {
+                    this.velX = this.velX * 0.45 + dx * 32;
+                    this.velY = this.velY * 0.45 + dy * 32;
+                }
             }
         });
 
         const finishTouch = (e: EventTouch, isCancel: boolean) => {
-            if (!this.dragging) return;
+            const id = e.getID();
+            this.activeTouches.delete(id);
+
+            if (id !== this.activeTouchId) {
+                if (this.activeTouches.size === 0) {
+                    this.activeTouchId = null;
+                    this.dragging = false;
+                    this.multiTouchActive = false;
+                    this.cancelPressedNode();
+                }
+                return;
+            }
+
+            // 主触点抬起但仍有其他触点在屏幕上时，无缝交接给剩余触点并重设锚点
+            if (this.activeTouches.size > 0) {
+                const nextEntry = this.activeTouches.entries().next().value as [number, Vec2];
+                this.activeTouchId = nextEntry[0];
+                this.lastTouchUi.set(nextEntry[1]);
+                this.dragStartUi.set(nextEntry[1]);
+                this.dragMoved = true;
+                this.velX = 0;
+                this.velY = 0;
+                this.cancelPressedNode();
+                return;
+            }
+
+            const wasMultiTouch = this.multiTouchActive;
+            this.activeTouchId = null;
+            this.multiTouchActive = false;
+
+            if (!this.dragging) {
+                this.cancelPressedNode();
+                return;
+            }
             this.dragging = false;
             const tapped = this.pressedNode;
-            this.pressedNode = null;
-            if (tapped && tapped.node.isValid) {
-                tapped.node.setScale(1, 1, 1);
+            this.cancelPressedNode();
+            if (wasMultiTouch) {
+                this.velX = 0;
+                this.velY = 0;
+                return;
             }
             if (!isCancel && !this.dragMoved) {
                 this.velX = 0;
@@ -841,6 +927,10 @@ export class WorldMapView {
     public dispose(): void {
         this.disposed = true;
         this.pressedNode = null;
+        this.activeTouches.clear();
+        this.activeTouchId = null;
+        this.multiTouchActive = false;
+        this.dragging = false;
         this.tileSprites = [];
         this.nodeRuntimes = [];
         this.nodeMap.clear();

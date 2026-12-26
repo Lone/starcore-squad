@@ -135,7 +135,12 @@ export class GameController extends Component {
     private starMapPlanetFrames: Record<string, SpriteFrame> = {};
     private starMapSelectedId: SceneId = 'star_mine';
     private starMapSelectedUnlocked = true;
-    private starMapParallax = new ParallaxController();
+    private starMapParallax = new ParallaxController({
+        maxTiltRange: 0.24,
+        smoothLambda: 10.5,
+        recenterLambda: 0.06,
+        deadzone: 0.008,
+    });
     private starMapBgImgNode: Node | null = null;
     private starMapAmbientNode: Node | null = null;
     private starMapMeteorNode: Node | null = null;
@@ -931,7 +936,7 @@ export class GameController extends Component {
         }> = [
             {
                 name: 'OpenSelectBtn',
-                label: '星区',
+                label: '星域',
                 iconKey: 'icon_planet',
                 fallbackIcon: 'planet',
                 color: '#38BDF8',
@@ -1185,8 +1190,8 @@ export class GameController extends Component {
         this.starMapThumbPopTimer = 0;
         const gs = GameState.instance;
 
-        // 背景（深空星云 + 螺旋星系 + 底部蓝星地平线；额外放大 1.10x 作为重力视差 Overscan 防露黑边）
-        const bgScale = Math.max(this.fullWidth / DESIGN_WIDTH, this.fullHeight / DESIGN_HEIGHT) * 1.1;
+        // 背景（深空星云 + 螺旋星系 + 底部蓝星地平线；额外放大 1.22x 作为重力视差 Overscan 防露黑边）
+        const bgScale = Math.max(this.fullWidth / DESIGN_WIDTH, this.fullHeight / DESIGN_HEIGHT) * 1.22;
         const bgImg = createUINode('StarMapBgImg', this.starMapLayer, Math.ceil(DESIGN_WIDTH * bgScale), Math.ceil(DESIGN_HEIGHT * bgScale));
         this.starMapBgImgNode = bgImg;
         const bgSp = bgImg.addComponent(Sprite);
@@ -1217,8 +1222,8 @@ export class GameController extends Component {
         };
         for (let i = 0; i < 30; i++) {
             this.starMapStars.push({
-                x: (seedRand(i, 1) - 0.5) * (this.fullWidth - 40),
-                y: (seedRand(i, 2) - 0.5) * (this.fullHeight - 100),
+                x: (seedRand(i, 1) - 0.5) * (this.fullWidth + 80),
+                y: (seedRand(i, 2) - 0.5) * (this.fullHeight + 60),
                 r: 1.4 + seedRand(i, 3) * 2.1,
                 phase: seedRand(i, 4) * Math.PI * 2,
                 speed: 1.8 + seedRand(i, 5) * 2.6,
@@ -1619,10 +1624,10 @@ export class GameController extends Component {
             });
 
             const depthMap: Record<string, number> = {
-                star_mine: 1.1,
-                cyber_city: 0.95,
-                deep_lab: 0.88,
-                star_fortress: 1.08,
+                star_mine: 1.24,
+                cyber_city: 0.96,
+                deep_lab: 0.80,
+                star_fortress: 1.18,
             };
             this.starMapNodeRefs[cfg.sceneId] = {
                 holderNode: holder,
@@ -4279,8 +4284,8 @@ export class GameController extends Component {
         }
 
         // 2) 缓慢漂移的宇宙微尘光斑
-        const hw = this.fullWidth * 0.5 + 16;
-        const hh = this.fullHeight * 0.5 + 16;
+        const hw = this.fullWidth * 0.5 + 44;
+        const hh = this.fullHeight * 0.5 + 36;
         for (const m of this.starMapMotes) {
             const rawX = ((m.x + t * m.vx + hw) % (hw * 2) + hw * 2) % (hw * 2) - hw;
             const rawY = ((m.y + t * m.vy + hh) % (hh * 2) + hh * 2) % (hh * 2) - hh;
@@ -4631,16 +4636,16 @@ export class GameController extends Component {
             const p = this.starMapParallax.step(dt);
 
             if (this.starMapBgImgNode && this.starMapBgImgNode.isValid) {
-                this.starMapBgImgNode.setPosition(-p.x * 26, -p.y * 20);
+                this.starMapBgImgNode.setPosition(-p.x * 58, -p.y * 44);
             }
             if (this.starMapAmbientNode && this.starMapAmbientNode.isValid) {
-                this.starMapAmbientNode.setPosition(-p.x * 15, -p.y * 11);
+                this.starMapAmbientNode.setPosition(-p.x * 34, -p.y * 26);
             }
             if (this.starMapMeteorNode && this.starMapMeteorNode.isValid) {
-                this.starMapMeteorNode.setPosition(-p.x * 18, -p.y * 14);
+                this.starMapMeteorNode.setPosition(-p.x * 42, -p.y * 32);
             }
             if (this.starMapRouteParallaxNode && this.starMapRouteParallaxNode.isValid) {
-                this.starMapRouteParallaxNode.setPosition(p.x * 7.0, p.y * 5.2);
+                this.starMapRouteParallaxNode.setPosition(p.x * 16, p.y * 12);
             }
 
             this.drawStarMapAmbientFx(t);
@@ -4652,12 +4657,17 @@ export class GameController extends Component {
                 if (!ref) continue;
                 if (ref.holderNode && ref.holderNode.isValid) {
                     ref.holderNode.setPosition(
-                        ref.holderBaseX + p.x * 9.5 * ref.depthFactor,
-                        ref.holderBaseY + p.y * 7.0 * ref.depthFactor
+                        ref.holderBaseX + p.x * 22 * ref.depthFactor,
+                        ref.holderBaseY + p.y * 16 * ref.depthFactor
                     );
                 }
                 const bob = Math.sin(t * ref.floatSpeed + ref.floatPhase) * 4.2;
-                ref.planetNode.setPosition(0, ref.baseY + bob);
+                const planetPx = p.x * 5.5 * ref.depthFactor;
+                const planetPy = p.y * 4.0 * ref.depthFactor;
+                ref.planetNode.setPosition(planetPx, ref.baseY + bob + planetPy);
+                if (ref.auraNode && ref.auraNode.isValid) {
+                    ref.auraNode.setPosition(-p.x * 3.0 * ref.depthFactor, ref.baseY - p.y * 2.2 * ref.depthFactor);
+                }
                 const auraPulse = 0.8 + 0.2 * Math.sin(t * ref.floatSpeed * 0.9 + ref.floatPhase);
                 if (ref.auraOpacity && ref.auraOpacity.isValid) {
                     const isUnlocked = GameState.instance.isSceneUnlocked(cfg.sceneId);
@@ -4668,8 +4678,8 @@ export class GameController extends Component {
                     ref.planetNode.setScale(s, s, 1);
                     const hs = 1 + Math.sin(t * 2.6) * 0.032;
                     ref.haloNode.setScale(hs, hs, 1);
-                    ref.haloNode.setPosition(0, ref.baseY + bob * 0.55);
-                    ref.orbitRingNode.setPosition(0, ref.baseY + bob * 0.55);
+                    ref.haloNode.setPosition(planetPx * 0.65, ref.baseY + bob * 0.55 + planetPy * 0.65);
+                    ref.orbitRingNode.setPosition(planetPx * 0.85, ref.baseY + bob * 0.55 + planetPy * 0.85);
                     ref.orbitRingNode.angle = (t * 22) % 360;
                 }
             }

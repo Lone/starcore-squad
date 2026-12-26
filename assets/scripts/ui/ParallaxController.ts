@@ -69,9 +69,9 @@ export class ParallaxController {
                 const h = window.innerHeight || 1;
                 const nx = ((Number(e?.clientX) || w * 0.5) / w) * 2 - 1;
                 const ny = ((Number(e?.clientY) || h * 0.5) / h) * 2 - 1;
-                this.targetX = Math.max(-1, Math.min(1, nx * 0.85));
+                this.targetX = Math.max(-1, Math.min(1, nx));
                 // 向上移动鼠标对应手机抬头
-                this.targetY = Math.max(-1, Math.min(1, -ny * 0.85));
+                this.targetY = Math.max(-1, Math.min(1, -ny));
                 this.hasRealInput = true;
             };
             this.pointerLeaveHandler = () => {
