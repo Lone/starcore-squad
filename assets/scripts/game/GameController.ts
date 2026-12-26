@@ -724,7 +724,7 @@ export class GameController extends Component {
         slGfx.moveTo(204, 0);
         slGfx.lineTo(292, 0);
         slGfx.stroke();
-        const sloganLbl = createLabel('BrandSlogan', sloganRow, '收集星核，修复母星，拯救世界', 22, '#E2F1FF', true, 376, 34);
+        const sloganLbl = createLabel('BrandSlogan', sloganRow, '调度机甲小队，横扫深空晶核', 22, '#E2F1FF', true, 376, 34);
         sloganLbl.enableShadow = true;
         sloganLbl.shadowColor = new Color(6, 16, 40, 220);
         sloganLbl.shadowOffset = new Vec2(0, -1.5);
