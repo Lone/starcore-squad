@@ -30,7 +30,7 @@
   "packages": {
     "wechatgame": {
       "orientation": "portrait",
-      "appid": "wx962575936aaeb4b1",
+      "appid": "wxbfcbf6f8f1e56ec6",
       "buildOpenDataContextTemplate": "",
       "separateEngine": true,
       "highPerformanceMode": false

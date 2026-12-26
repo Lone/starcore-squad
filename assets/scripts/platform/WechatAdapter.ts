@@ -15,8 +15,8 @@ export const SHARE_IMAGE_WIN = 'share/share_win.jpg';
 export const SHARE_IMAGE_FAIL = 'share/share_fail.jpg';
 // 链路②（openlink 跳页面）在鸿蒙微信上返回 -3 / -10000400，保留仅作后台对照记录
 export const GAME_CLUB_OPENLINK =
-    '-SSEykJvFV3pORt5kTNpSxIZ37H028WmeihIBM1CWWStkFB7hGjCTIPS6-Ab7fmcPLj1qDHXHNhlUDQoVZcZiRLSN76em-c7F6dlRcWyKyXzs8Gs0EKMH6XKwQ3TuEslqiiKoPfdF3gfzJ5tEUQYzoaE1N55nk8fCkwC-PMFDG-nK_uujh4FsKS9kr76V7-y3ZmB2Mq6Gu-h9R_bBKmk5VlqAw9CN8oM4HYiqYLy3lp3aEI4t14fAcEBfJjcnmNKdn18_YyxfM4xwjOrUmMd8JiAU3jbqUtP9u-NFRyJo0XrfjXhumOzeoP5bRGfSC7KsLY8IWIV09sMeRF8pyN6Gg';
-export const GAME_CLUB_CONTENT = '来自《星核奇兵》，收集星核，修复母星，拯救世界！一起来闯关吧！';
+    '-SSEykJvFV3pORt5kTNpSz1A9_CClIuWWQatIl9SYJaH9DGqH8PM1kEkVkP1-Sh9rNME4D0OT1dIdPH-CADz1s98JjyZxX-7YjGcOqB8Oe8usfnJIVipjwdXQ1BKvUcdlOjrhAHSmudeZrYiqOuynIcKo7XAdR8o6rvAgQx0QyJT0CtE-D4Yt-DcHLdnHdILH6LxycFMUsW9KShqZfefdPBEEvt_HObhwxTKDDCxF0Yp5p3iwG9jeaWYRYOFLWaNiJs4t_liscfoE--kH1C8PT3eMEHrcNgIRxygJAhNqGf7JGaWmcW8NMl61-L2xf4kuuQE1_fB3bukKX50JziAnw';
+export const GAME_CLUB_CONTENT = '来自《星河奇兵》，收集星核，修复母星，拯救世界！一起来闯关吧！';
 
 export interface SharePayload {
     title: string;
@@ -181,7 +181,7 @@ class WechatAdapterImpl {
                 wx.onShareAppMessage(() => {
                     this.logShare('PASSIVE_TRIGGER');
                     return {
-                        title: '《星核奇兵》收集星核，修复母星，拯救世界！',
+                        title: '《星河奇兵》收集星核，修复母星，拯救世界！',
                         imageUrl: SHARE_IMAGE_WIN,
                     };
                 });
@@ -527,12 +527,12 @@ class WechatAdapterImpl {
 
     public getAppId(): string {
         if (!this.isWechat || typeof wx.getAccountInfoSync !== 'function') {
-            return 'wx962575936aaeb4b1';
+            return 'wxbfcbf6f8f1e56ec6';
         }
         try {
-            return wx.getAccountInfoSync()?.miniProgram?.appId || 'wx962575936aaeb4b1';
+            return wx.getAccountInfoSync()?.miniProgram?.appId || 'wxbfcbf6f8f1e56ec6';
         } catch {
-            return 'wx962575936aaeb4b1';
+            return 'wxbfcbf6f8f1e56ec6';
         }
     }
 }

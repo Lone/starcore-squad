@@ -704,7 +704,7 @@ export class GameController extends Component {
         // 主标题 Logo（优先显示 3D title_logo.png，未加载前文字兜底）
         this.homeTitleFallbackNode = createUINode('HomeTitleFallback', this.homeLayer, 560, 120);
         this.homeTitleFallbackNode.setPosition(0, titleY);
-        createLabel('BrandTitle', this.homeTitleFallbackNode, '星核奇兵', UITokens.fontSize.title, Colors.textMain, true, 540, 96);
+        createLabel('BrandTitle', this.homeTitleFallbackNode, '星河奇兵', UITokens.fontSize.title, Colors.textMain, true, 540, 96);
 
         this.homeTitleLogoNode = createUINode('HomeTitleLogo', this.homeLayer, 540, 210);
         this.homeTitleLogoNode.setPosition(0, titleY);
@@ -3427,7 +3427,7 @@ export class GameController extends Component {
             if (this.tutorialPointerNode) this.tutorialPointerNode.active = false;
             this.showHome();
             this.showStoryModal();
-            this.showToast('教学完成！欢迎加入星核奇兵', 2.8);
+            this.showToast('教学完成！欢迎加入星河奇兵', 2.8);
             return;
         }
 
@@ -3671,16 +3671,16 @@ export class GameController extends Component {
 
     private buildShareTitle(kind: 'win' | 'fail'): string {
         const ses = this.session;
-        if (!ses) return '《星核奇兵》收集星核，修复母星，拯救世界！';
+        if (!ses) return '《星河奇兵》收集星核，修复母星，拯救世界！';
         const gs = GameState.instance;
         if (kind === 'win') {
             return ses.mode === 'endless'
-                ? `我在《星核奇兵》无尽裂隙打通第${ses.levelOrWave}波，最高纪录第${gs.save.endlessBestWave}波！`
-                : `我已通关《星核奇兵》第${ses.levelOrWave}关「${ses.patternName}」，搬回${this.board.totalWork}颗星核！`;
+                ? `我在《星河奇兵》无尽裂隙打通第${ses.levelOrWave}波，最高纪录第${gs.save.endlessBestWave}波！`
+                : `我已通关《星河奇兵》第${ses.levelOrWave}关「${ses.patternName}」，搬回${this.board.totalWork}颗星核！`;
         }
         return ses.mode === 'endless'
-            ? `我在《星核奇兵》无尽裂隙第${ses.levelOrWave}波槽位满了，快来替我一战！`
-            : `卡在《星核奇兵》第${ses.levelOrWave}关「${ses.patternName}」了，谁能来帮我破局？`;
+            ? `我在《星河奇兵》无尽裂隙第${ses.levelOrWave}波槽位满了，快来替我一战！`
+            : `卡在《星河奇兵》第${ses.levelOrWave}关「${ses.patternName}」了，谁能来帮我破局？`;
     }
 
     private onShareClick(kind: 'win' | 'fail'): void {
@@ -4037,7 +4037,7 @@ export class GameController extends Component {
         const story =
             '遥远星域的蔚蓝母星，曾依靠「星核矩阵」维持生机与灯火。\n\n' +
             '一场突如其来的星际磁暴震碎了母星的能量中枢，珍贵的菱形星核散落在四大星区：星际矿场、星环天区、深空实验室与星际要塞。\n\n' +
-            '危机之下，履带机甲小队【星核奇兵】全员出动！指挥机器人沿星际轨道绕行突进，巧妙调度停机槽位，将散落的星核悉数回收。\n\n' +
+            '危机之下，履带机甲小队【星河奇兵】全员出动！指挥机器人沿星际轨道绕行突进，巧妙调度停机槽位，将散落的星核悉数回收。\n\n' +
             '收集星核，修复母星，拯救世界！';
 
         const storyLabel = createLabel('StoryContent', box, story, 19, '#E2E8F0', false, 468, 352, true);
