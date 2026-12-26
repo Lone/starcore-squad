@@ -65,7 +65,7 @@
    - **抠白底必须用「边缘连通泛洪（Edge Flood Fill）」**：绝不能全局删白色，否则会误删 `已通关` 帧上的珍珠白装甲；
    - `进行中` 帧外圈带青色发光时，将外围半透明青白像素做**去白底反预乘（decontaminate）**保留柔光；
    - 以核心不透明区域（`alpha > 120`）为基准等比归一化到 **`256×256` RGBA**（留边 `pad = 18px`，保证外发光不被裁切、三态槽位像素级重合）；
-   - 使用 **`FASTOCTREE` 256 色无抖动量化 PNG**（`compress_level=9`），单张体积可从 `53–82 KB` 压到 **`9–19 KB`**，肉眼无色带且保留完整透明通道与外发光。
+   - 使用 **`FASTOCTREE` 256 色无抖动量化后再 `.convert('RGBA')` 导出为标准 32-bit TrueColor RGBA PNG（Color Type 6，无 `PLTE`/`tRNS` 块）**（`optimize=True, compress_level=9`，并将全透明像素 RGB 归零）。**严禁直接保存 `mode='P'` 8-bit 索引色 PNG**：微信小游戏真机底层解码器对 `PLTE+tRNS` 兼容性差，会导致图片在真机上不显示（网页/模拟器正常）。
    - **注意**：生成结果必须用看图工具目视检查四角透明度、无白边毛刺、珍珠白装甲不透明、3 个星槽为空。
 
 > 若后续星域完全沿用「星际矿场」同款三态科技框，甚至可以直接复用现有框或仅做色相微调，进一步省去生图成本。
@@ -181,6 +181,7 @@ export const WORLD_MAP_CONFIGS: Partial<Record<SceneId, WorldMapSceneConfig>> = 
 
 | 坑点 | 原因 | 正确做法 |
 |---|---|---|
+| **微信真机图片不显示（网页/模拟器正常）** | 8-bit 索引色 PNG（`mode='P'` / Color Type 3 / `PLTE+tRNS`）在微信真机底层解码异常 | 所有 PNG 必须导出为标准 32-bit TrueColor RGBA（Color Type 6，无 `PLTE`/`tRNS`）；如需瘦身，量化后先 `.convert('RGBA')` 并归零透明像素 RGB 再保存 |
 | **微信主包暴涨超 4 MB** | Cocos Creator 3.8.8 以 `settings/v2/packages/builder.json` 的 `bundleConfig` 为准，仅写旧版 `.meta` 字段会回退进主包 | 已在 `builder.json` 全局配置 `wechatgame.compressionType = "subpackage"`；新分包建好后务必检查构建产物 `game.json` |
 | **真机上下出现半透明暗色蒙层（网页正常）** | 微信 WebGL1 下 `Mask.Type.GRAPHICS_RECT` 模板裁剪可能导致明暗分界异常 | `WorldMapView` 全屏视口**不挂 Mask**；`StarMapScrollView` 也仅在 5+ 星域需滚动时才挂 `Mask` |
 | **2×2 地图切片间有细缝** | WebGL 纹理采样浮点舍入 | `WorldMapView` 已按 `tileW + 1, tileH + 1` 且 `trim = false` 渲染消除接缝 |
