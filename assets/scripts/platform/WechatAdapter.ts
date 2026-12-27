@@ -16,7 +16,7 @@ export const SHARE_IMAGE_FAIL = 'share/share_fail.jpg';
 // 链路②（openlink 跳页面）在鸿蒙微信上返回 -3 / -10000400，保留仅作后台对照记录
 export const GAME_CLUB_OPENLINK =
     '-SSEykJvFV3pORt5kTNpSz1A9_CClIuWWQatIl9SYJaH9DGqH8PM1kEkVkP1-Sh9rNME4D0OT1dIdPH-CADz1s98JjyZxX-7YjGcOqB8Oe8usfnJIVipjwdXQ1BKvUcdlOjrhAHSmudeZrYiqOuynIcKo7XAdR8o6rvAgQx0QyJT0CtE-D4Yt-DcHLdnHdILH6LxycFMUsW9KShqZfefdPBEEvt_HObhwxTKDDCxF0Yp5p3iwG9jeaWYRYOFLWaNiJs4t_liscfoE--kH1C8PT3eMEHrcNgIRxygJAhNqGf7JGaWmcW8NMl61-L2xf4kuuQE1_fB3bukKX50JziAnw';
-export const GAME_CLUB_CONTENT = '来自《星河奇兵》，收集星核，修复母星，拯救世界！一起来闯关吧！';
+export const GAME_CLUB_CONTENT = '来自《星河奇兵》，收集晶核，建设基地，探索深空星域！一起来闯关吧！';
 
 export interface SharePayload {
     title: string;
@@ -180,10 +180,10 @@ class WechatAdapterImpl {
             try {
                 wx.onShareAppMessage(() => {
                     this.logShare('PASSIVE_TRIGGER');
-                    return {
-                        title: '《星河奇兵》收集星核，修复母星，拯救世界！',
-                        imageUrl: SHARE_IMAGE_WIN,
-                    };
+                return {
+                    title: '《星河奇兵》收集晶核，建设基地，探索深空星域！',
+                    imageUrl: SHARE_IMAGE_WIN,
+                };
                 });
             } catch (err) {
                 this.logShare('ON_SHARE_ERR', String(err));
@@ -523,6 +523,55 @@ class WechatAdapterImpl {
         this.accelChangeCb = null;
         this.accelHideCb = null;
         this.accelShowCb = null;
+    }
+
+    /**
+     * 调用微信 wx.login 获取临时登录凭证 code（非微信环境返回 null）。
+     */
+    public wxLogin(): Promise<string | null> {
+        return new Promise<string | null>((resolve) => {
+            if (!this.isWechat || typeof wx.login !== 'function') {
+                resolve(null);
+                return;
+            }
+            try {
+                wx.login({
+                    success: (res: any) => {
+                        resolve(res && res.code ? String(res.code) : null);
+                    },
+                    fail: () => resolve(null),
+                });
+            } catch {
+                resolve(null);
+            }
+        });
+    }
+
+    /**
+     * 监听应用回到前台（微信 wx.onShow / 浏览器窗口 focus），返回取消监听函数。
+     */
+    public onAppShow(cb: () => void): () => void {
+        if (this.isWechat && typeof wx.onShow === 'function') {
+            try {
+                wx.onShow(cb);
+                return () => {
+                    try {
+                        if (typeof wx.offShow === 'function') wx.offShow(cb);
+                    } catch {
+                        // ignore
+                    }
+                };
+            } catch {
+                return () => {};
+            }
+        }
+        if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+            window.addEventListener('focus', cb);
+            return () => {
+                window.removeEventListener('focus', cb);
+            };
+        }
+        return () => {};
     }
 
     public getAppId(): string {

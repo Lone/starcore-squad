@@ -965,11 +965,14 @@ function buildStage(
     sceneId: SceneId,
     levelOrWave: number,
     pattern: PixelArtLevelDef,
-    tune: StageTune
+    tune: StageTune,
+    seedOffset = 0
 ): GeneratedStage {
     const baseSeed =
         mode === 'campaign'
-            ? (levelOrWave * 2654435761) >>> 0
+            ? seedOffset > 0
+                ? ((levelOrWave * 2654435761) + (seedOffset * 1597334677)) >>> 0
+                : (levelOrWave * 2654435761) >>> 0
             : ((levelOrWave + 999) * 1597334677) >>> 0;
     const rng = createRng(baseSeed);
 
@@ -1073,11 +1076,11 @@ function buildStage(
     };
 }
 
-export function generateCampaignStage(levelNumber: number): GeneratedStage {
+export function generateCampaignStage(levelNumber: number, seedOffset = 0): GeneratedStage {
     const pattern = getCampaignLevel(levelNumber);
     const scene = getSceneForLevel(levelNumber);
     const tune = getCampaignTune(levelNumber);
-    return buildStage('campaign', scene.id, levelNumber, pattern, tune);
+    return buildStage('campaign', scene.id, levelNumber, pattern, tune, seedOffset);
 }
 
 export function generateEndlessStage(wave: number): GeneratedStage {
