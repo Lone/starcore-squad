@@ -166,13 +166,26 @@ flowchart LR
 
 ---
 
-## 6. 微信开发者工具部署清单
+## 6. 微信开发者工具部署清单与 MCP 编译联调流程
 
+### 6.1 首次云端部署清单
 1. 在 Cocos Creator 中执行微信小游戏构建（`build-templates/wechatgame/` 会自动拷入 `cloudfunctions/xhqb-api/`、`openDataContext/`、`game.json`、`project.config.json`）。
 2. 打开微信开发者工具并导入构建目录 `build/wechatgame`。
 3. 打开「云开发控制台」，确认当前环境为 **`ruling-toad-d5g86ydtn93235819`**，在数据库中创建 3 个集合：
    - `players`
    - `battle_sessions`
    - `idempotency_logs`
-4. 在文件树右键 `cloudfunctions/xhqb-api` → **上传并部署：云端安装依赖（不上传 node_modules）**。
-5. 真机预览/体验版验证：登录拉取状态、闯关扣体力和失败退还、材料掉落保底、基地领产出与升级、微信好友榜展示。
+4. 在文件树右键 `cloudfunctions/xhqb-api` → **上传并部署：云端安装依赖（不上传 node_modules）**（或通过 `wechatide cloud_fn_deploy` / `tcb fn deploy` 部署，禁止 `tcb deploy`）。
+5. 真机预览/体验版验证：登录拉取状态、闯关扣能量和失败退还、材料掉落保底、基地领产出与升级、微信好友榜展示。
+
+### 6.2 Cocos MCP + 微信开发者工具日常编译联调闭环
+1. **单测校验**：`node --test tests/*.test.mjs`；云函数变动时同步执行 `node --test build-templates/wechatgame/cloudfunctions/xhqb-api/test/engine.test.js`。
+2. **Cocos 刷新与构建**（MCP：`cocos-creator`，`http://127.0.0.1:3000/mcp`；任务 ID：`1797926251560`）：
+   - `cocos_editor` `console_clear` 清空日志。
+   - 使用 `cocos_devtools` `eval_main` 调用 `Editor.Message.request('asset-db', 'refresh-asset', ...)` 与 `Editor.Message.request('builder', 'recompile-task', '1797926251560')`（注意 `cocos_editor` `build` 仅打开构建面板，不执行构建）。
+   - 等待 `30~65s` 后通过 `query-task` 确认 `state === 'success'`，并检查 `console_logs`（`logType: "error"`）为 0 错误。
+3. **微信开发者工具刷新与取证**（`wechatide.cmd -c Antigravity`，新会话先执行 `check_wechatide_status --skill-version 0.3.16`）：
+   - 执行 `simulator_refresh --project "d:\Lone\CrumbColony\ant-app\build\wechatgame"`。
+   - 执行 `get_simulator_console --command "grep -i error"` 确认 0 运行期报错；需视觉验收时调用 `simulator_screenshot`。
+   - 若遇到旧缓存未更新，按 `debug_clear_cache --action cleanAll` → `close_project_window` → `open_project_window` 清理重载。
+   - 云函数部署若返回 `pending + taskId`，提醒用户在开发者工具内确认，**严禁自动轮询**。
