@@ -83,9 +83,16 @@ export const BOARD_SHIP_SRC_H = 620;
 export const BOARD_INNER_SRC_X = 50;
 export const BOARD_INNER_SRC_Y = 26;
 export const BOARD_INNER_SRC_SIZE = 515;
-export const BOARD_PROP_SRC_X = 604;
-export const BOARD_PROP_SRC_W = 96;
-export const BOARD_PROP_CLEAR_H = 428; // space above recovery ship in 700x620 asset
+export const BOARD_FRAME_SRC_LEFT = 17;
+export const BOARD_FRAME_SRC_RIGHT = 596;
+export const BOARD_FRAME_SRC_W = 580;
+export const BOARD_FRAME_SRC_CENTER_X = 306.5;
+export const BOARD_FRAME_SRC_TOP = 4;
+export const BOARD_FRAME_SRC_BOTTOM = 617;
+export const BOARD_FRAME_SRC_H = 614;
+export const BOARD_SHIP_DOOR_SRC_X = 588;
+export const BOARD_SHIP_DOOR_SRC_Y = 531;
+export const BOARD_TROUGH_SRC_Y = 576;
 
 export interface GameplayLayoutMetrics {
     panelW: number;
@@ -107,11 +114,13 @@ export interface GameplayLayoutMetrics {
     innerCenterX: number;
     innerCenterY: number;
     innerSize: number;
+    shipDoorWorld: { x: number; y: number };
+    troughY: number;
     propBtnW: number;
     propBtnH: number;
     propGap: number;
-    propX: number;
-    propPositionsY: number[];
+    propY: number;
+    propPositionsX: number[];
     hintY: number;
 }
 
@@ -215,17 +224,17 @@ export class GameplayVisualView {
         safeBottom: number
     ): GameplayLayoutMetrics {
         const panelW = Math.min(fullWidth - 32, 760);
-        const queueH = 220;
-        const slotsH = 128;
+        const queueH = fullHeight >= 1380 ? 216 : 204;
+        const slotsH = fullHeight >= 1380 ? 124 : 114;
         const bottomPad = Math.max(safeBottom, 24);
         const queueCenterY = -fullHeight / 2 + bottomPad + queueH / 2;
-        const slotsCenterY = queueCenterY + queueH / 2 + 14 + slotsH / 2;
+        const slotsCenterY = queueCenterY + queueH / 2 + 12 + slotsH / 2;
 
         // 6 full-width slots dynamically sized to screen width (no title!)
         const slotPadX = 16;
         const slotGap = 8;
         const slotW = Math.floor((panelW - slotPadX * 2 - slotGap * (MAX_DOCK_SLOTS - 1)) / MAX_DOCK_SLOTS);
-        const slotH = 98;
+        const slotH = slotsH - 28;
         const slotSpan = slotW * MAX_DOCK_SLOTS + slotGap * (MAX_DOCK_SLOTS - 1);
         const slotStartX = -slotSpan / 2 + slotW / 2;
         const slotCentersX: number[] = [];
@@ -238,7 +247,7 @@ export class GameplayVisualView {
         const qGap = 10;
         const qCount = 4;
         const queueCardW = Math.floor((panelW - qPadX * 2 - qGap * (qCount - 1)) / qCount);
-        const queueCardH = 194;
+        const queueCardH = queueH - 24;
         const qSpan = queueCardW * qCount + qGap * (qCount - 1);
         const qStartX = -qSpan / 2 + queueCardW / 2;
         const queueCentersX: number[] = [];
@@ -246,16 +255,29 @@ export class GameplayVisualView {
             queueCentersX.push(qStartX + i * (queueCardW + qGap));
         }
 
-        // Board + ship composite scaled uniformly inside remaining vertical band
-        const slotsTopY = slotsCenterY + slotsH / 2;
-        const availBoardH = Math.max(360, boardTopY - (slotsTopY + 12));
-        const boardScale = Math.min(1.0, (fullWidth - 12) / BOARD_SHIP_SRC_W, availBoardH / BOARD_SHIP_SRC_H);
+        // 5 horizontal prop buttons above the board
+        const propGap = 10;
+        const propBtnW = Math.floor((panelW - propGap * 4) / 5);
+        const propBtnH = 66;
+        const propY = boardTopY - propBtnH / 2 - 4;
+        const propSpan = propBtnW * 5 + propGap * 4;
+        const propStartX = -propSpan / 2 + propBtnW / 2;
+        const propPositionsX: number[] = [];
+        for (let i = 0; i < 5; i++) {
+            propPositionsX.push(propStartX + i * (propBtnW + propGap));
+        }
+
+        // Board + ship composite scaled so the board outer border fills screen width (ship may overflow right edge)
+        const propBottomY = propY - propBtnH / 2 - 8;
+        const slotsTopY = slotsCenterY + slotsH / 2 + 10;
+        const availBoardH = Math.max(360, propBottomY - slotsTopY);
+        const boardScale = Math.min(fullWidth / BOARD_FRAME_SRC_W, availBoardH / BOARD_FRAME_SRC_H);
         const boardShipW = BOARD_SHIP_SRC_W * boardScale;
         const boardShipH = BOARD_SHIP_SRC_H * boardScale;
-        const boardShipCenterX = 0;
-        // Anchor cleanly above slots; extra tall-screen height stays as open starry sky above board
-        const extraY = Math.max(0, availBoardH - boardShipH);
-        const boardShipCenterY = slotsTopY + 12 + boardShipH / 2 + Math.min(20, extraY * 0.25);
+        const boardShipCenterX = (BOARD_SHIP_SRC_W / 2 - BOARD_FRAME_SRC_CENTER_X) * boardScale;
+        const frameCenterSrcY = (BOARD_FRAME_SRC_TOP + BOARD_FRAME_SRC_BOTTOM) / 2;
+        const bandCenterY = (slotsTopY + propBottomY) / 2;
+        const boardShipCenterY = bandCenterY - (BOARD_SHIP_SRC_H / 2 - frameCenterSrcY) * boardScale;
 
         const innerSize = BOARD_INNER_SRC_SIZE * boardScale;
         const innerCenterX =
@@ -263,18 +285,13 @@ export class GameplayVisualView {
         const innerCenterY =
             boardShipCenterY + (BOARD_SHIP_SRC_H / 2 - (BOARD_INNER_SRC_Y + BOARD_INNER_SRC_SIZE / 2)) * boardScale;
 
-        // 5 vertical right-side prop buttons strictly inside clear space above recovery ship (<= 428px src height)
-        const propBtnW = Math.round(BOARD_PROP_SRC_W * boardScale);
-        const propBtnH = Math.round(76 * boardScale);
-        const propGap = Math.round(6 * boardScale);
-        const propX = boardShipCenterX + (BOARD_PROP_SRC_X + BOARD_PROP_SRC_W / 2 - BOARD_SHIP_SRC_W / 2) * boardScale;
-        const propTopY = boardShipCenterY + (BOARD_SHIP_SRC_H / 2 - 4 * boardScale);
-        const propPositionsY: number[] = [];
-        for (let i = 0; i < 5; i++) {
-            propPositionsY.push(propTopY - propBtnH / 2 - i * (propBtnH + propGap));
-        }
+        const shipDoorWorld = {
+            x: boardShipCenterX + (BOARD_SHIP_DOOR_SRC_X - BOARD_SHIP_SRC_W / 2) * boardScale,
+            y: boardShipCenterY + (BOARD_SHIP_SRC_H / 2 - BOARD_SHIP_DOOR_SRC_Y) * boardScale,
+        };
+        const troughY = boardShipCenterY + (BOARD_SHIP_SRC_H / 2 - BOARD_TROUGH_SRC_Y) * boardScale;
 
-        const hintY = slotsTopY + 24;
+        const hintY = slotsTopY + 18;
 
         return {
             panelW,
@@ -296,11 +313,13 @@ export class GameplayVisualView {
             innerCenterX,
             innerCenterY,
             innerSize,
+            shipDoorWorld,
+            troughY,
             propBtnW,
             propBtnH,
             propGap,
-            propX,
-            propPositionsY,
+            propY,
+            propPositionsX,
             hintY,
         };
     }
@@ -446,9 +465,9 @@ export class GameplayVisualView {
         const ringGfx = ringNode.addComponent(Graphics);
         ringGfx.clear();
 
-        const icSz = Math.round(h * 0.56);
+        const icSz = 40;
         const iconNode = createUINode(`${name}_Icon`, node, icSz, icSz);
-        iconNode.setPosition(0, Math.round(h * 0.14));
+        iconNode.setPosition(-Math.round(w * 0.22), 0);
         const iconSprite = iconNode.addComponent(Sprite);
         iconSprite.sizeMode = Sprite.SizeMode.CUSTOM;
         iconSprite.trim = false;
@@ -460,17 +479,17 @@ export class GameplayVisualView {
             `${name}_Title`,
             node,
             titleText,
-            Math.max(12, Math.round(14 * this.layout.boardScale)),
+            18,
             Colors.textMain,
             true,
-            w - 8,
-            20
+            Math.round(w * 0.56),
+            24
         );
-        titleLbl.node.setPosition(0, -Math.round(h * 0.28));
+        titleLbl.node.setPosition(Math.round(w * 0.16), 0);
 
-        const badgeSz = Math.max(22, Math.round(26 * this.layout.boardScale));
+        const badgeSz = 26;
         const badgeNode = createUINode(`${name}_Badge`, node, badgeSz, badgeSz);
-        badgeNode.setPosition(w / 2 - badgeSz * 0.36, h / 2 - badgeSz * 0.36);
+        badgeNode.setPosition(w / 2 - 10, h / 2 - 8);
         const badgeSprite = badgeNode.addComponent(Sprite);
         badgeSprite.sizeMode = Sprite.SizeMode.CUSTOM;
         const badgeSf = this.frames.get('prop_badge_orange');
@@ -481,7 +500,7 @@ export class GameplayVisualView {
             `${name}_Count`,
             badgeNode,
             '',
-            Math.max(11, Math.round(13 * this.layout.boardScale)),
+            13,
             '#FFFFFF',
             true,
             badgeSz,
@@ -736,7 +755,7 @@ export class GameplayVisualView {
             }
 
             const depthLabel = createLabel(`QueueV2Depth_${col}`, root, '', 12, '#CBD5E1', true, 40, 18);
-            depthLabel.node.setPosition(queueCardW / 2 - 20, -queueCardH / 2 + 28);
+            depthLabel.node.setPosition(-queueCardW / 2 + 24, queueCardH / 2 - 18);
             depthLabel.node.active = false;
             UIKit.bindFont(depthLabel, 'rajdhani_bold');
 

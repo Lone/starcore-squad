@@ -14,9 +14,10 @@
 4. **双层可染色 2D 精灵**：
    - 晶核：`crystal_tile_base.png`（按 `cell.colorHex` 染色）+ `crystal_tile_specular.png`（纯白高光不染色）；
    - 机器人：`robot_body_base.png`（白机身/黑面罩/蓝眼/灰履带，**永不染色**）+ `robot_armor_mask.png`（局部肩/胸/头顶装甲白模遮罩，按 `colorHex` 染色），兼容全部 200 关动态色板。
-5. **棋盘右侧竖排 5 个道具按钮**：`回溯 (undo)`、`洗牌 (shuffle)`、`扩槽 (extra_slot)`、`磁铁 (magnet)`、`加速 (speed 1×/2×/3×)`，全部位于合图右上透明区（`x=604..700`，单键 `96×76`、纵间距 `6`，总高 `404px <= 428px` 回收舰净空区），不遮挡飞船。
+5. **棋盘上方横排 5 个道具按钮**：`回溯 (undo)`、`洗牌 (shuffle)`、`扩槽 (extra_slot)`、`磁铁 (magnet)`、`加速 (speed 1×/2×/3×)`，横排居中于棋盘上方（单键约 `129×66`，间距 `10`），左图标右中文标题、右上角橙色角标，教学关同位置替换为 `TutorialTipLabel`。
 6. **停机槽位无标题、满屏宽、动态调格宽、移除黄色连线**：去掉“六个槽位”标题，6 格等分铺满 `panelW = min(fullWidth - 32, 760)`；**移除槽位间黄色连线**（保留队列连锁徽章及底层联合派遣/共同离场逻辑）。
-7. **底部队列无标题、无列标题**：去掉“待派遣机器人队列”和“队列 1~4”，每列展示队首机器人（或金色 `blind_box_cube.png`）+ 染色数字角标 + 右上金色连锁标 + 底部横排最多 3 个圆点（盲盒 `?` 圆点严格隐藏颜色与数量）。
+7. **底部队列无标题、无列标题**：去掉“待派遣机器人队列”和“队列 1~4”，每列展示队首机器人（或金色 `blind_box_cube.png`）+ 染色数字角标 + 右上金色连锁标 + 底部横排最多 3 个圆点（盲盒 `?` 圆点严格隐藏颜色与数量），`+N` 剩余深度角标置于列卡左上角避免遮挡第 3 个圆点。
+8. **边框满屏宽缩放与回收舰交付消失**：按 `board_ship_composite.png` 金属外框实测尺寸（`x=17..596, w=580, centerX=306.5`；`y=4..617, h=614`）居中缩放至占满屏幕宽度（右侧回收舰超出屏幕暂不裁切）；搬运机器人取到晶核后沿原路退回底部灰槽 `troughY`（`srcY=576`），右行驶入回收舰发光舱门 `shipDoorWorld`（`srcX=588, srcY=531`）后消失并扣减槽位剩余数。
 
 ---
 
@@ -34,7 +35,7 @@
 8. `BoardFxOverlayGfx`（`Graphics`，冰封 `hp>=2` 霜层 + 磁铁吸附光束）
 9. `SlotsPanelV2`（9-slice `panel_glass_blue` + 6 个动态槽位子节点）
 10. `QueuePanelV2`（9-slice `panel_glass_blue` + 4 个队列列卡子节点）
-11. 右侧 5 个竖排道具按钮：`UndoBtn / Prop_shuffle / Prop_extra_slot / Prop_magnet / SpeedPropBtn`
+11. 上方横排 5 个道具按钮：`UndoBtn / Prop_shuffle / Prop_extra_slot / Prop_magnet / SpeedPropBtn`
 12. `TransportBoardGfx / DockAndQueueGfx`（异步加载完成前的矢量兜底层，贴图就绪后自动清空隐藏）
 
 ---
@@ -73,28 +74,31 @@
 
 ## 4. 关键脚本改动
 
-- **新增** `assets/scripts/game/GameplayVisualView.ts`：负责局内贴图加载与 9-slice `inset` 初始化、`computeLayout()` 多屏比计算、对象池（晶核 / 搬运机器人）、6 槽位 / 4 队列同步及右侧 5 竖排道具按钮构建。
+- **新增** `assets/scripts/game/GameplayVisualView.ts`：负责局内贴图加载与 9-slice `inset` 初始化、`computeLayout()` 多屏比计算（棋盘外框满宽居中、横排 5 道具、`troughY` 与 `shipDoorWorld` 换算）、对象池（晶核 / 搬运机器人）、6 槽位 / 4 队列同步及横向道具按钮构建。
 - **修改** `assets/scripts/game/TransportBoard.ts`：
-  - 新增 `setCustomLayout(slotXs, queueXs)`，支持 `getSlotWorldPos` / `getQueueItemWorldPos` 读取真实动态屏宽坐标；
-  - `loadStage` 调整 `outerPad = 2`、上限 `cellSize = 68`，让 `8×8` 等关卡撑满 `515×515` 正方内框；
+  - 新增 `setCustomLayout(slotXs, queueXs, deliveryTarget, troughY)`，支持 `getSlotWorldPos` / `getQueueItemWorldPos` 读取真实动态屏宽坐标；
+  - `loadStage` 调整 `outerPad = 2`、上限 `cellSize = 84`，让 `8×8` 等关卡撑满全屏宽正方内框；
+  - `buildPassablePath` 支持回程经 `customTroughY` 底部灰槽驶向 `deliveryTarget`（回收舰发光舱门）后消失并扣减 `docked.remaining`；
   - 新增 `drawBoardOverlay(gridGfx, fxGfx)` 仅绘制动态网格细线、冰封霜层与磁铁光束；
   - 移除兜底 `drawDockAndQueues` 中的槽位内黄色连线。
 - **修改** `assets/scripts/game/GameController.ts`：
   - 统一加载与应用 `bg_gameplay_day`；
   - 顶部导航区保持原样；
-  - 接入 `GameplayVisualView` 与右侧竖排 5 道具（含 `extra_slot` 与 `speed` 角标同步及教学关显隐控制）；
+  - 接入 `GameplayVisualView`、向 `TransportBoard.setCustomLayout` 传入 `shipDoorWorld` 与 `troughY`，并将 5 道具改为棋盘上方横排（教学提示条同位对齐）；
   - 贴图就绪后自动清空旧矢量层防止重影，教学指针自动贴合新队列卡片顶部。
 
 ---
 
-## 5. 自适应布局公式（`720×1280` 基准）
+## 5. 自适应布局公式（`720×1280` 基准 / 全面屏自适应）
 
 - `panelW = Math.min(fullWidth - 32, 760)`
-- `queueH = 220`（居中底偏 `max(safeBottom, 24) + 110`）
-- `slotsH = 128`（位于队列上方 `14px`）
-- `slotW = floor((panelW - 32 - 5×8) / 6)`，`queueCardW = floor((panelW - 32 - 3×10) / 4)`
-- `boardScale = Math.min(1.0, (fullWidth - 12) / 700, availBoardH / 620)`
-- `innerSize = 515 * boardScale`（恒为 `1:1` 正方形），右侧 5 道具与合图同比例缩放，保证任意屏比下不拉伸网格、不压回收舰。
+- `queueH = fullHeight >= 1380 ? 216 : 204`（居中底偏 `max(safeBottom, 24) + queueH / 2`）
+- `slotsH = fullHeight >= 1380 ? 124 : 114`（位于队列上方 `12px`）
+- `slotW = floor((panelW - 32 - 5×8) / 6)`，`slotH = slotsH - 28`
+- `queueCardW = floor((panelW - 32 - 3×10) / 4)`，`queueCardH = queueH - 24`
+- 横排 5 道具：`propGap = 10`，`propBtnW = floor((panelW - 4×10) / 5)`，`propBtnH = 66`，`propY = boardTopY - 33 - 4`
+- 棋盘外框满宽缩放：`boardScale = Math.min(fullWidth / 580, availBoardH / 614)`，`boardShipCenterX = (350 - 306.5) * boardScale`（使外框水平居中占满屏宽，飞船超出右侧暂不裁切）
+- `innerSize = 515 * boardScale`（恒为 `1:1` 正方形），`troughY` 对应 `srcY=576`，`shipDoorWorld` 对应 `(588, 531)`。
 
 ---
 
@@ -104,8 +108,9 @@
 - [ ] 进入新手关及普通关（含冰封/盲盒/连体关卡）核对：
   - 统一晴空底图全关卡生效；
   - 顶部返回/设置与标题副标题正常；
-  - 棋盘内框为严格正方形且网格线贴合晶核与机器人；
+  - 棋盘外框占满屏幕宽度（高屏比满宽，短屏按可用高度等比收敛），内框为严格正方形且网格线贴合晶核与机器人；
   - 双层机器人与晶核染色正确，白机身/黑面罩/蓝眼/灰履带不染色；
-  - 右侧 5 个竖排道具（回溯/洗牌/扩槽/磁铁/加速）点击、角标及磁铁脉冲环正常，不压回收舰；
+  - 搬运机器人取晶核后退回底部灰槽并驶入右侧回收舰舱门消失，槽位剩余数正确扣减并自动离场；
+  - 棋盘上方 5 个横排道具（回溯/洗牌/扩槽/磁铁/加速）点击、角标及磁铁脉冲环正常；
   - 6 槽位无标题铺满屏宽、无黄色连线，锁定槽点击扩槽正常；
-  - 4 列队列无面板/列标题，盲盒 `?` 圆点无数字，点击派发与教学引导指针位置准确。
+  - 4 列队列无面板/列标题，盲盒 `?` 圆点无数字，`+N` 位于左上角不遮挡第 3 个圆点，点击派发与教学引导指针位置准确。

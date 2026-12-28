@@ -86,6 +86,8 @@ export class TransportBoard {
     public undoRemaining = 2;
     public customSlotXs: number[] | null = null;
     public customQueueXs: number[] | null = null;
+    public deliveryTarget: { x: number; y: number } | null = null;
+    public customTroughY: number | null = null;
     private history: BoardSnapshot[] = [];
     private nextBotUid = 1;
     private cellMap = new Map<string, GeneratedCell>();
@@ -118,10 +120,10 @@ export class TransportBoard {
         this.centerX = centerX;
         this.centerY = centerY;
         const outerPad = 2;
-        // 紧贴像素矩阵排版，适配 1:1 正方形晶核内框（上限提升至 68 以撑满 8×8 棋盘）
+        // 紧贴像素矩阵排版，适配 1:1 正方形晶核内框（上限提升至 84 以撑满全屏宽棋盘）
         const sizeW = (maxW - outerPad * 2) / Math.max(1, this.cols);
         const sizeH = (maxH - outerPad * 2) / Math.max(1, this.rows);
-        this.cellSize = Math.floor(Math.min(sizeW, sizeH, 68));
+        this.cellSize = Math.floor(Math.min(sizeW, sizeH, 84));
         this.boardWidth = this.cols * this.cellSize + outerPad * 2;
         this.boardHeight = this.rows * this.cellSize + outerPad * 2;
         this.originX = this.centerX - (this.cols * this.cellSize) / 2;
@@ -254,9 +256,16 @@ export class TransportBoard {
         };
     }
 
-    public setCustomLayout(slotXs: number[] | null, queueXs: number[] | null): void {
+    public setCustomLayout(
+        slotXs: number[] | null,
+        queueXs: number[] | null,
+        deliveryTarget: { x: number; y: number } | null = null,
+        troughY: number | null = null
+    ): void {
         this.customSlotXs = slotXs;
         this.customQueueXs = queueXs;
+        this.deliveryTarget = deliveryTarget;
+        this.customTroughY = troughY;
     }
 
     public getSlotWorldPos(slotIndex: number, dockY: number): { x: number; y: number } {
@@ -491,7 +500,10 @@ export class TransportBoard {
         const navCols = this.cols;
         const innerY = this.originY - this.rows * this.cellSize;
         const dockTopY = homeY + 38;
-        const bottomApronY = Math.round(innerY - Math.min(18, Math.max(10, (innerY - dockTopY) * 0.34)));
+        const bottomApronY =
+            this.customTroughY !== null
+                ? this.customTroughY
+                : Math.round(innerY - Math.min(18, Math.max(10, (innerY - dockTopY) * 0.34)));
 
         const entryCol = Math.max(
             0,
@@ -578,7 +590,15 @@ export class TransportBoard {
         }
 
         const outbound = this.compressOrthogonalPath(raw);
-        const inbound = outbound.slice().reverse();
+        let inbound: PathPoint[];
+        if (this.deliveryTarget) {
+            const backRaw = raw.slice(2).reverse();
+            backRaw.push({ x: this.deliveryTarget.x, y: bottomApronY });
+            backRaw.push({ x: this.deliveryTarget.x, y: this.deliveryTarget.y });
+            inbound = this.compressOrthogonalPath(backRaw);
+        } else {
+            inbound = outbound.slice().reverse();
+        }
         return { outbound, inbound };
     }
 

@@ -3691,7 +3691,7 @@ export class GameController extends Component {
         const titleCenterY = capsuleBarY - 66;
         const boardTop = titleCenterY - 40;
 
-        // V2 局内布局计算：满宽无标题 6 槽位 + 满宽无标题 4 队列 + 1:1 正方棋盘&飞船合图 + 右侧 5 竖排道具
+        // V2 局内布局计算：满宽无标题 6 槽位 + 满宽无标题 4 队列 + 棋盘上方横排 5 道具 + 边框满屏宽棋盘&飞船合图
         const layout = GameplayVisualView.computeLayout(this.fullWidth, this.fullHeight, boardTop, this.safeBottom);
         this.queueTopY = layout.queueCenterY;
         this.dockY = layout.slotsCenterY;
@@ -3699,7 +3699,12 @@ export class GameController extends Component {
         this.boardCenterY = layout.innerCenterY;
         this.boardMaxW = layout.innerSize;
         this.boardMaxH = layout.innerSize;
-        this.board.setCustomLayout(layout.slotCentersX, layout.queueCentersX);
+        this.board.setCustomLayout(
+            layout.slotCentersX,
+            layout.queueCentersX,
+            layout.shipDoorWorld,
+            layout.troughY
+        );
 
         // 顶部左侧（与胶囊对齐）：仅保留「返回」与「设置」，尺寸统一与全局返回按钮一致（64×64）
         createGlobalBackButton('PlayBackBtn', this.playLayer, () => {
@@ -3792,17 +3797,17 @@ export class GameController extends Component {
             this.queueDepthLabels.push(depthLb);
         }
 
-        // 棋盘右侧竖排 5 个道具按钮（回溯 / 洗牌 / 扩槽 / 磁铁 / 加速），位于回收舰上方净空区
-        const rightX = layout.propX;
-        const propYs = layout.propPositionsY;
+        // 棋盘上方横排 5 个道具按钮（回溯 / 洗牌 / 扩槽 / 磁铁 / 加速）
+        const propXs = layout.propPositionsX;
+        const propY = layout.propY;
 
         const undoBtn = this.gameplayView.createRightPropButton(
             this.playLayer,
             'UndoBtn',
             'icon_prop_undo',
             '回溯',
-            rightX,
-            propYs[0],
+            propXs[0],
+            propY,
             () => this.onUseUndo()
         );
         this.undoBtnNode = undoBtn.node;
@@ -3813,8 +3818,8 @@ export class GameController extends Component {
             'Prop_shuffle',
             'icon_prop_shuffle',
             '洗牌',
-            rightX,
-            propYs[1],
+            propXs[1],
+            propY,
             () => this.onUseProp('shuffle')
         );
         this.propButtons.shuffle = { node: shuffleBtn.node, badgeLabel: shuffleBtn.badgeLabel };
@@ -3824,8 +3829,8 @@ export class GameController extends Component {
             'Prop_extra_slot',
             'icon_prop_expand',
             '扩槽',
-            rightX,
-            propYs[2],
+            propXs[2],
+            propY,
             () => this.onUseProp('extra_slot')
         );
         this.propButtons.extra_slot = { node: expandBtn.node, badgeLabel: expandBtn.badgeLabel };
@@ -3835,8 +3840,8 @@ export class GameController extends Component {
             'Prop_magnet',
             'icon_prop_magnet',
             '磁铁',
-            rightX,
-            propYs[3],
+            propXs[3],
+            propY,
             () => this.onUseProp('magnet')
         );
         this.propButtons.magnet = { node: magnetBtn.node, badgeLabel: magnetBtn.badgeLabel };
@@ -3847,8 +3852,8 @@ export class GameController extends Component {
             'SpeedPropBtn',
             'icon_prop_speed',
             '加速',
-            rightX,
-            propYs[4],
+            propXs[4],
+            propY,
             () => {
                 this.speedMultiplier = this.speedMultiplier === 1 ? 2 : this.speedMultiplier === 2 ? 3 : 1;
                 this.refreshSpeedButton();
@@ -3869,7 +3874,7 @@ export class GameController extends Component {
             640,
             56
         );
-        this.tutorialTipLabel.node.setPosition(0, layout.hintY + 8);
+        this.tutorialTipLabel.node.setPosition(0, layout.propY);
         this.tutorialTipLabel.node.active = false;
 
         // 教学关跳动引导指针（自动指向下一个待派出的队列）
