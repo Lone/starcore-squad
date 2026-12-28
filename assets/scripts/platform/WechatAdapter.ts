@@ -54,6 +54,7 @@ class WechatAdapterImpl {
     private vibrateEnabled = true;
     private gameClubPosting = false;
     private cloudInitialized = false;
+    private userInfoBtn: any = null;
     private accelListening = false;
     private accelChangeCb: ((res: any) => void) | null = null;
     private accelHideCb: (() => void) | null = null;
@@ -339,6 +340,151 @@ class WechatAdapterImpl {
             return { status: 'error', message: `发帖失败${code ? ':' + code : ''}` };
         } finally {
             this.gameClubPosting = false;
+        }
+    }
+
+    /**
+     * 检查用户是否已授权微信头像昵称（scope.userInfo），已授权则静默拉取。
+     */
+    public checkUserInfoAuth(): Promise<{ authorized: boolean; profile: WechatUserProfile | null }> {
+        return new Promise((resolve) => {
+            if (!this.isWechat || typeof wx.getSetting !== 'function') {
+                resolve({ authorized: false, profile: null });
+                return;
+            }
+            try {
+                wx.getSetting({
+                    success: (res: any) => {
+                        const granted = Boolean(res && res.authSetting && res.authSetting['scope.userInfo']);
+                        if (!granted) {
+                            resolve({ authorized: false, profile: null });
+                            return;
+                        }
+                        void this.fetchWechatUserProfile(false).then((profile) => {
+                            resolve({ authorized: true, profile });
+                        });
+                    },
+                    fail: () => resolve({ authorized: false, profile: null }),
+                });
+            } catch {
+                resolve({ authorized: false, profile: null });
+            }
+        });
+    }
+
+    /**
+     * 将 Cocos 中心原点设计坐标矩形转换为微信原生 UI（左上角原点 CSS 像素）坐标矩形。
+     */
+    public designRectToScreenRect(
+        centerX: number,
+        centerY: number,
+        width: number,
+        height: number,
+        fullWidth: number,
+        fullHeight: number
+    ): { left: number; top: number; width: number; height: number } {
+        if (!this.isWechat) {
+            return { left: 0, top: 0, width, height };
+        }
+        try {
+            const info = wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync();
+            const winW = info.windowWidth || info.screenWidth || 375;
+            const winH = info.windowHeight || info.screenHeight || 812;
+            const scaleX = winW / Math.max(1, fullWidth);
+            const scaleY = winH / Math.max(1, fullHeight);
+            const left = (centerX + fullWidth / 2 - width / 2) * scaleX;
+            const top = (fullHeight / 2 - centerY - height / 2) * scaleY;
+            return {
+                left: Math.round(left),
+                top: Math.round(top),
+                width: Math.max(1, Math.round(width * scaleX)),
+                height: Math.max(1, Math.round(height * scaleY)),
+            };
+        } catch {
+            return { left: 0, top: 0, width, height };
+        }
+    }
+
+    /**
+     * 在指定屏幕矩形上方挂载透明微信原生授权按钮（wx.createUserInfoButton）。
+     * 点击一次即可弹出官方头像昵称授权框。
+     */
+    public mountUserInfoButton(
+        rect: { left: number; top: number; width: number; height: number },
+        onProfile: (prof: WechatUserProfile) => void,
+        onDeny?: () => void
+    ): boolean {
+        this.destroyUserInfoButton();
+        if (!this.isWechat || typeof wx.createUserInfoButton !== 'function') {
+            return false;
+        }
+        try {
+            const btn = wx.createUserInfoButton({
+                type: 'text',
+                text: '',
+                style: {
+                    left: rect.left,
+                    top: rect.top,
+                    width: rect.width,
+                    height: rect.height,
+                    backgroundColor: 'rgba(0,0,0,0)',
+                    borderColor: 'rgba(0,0,0,0)',
+                    borderWidth: 0,
+                    borderRadius: Math.round(rect.width / 2),
+                },
+            });
+            if (!btn) return false;
+            btn.onTap((res: any) => {
+                const info = res && res.userInfo;
+                if (info && (info.avatarUrl || info.nickName)) {
+                    this.destroyUserInfoButton();
+                    onProfile({
+                        nickName: String(info.nickName || '微信玩家'),
+                        avatarUrl: String(info.avatarUrl || ''),
+                    });
+                } else {
+                    onDeny?.();
+                }
+            });
+            this.userInfoBtn = btn;
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
+    /**
+     * 销毁已挂载的透明微信原生授权按钮。
+     */
+    public destroyUserInfoButton(): void {
+        const btn = this.userInfoBtn;
+        this.userInfoBtn = null;
+        if (!btn) return;
+        try {
+            if (typeof btn.hide === 'function') btn.hide();
+            if (typeof btn.destroy === 'function') btn.destroy();
+        } catch {
+            // ignore
+        }
+    }
+
+    /**
+     * 微信小游戏环境下使用 wx.createImage 加载远程头像，规避 downloadFile 域名白名单限制。
+     * 返回 true 表示已接管加载；返回 false 表示调用方可回退到 assetManager.loadRemote。
+     */
+    public loadRemoteImage(url: string, onLoaded: (img: any) => void, onFail?: () => void): boolean {
+        if (!url || !this.isWechat || typeof wx.createImage !== 'function') {
+            return false;
+        }
+        const normalized = url.replace(/^http:\/\/(wx|thirdwx)\.qlogo\.cn\//i, 'https://$1.qlogo.cn/');
+        try {
+            const img = wx.createImage();
+            img.onload = () => onLoaded(img);
+            img.onerror = () => onFail?.();
+            img.src = normalized;
+            return true;
+        } catch {
+            return false;
         }
     }
 

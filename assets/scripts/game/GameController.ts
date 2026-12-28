@@ -152,6 +152,9 @@ export class GameController extends Component {
     private homeTopResMaxX = 154;
     private homeAvatarSprite: Sprite | null = null;
     private homeAvatarFallbackNode: Node | null = null;
+    private homeAvatarCenterX = 0;
+    private homeAvatarCenterY = 0;
+    private homeAvatarSize = 60;
     private homePlayCostLabel!: Label;
     private homeBaseRedDot!: Node;
     private homeMissionRedDot!: Node;
@@ -749,10 +752,13 @@ export class GameController extends Component {
 
         const avatarSize = 60;
         const topGap = availTopW < 380 ? 14 : 18;
+        this.homeAvatarSize = avatarSize;
+        this.homeAvatarCenterX = topLeftEdge + avatarSize / 2;
+        this.homeAvatarCenterY = capsuleBarY;
 
         // 左上角用户头像（圆形裁剪，未登录/未授权时显示默认指挥官占位图，点击可授权同步头像）
         const avatarBtnNode = createUINode('HomeAvatarBtn', this.homeLayer, avatarSize, avatarSize);
-        avatarBtnNode.setPosition(topLeftEdge + avatarSize / 2, capsuleBarY);
+        avatarBtnNode.setPosition(this.homeAvatarCenterX, this.homeAvatarCenterY);
         UIKit.attachSkin(avatarBtnNode, 'home_btn_round', avatarSize, avatarSize, (fb) => {
             const fg = fb.addComponent(Graphics);
             fg.fillColor = new Color(13, 23, 54, 230);
@@ -1313,6 +1319,7 @@ export class GameController extends Component {
             this.appShowUnsub();
             this.appShowUnsub = null;
         }
+        WechatAdapter.destroyUserInfoButton();
         this.disposeRankSharedCanvas();
         this.starMapParallax.stop();
         this.disposeWorldMapView();
@@ -1325,6 +1332,7 @@ export class GameController extends Component {
     }
 
     private hideAllLayers(): void {
+        WechatAdapter.destroyUserInfoButton();
         this.disposeRankSharedCanvas();
         this.starMapParallax.stop();
         this.disposeWorldMapView();
@@ -1432,6 +1440,57 @@ export class GameController extends Component {
         this.homeLayer.active = true;
         this.closeModal();
         this.refreshHomeHUD();
+        void this.checkHomeUserAuthAndAvatar();
+    }
+
+    private syncHomeUserInfoButton(): void {
+        const gs = GameState.instance;
+        const needAuthBtn = gs.phase === 'home'
+            && !this.modalLayer.active
+            && WechatAdapter.isWechat
+            && !gs.save.userProfile?.avatarUrl;
+        if (!needAuthBtn) {
+            WechatAdapter.destroyUserInfoButton();
+            return;
+        }
+        const rect = WechatAdapter.designRectToScreenRect(
+            this.homeAvatarCenterX,
+            this.homeAvatarCenterY,
+            this.homeAvatarSize,
+            this.homeAvatarSize,
+            this.fullWidth,
+            this.fullHeight
+        );
+        WechatAdapter.mountUserInfoButton(
+            rect,
+            (prof) => {
+                gs.setUserProfile(prof.nickName, prof.avatarUrl);
+                this.refreshHomeAvatar();
+                WechatAdapter.syncCloudRankData(
+                    gs.save.maxClearedLevel,
+                    gs.getTotalStars(),
+                    gs.cores,
+                    gs.save.endlessBestWave
+                );
+                this.showToast(`已同步头像：${prof.nickName}`);
+            },
+            () => {
+                this.showToast('未授权头像，可随时点击左上角头像重试');
+            }
+        );
+    }
+
+    private async checkHomeUserAuthAndAvatar(): Promise<void> {
+        this.refreshHomeAvatar();
+        if (!WechatAdapter.isWechat) return;
+        const auth = await WechatAdapter.checkUserInfoAuth();
+        if (auth.authorized && auth.profile && (auth.profile.avatarUrl || auth.profile.nickName)) {
+            GameState.instance.setUserProfile(auth.profile.nickName, auth.profile.avatarUrl);
+            WechatAdapter.destroyUserInfoButton();
+            this.refreshHomeAvatar();
+        } else {
+            this.syncHomeUserInfoButton();
+        }
     }
 
     private refreshHomeAvatar(): void {
@@ -2897,24 +2956,37 @@ export class GameController extends Component {
 
     private tryLoadRankAvatar(avatarUrl: string, targetSprite: Sprite, fallbackNode: Node): void {
         if (!avatarUrl) return;
-        if (this.rankAvatarSf && this.rankAvatarUrlLoaded === avatarUrl) {
+        const normalizedUrl = avatarUrl.replace(/^http:\/\/(wx|thirdwx)\.qlogo\.cn\//i, 'https://$1.qlogo.cn/');
+        if (this.rankAvatarSf && this.rankAvatarUrlLoaded === normalizedUrl) {
             targetSprite.spriteFrame = this.rankAvatarSf;
             targetSprite.node.active = true;
             fallbackNode.active = false;
             return;
         }
+        const applyImageAsset = (imgAsset: ImageAsset) => {
+            if (!targetSprite.isValid) return;
+            const tex = new Texture2D();
+            tex.image = imgAsset;
+            const sf = new SpriteFrame();
+            sf.texture = tex;
+            this.rankAvatarSf = sf;
+            this.rankAvatarUrlLoaded = normalizedUrl;
+            targetSprite.spriteFrame = sf;
+            targetSprite.node.active = true;
+            if (fallbackNode.isValid) fallbackNode.active = false;
+        };
+        const handled = WechatAdapter.loadRemoteImage(normalizedUrl, (img) => {
+            try {
+                applyImageAsset(new ImageAsset(img));
+            } catch {
+                // 图片转换失败时保留占位图
+            }
+        });
+        if (handled) return;
         try {
-            assetManager.loadRemote<ImageAsset>(avatarUrl, { ext: '.png' }, (err, imgAsset) => {
-                if (err || !imgAsset || !targetSprite.isValid) return;
-                const tex = new Texture2D();
-                tex.image = imgAsset;
-                const sf = new SpriteFrame();
-                sf.texture = tex;
-                this.rankAvatarSf = sf;
-                this.rankAvatarUrlLoaded = avatarUrl;
-                targetSprite.spriteFrame = sf;
-                targetSprite.node.active = true;
-                if (fallbackNode.isValid) fallbackNode.active = false;
+            assetManager.loadRemote<ImageAsset>(normalizedUrl, { ext: '.png' }, (err, imgAsset) => {
+                if (err || !imgAsset) return;
+                applyImageAsset(imgAsset);
             });
         } catch {
             // 预览/异常时保留默认头像
@@ -4852,6 +4924,7 @@ export class GameController extends Component {
         borderHex = Colors.secondary,
         onClose?: () => void
     ): Node {
+        WechatAdapter.destroyUserInfoButton();
         this.modalLayer.removeAllChildren();
         this.modalLayer.active = true;
 
@@ -4896,6 +4969,9 @@ export class GameController extends Component {
     private closeModal(): void {
         this.modalLayer.removeAllChildren();
         this.modalLayer.active = false;
+        if (GameState.instance.phase === 'home') {
+            this.syncHomeUserInfoButton();
+        }
     }
 
     private buildToastLayer(): void {
