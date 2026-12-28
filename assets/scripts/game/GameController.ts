@@ -114,6 +114,8 @@ export class GameController extends Component {
     private bootOverlayNode: Node | null = null;
     private bootOverlayOpacity: UIOpacity | null = null;
     private bootProgressGfx: Graphics | null = null;
+    private bootLogoTex: Texture2D | null = null;
+    private bootLogoSf: SpriteFrame | null = null;
     private bootProgress = 0;
     private bootTargetProgress = 0;
     private bootFadingOut = false;
@@ -357,12 +359,75 @@ export class GameController extends Component {
         void this.bootstrapAndLoadAssets();
     }
 
+    private disposeBootLogoAssets(): void {
+        if (this.bootLogoSf) {
+            this.bootLogoSf.destroy();
+            this.bootLogoSf = null;
+        }
+        if (this.bootLogoTex) {
+            this.bootLogoTex.destroy();
+            this.bootLogoTex = null;
+        }
+    }
+
     private buildBootOverlay(): void {
         const layer = createUINode('BootOverlayLayer', this.rootNode, this.fullWidth, this.fullHeight);
         drawRoundRect(layer, this.fullWidth, this.fullHeight, 0, '#0D1B3E');
         layer.on(Input.EventType.TOUCH_START, () => {
             // 吞掉启动过渡期间的误触点击
         });
+
+        // 复用 first-screen.js 同位置同尺寸 Logo，避免 88%->100% 过渡期间 Logo 提前消失
+        const logoNode = createUINode('BootLogo', layer, Math.round(this.fullWidth * 0.78), Math.round(this.fullHeight * 0.16));
+        logoNode.setPosition(0, Math.round(this.fullHeight * 0.04));
+        const logoSprite = logoNode.addComponent(Sprite);
+        logoSprite.sizeMode = Sprite.SizeMode.CUSTOM;
+        logoSprite.trim = false;
+        logoNode.active = false;
+
+        const applyLogoSize = (imgW: number, imgH: number): void => {
+            const imgAspect = imgW / Math.max(1, imgH);
+            const canvasAspect = this.fullWidth / Math.max(1, this.fullHeight);
+            let widthRatio = 0.78;
+            let heightRatio = widthRatio * canvasAspect / imgAspect;
+            if (heightRatio > 0.32) {
+                heightRatio = 0.32;
+                widthRatio = heightRatio * imgAspect / canvasAspect;
+            }
+            const tf = logoNode.getComponent(UITransform);
+            if (tf) {
+                tf.setContentSize(Math.round(widthRatio * this.fullWidth), Math.round(heightRatio * this.fullHeight));
+            }
+        };
+
+        let attachedSync = false;
+        try {
+            const cachedImg = (globalThis as any).__firstScreenLogoImg;
+            if (cachedImg && cachedImg.width > 0 && cachedImg.height > 0) {
+                const imgAsset = new ImageAsset(cachedImg);
+                const tex = new Texture2D();
+                tex.image = imgAsset;
+                const sf = new SpriteFrame();
+                sf.texture = tex;
+                this.bootLogoTex = tex;
+                this.bootLogoSf = sf;
+                logoSprite.spriteFrame = sf;
+                applyLogoSize(cachedImg.width, cachedImg.height);
+                logoNode.active = true;
+                attachedSync = true;
+            }
+        } catch {
+            // 降级为异步加载大厅标题图
+        }
+        if (!attachedSync) {
+            void BundleLoader.loadSpriteFrame('lobby', 'title_logo').then((sf) => {
+                if (!sf || !logoSprite.isValid) return;
+                logoSprite.spriteFrame = sf;
+                const orig = sf.originalSize;
+                applyLogoSize(orig.width, orig.height);
+                logoNode.active = true;
+            });
+        }
 
         const barW = Math.round(this.fullWidth * 0.54);
         const barH = 8;
@@ -932,6 +997,31 @@ export class GameController extends Component {
             this.showRank();
         });
 
+        // 右侧轻挂件：背景故事入口（置于榜单图标正下方）
+        const storyBadgeNode = createUINode('HomeStorySideBtn', this.homeLayer, 68, 76);
+        storyBadgeNode.setPosition(sideX, capsuleBarY - 258);
+        const storyCircle = createUINode('HomeStoryCircle', storyBadgeNode, 52, 52);
+        storyCircle.setPosition(0, 10);
+        UIKit.attachSkin(storyCircle, 'home_btn_round', 52, 52, (fb) => {
+            const fg = fb.addComponent(Graphics);
+            fg.fillColor = new Color(13, 23, 54, 230);
+            fg.circle(0, 0, 26);
+            fg.fill();
+            fg.strokeColor = new Color().fromHEX(Colors.secondary);
+            fg.lineWidth = 2;
+            fg.circle(0, 0, 24.5);
+            fg.stroke();
+        });
+        this.bindHomeIcon(storyCircle, 'HomeStoryIcon', 'icon_codex', 28, 'book', '#7DD3FC');
+        createLabel('HomeStoryLbl', storyBadgeNode, '故事', 14, '#E0F2FE', true, 60, 20).node.setPosition(0, -25);
+        const stSideBtn = storyBadgeNode.addComponent(Button);
+        stSideBtn.transition = Button.Transition.SCALE;
+        stSideBtn.zoomScale = 0.92;
+        storyBadgeNode.on(Button.EventType.CLICK, () => {
+            AudioManager.playClick();
+            this.showStoryModal();
+        });
+
         // 计算垂直布局（兼容 9:16、20:9 长屏与较矮屏）
         const topSafe = Math.max(UITokens.safeArea.topMin, this.safeTop);
         const homeSafeBottom = Math.max(UITokens.safeArea.bottomMin, this.safeBottom);
@@ -968,10 +1058,10 @@ export class GameController extends Component {
         const slGfx = createUINode('SloganLines', sloganRow, 640, 12).addComponent(Graphics);
         slGfx.strokeColor = new Color(125, 211, 252, 200);
         slGfx.lineWidth = 2;
-        slGfx.moveTo(-292, 0);
+        slGfx.moveTo(-264, 0);
         slGfx.lineTo(-204, 0);
         slGfx.moveTo(204, 0);
-        slGfx.lineTo(292, 0);
+        slGfx.lineTo(264, 0);
         slGfx.stroke();
         const sloganLbl = createLabel('BrandSlogan', sloganRow, '调度机甲小队，横扫深空晶核', 22, '#E2F1FF', true, 376, 34);
         sloganLbl.enableShadow = true;
@@ -979,7 +1069,7 @@ export class GameController extends Component {
         sloganLbl.shadowOffset = new Vec2(0, -1.5);
         sloganLbl.shadowBlur = 2;
 
-        // 中央主角 + 紧凑机械圆台舞台（按上下可用空间等比缩放，点击打开拯救母星故事弹窗）
+        // 中央主角 + 紧凑机械圆台舞台（纯展示不可点击，按上下可用空间等比缩放）
         const stageTop = sloganY - 22;
         const stageBottom = hintY + hintH / 2 + 4;
         const availStageH = Math.max(200, stageTop - stageBottom);
@@ -1011,13 +1101,6 @@ export class GameController extends Component {
         this.homeMascotSprite.sizeMode = Sprite.SizeMode.CUSTOM;
         this.homeMascotSprite.trim = false;
         this.homeMascotNode.active = false;
-        const mascotBtn = this.homeMascotNode.addComponent(Button);
-        mascotBtn.transition = Button.Transition.SCALE;
-        mascotBtn.zoomScale = 0.95;
-        this.homeMascotNode.on(Button.EventType.CLICK, () => {
-            AudioManager.playClick();
-            this.showStoryModal();
-        });
 
         // 当前闯关进度胶囊（支持文字长度变化自动左右九宫格伸缩）
         const initPillW = 344;
@@ -1323,6 +1406,7 @@ export class GameController extends Component {
             this.appShowUnsub = null;
         }
         WechatAdapter.destroyUserInfoButton();
+        this.disposeBootLogoAssets();
         this.disposeRankSharedCanvas();
         this.starMapParallax.stop();
         this.disposeWorldMapView();
@@ -5653,12 +5737,14 @@ export class GameController extends Component {
                         this.bootOverlayOpacity.opacity = 0;
                         this.bootOverlayNode.active = false;
                         this.bootFadingOut = false;
+                        this.disposeBootLogoAssets();
                     } else {
                         this.bootOverlayOpacity.opacity = nextOp;
                     }
                 } else {
                     this.bootOverlayNode.active = false;
                     this.bootFadingOut = false;
+                    this.disposeBootLogoAssets();
                 }
             } else if (this.bootProgress < this.bootTargetProgress) {
                 this.bootProgress = Math.min(this.bootTargetProgress, this.bootProgress + dt * 0.45);

@@ -504,6 +504,10 @@ function start(alpha, antialias, useWebgl2) {
         useLogo && loadImage(logoName).then(() => {
             updateVertexBuffer();
             updateLogoTexture();
+            try {
+                const g = typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : null);
+                if (g && image) g.__firstScreenLogoImg = image;
+            } catch (e) { /* ignore */ }
         }).then(() => {
             return useLogo && useDefaultLogo && loadSlogan('slogan.png').then(() => {
                 updateSloganVertexBuffer();
