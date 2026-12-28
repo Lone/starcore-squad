@@ -13,6 +13,7 @@ export interface SafeAreaInsets {
 
 export const SHARE_IMAGE_WIN = 'share/share_win.jpg';
 export const SHARE_IMAGE_FAIL = 'share/share_fail.jpg';
+export const CLOUD_ENV_ID = 'ruling-toad-d5g86ydtn93235819';
 // 链路②（openlink 跳页面）在鸿蒙微信上返回 -3 / -10000400，保留仅作后台对照记录
 export const GAME_CLUB_OPENLINK =
     '-SSEykJvFV3pORt5kTNpSz1A9_CClIuWWQatIl9SYJaH9DGqH8PM1kEkVkP1-Sh9rNME4D0OT1dIdPH-CADz1s98JjyZxX-7YjGcOqB8Oe8usfnJIVipjwdXQ1BKvUcdlOjrhAHSmudeZrYiqOuynIcKo7XAdR8o6rvAgQx0QyJT0CtE-D4Yt-DcHLdnHdILH6LxycFMUsW9KShqZfefdPBEEvt_HObhwxTKDDCxF0Yp5p3iwG9jeaWYRYOFLWaNiJs4t_liscfoE--kH1C8PT3eMEHrcNgIRxygJAhNqGf7JGaWmcW8NMl61-L2xf4kuuQE1_fB3bukKX50JziAnw';
@@ -52,6 +53,7 @@ export interface GameClubShareResult {
 class WechatAdapterImpl {
     private vibrateEnabled = true;
     private gameClubPosting = false;
+    private cloudInitialized = false;
     private accelListening = false;
     private accelChangeCb: ((res: any) => void) | null = null;
     private accelHideCb: (() => void) | null = null;
@@ -523,6 +525,97 @@ class WechatAdapterImpl {
         this.accelChangeCb = null;
         this.accelHideCb = null;
         this.accelShowCb = null;
+    }
+
+    /**
+     * 检查微信云开发 API 是否可用（真机 / 微信开发者工具中为 true）。
+     */
+    public isCloudAvailable(): boolean {
+        return (
+            this.isWechat
+            && typeof wx.cloud === 'object'
+            && wx.cloud !== null
+            && typeof wx.cloud.init === 'function'
+            && typeof wx.cloud.callFunction === 'function'
+        );
+    }
+
+    /**
+     * 初始化微信云开发环境（幂等，仅首次执行）。
+     */
+    public initCloud(envId = CLOUD_ENV_ID): boolean {
+        if (!this.isCloudAvailable()) return false;
+        if (this.cloudInitialized) return true;
+        try {
+            wx.cloud.init({
+                env: envId,
+                traceUser: true,
+            });
+            this.cloudInitialized = true;
+            return true;
+        } catch (err) {
+            try { console.error('[CLOUD]INIT_FAIL', err); } catch { /* ignore */ }
+            return false;
+        }
+    }
+
+    /**
+     * 调用微信云函数。
+     */
+    public callCloudFunction<T = any>(name: string, data: Record<string, unknown>): Promise<T> {
+        return new Promise<T>((resolve, reject) => {
+            if (!this.initCloud()) {
+                reject(new Error('CLOUD_UNAVAILABLE'));
+                return;
+            }
+            try {
+                wx.cloud.callFunction({
+                    name,
+                    data,
+                    success: (res: any) => {
+                        resolve((res && res.result) as T);
+                    },
+                    fail: (err: any) => {
+                        reject(new Error(String((err && err.errMsg) || err || '云函数调用失败')));
+                    },
+                });
+            } catch (err: any) {
+                reject(new Error(String((err && err.errMsg) || err || '云函数调用异常')));
+            }
+        });
+    }
+
+    public getOpenDataContext(): any {
+        if (!this.isWechat || typeof wx.getOpenDataContext !== 'function') return null;
+        try {
+            return wx.getOpenDataContext();
+        } catch {
+            return null;
+        }
+    }
+
+    public getSharedCanvas(): any {
+        const odc = this.getOpenDataContext();
+        if (odc && odc.canvas) return odc.canvas;
+        if (this.isWechat && typeof wx.getSharedCanvas === 'function') {
+            try {
+                return wx.getSharedCanvas();
+            } catch {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    public postOpenDataMessage(msg: Record<string, unknown>): boolean {
+        const odc = this.getOpenDataContext();
+        if (!odc || typeof odc.postMessage !== 'function') return false;
+        try {
+            odc.postMessage(msg);
+            return true;
+        } catch {
+            return false;
+        }
     }
 
     /**

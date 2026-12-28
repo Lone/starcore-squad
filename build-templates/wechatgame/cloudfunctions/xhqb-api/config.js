@@ -1,0 +1,252 @@
+'use strict';
+
+const GAME_NAME = '星河奇兵';
+const CURRENCY_NAME = '晶核';
+const CONFIG_VERSION = '2.0.0-cloudbase';
+
+const LEVELS_PER_SCENE = 20;
+const TOTAL_CAMPAIGN_LEVELS = 200;
+const SCENE_UNLOCK_PREV_CLEARED = 15;
+const ENDLESS_UNLOCK_LEVEL = 20;
+
+const INITIAL_CORES = 120;
+const BASE_STAMINA_MAX = 30;
+const STAMINA_REGEN_SECONDS = 360;
+const LEVEL_STAMINA_COST = 5;
+const FAIL_STAMINA_REFUND = 3;
+const FREE_STAMINA_MAX_LEVEL = 3;
+const MAX_OFFLINE_PROD_SECONDS = 12 * 3600;
+const SPEEDUP_CORES_PER_MINUTE = 2;
+const OVERCLOCK_CORE_MULTIPLIER = 1.2;
+const OVERCLOCK_DROP_BONUS = 0.2;
+
+const SCENES = [
+  { id: 'star_mine', index: 0, name: '星际矿场', startLevel: 1, endLevel: 20, unlockPrevSceneId: null, unlockPrevCleared: 0, baseClearCores: 28, firstClearBonusCores: 45 },
+  { id: 'cyber_city', index: 1, name: '星环天区', startLevel: 21, endLevel: 40, unlockPrevSceneId: 'star_mine', unlockPrevCleared: SCENE_UNLOCK_PREV_CLEARED, baseClearCores: 38, firstClearBonusCores: 60 },
+  { id: 'deep_lab', index: 2, name: '深空实验室', startLevel: 41, endLevel: 60, unlockPrevSceneId: 'cyber_city', unlockPrevCleared: SCENE_UNLOCK_PREV_CLEARED, baseClearCores: 48, firstClearBonusCores: 75 },
+  { id: 'star_fortress', index: 3, name: '星际要塞', startLevel: 61, endLevel: 80, unlockPrevSceneId: 'deep_lab', unlockPrevCleared: SCENE_UNLOCK_PREV_CLEARED, baseClearCores: 58, firstClearBonusCores: 90 },
+  { id: 'luminous_nebula', index: 4, name: '流光星云', startLevel: 81, endLevel: 100, unlockPrevSceneId: 'star_fortress', unlockPrevCleared: SCENE_UNLOCK_PREV_CLEARED, baseClearCores: 68, firstClearBonusCores: 105 },
+  { id: 'binary_corridor', index: 5, name: '双星回廊', startLevel: 101, endLevel: 120, unlockPrevSceneId: 'luminous_nebula', unlockPrevCleared: SCENE_UNLOCK_PREV_CLEARED, baseClearCores: 78, firstClearBonusCores: 120 },
+  { id: 'pulsar_abyss', index: 6, name: '脉冲星渊', startLevel: 121, endLevel: 140, unlockPrevSceneId: 'binary_corridor', unlockPrevCleared: SCENE_UNLOCK_PREV_CLEARED, baseClearCores: 88, firstClearBonusCores: 135 },
+  { id: 'lost_ruins', index: 7, name: '失落星穹', startLevel: 141, endLevel: 160, unlockPrevSceneId: 'pulsar_abyss', unlockPrevCleared: SCENE_UNLOCK_PREV_CLEARED, baseClearCores: 98, firstClearBonusCores: 150 },
+  { id: 'event_horizon', index: 8, name: '视界边缘', startLevel: 161, endLevel: 180, unlockPrevSceneId: 'lost_ruins', unlockPrevCleared: SCENE_UNLOCK_PREV_CLEARED, baseClearCores: 108, firstClearBonusCores: 165 },
+  { id: 'genesis_singularity', index: 9, name: '创世奇点', startLevel: 181, endLevel: 200, unlockPrevSceneId: 'event_horizon', unlockPrevCleared: SCENE_UNLOCK_PREV_CLEARED, baseClearCores: 118, firstClearBonusCores: 180 },
+];
+
+const MATERIALS = [
+  { id: 'mat_energy_common', name: '基础能源电池', category: 'energy', quality: 'common', description: '从矿场能源电池阵列回收的基础供电单元。', dropLevels: [6, 8], sourceScenes: ['star_mine'], pityCurve: [0.55, 0.85, 1.0], enabled: true },
+  { id: 'mat_energy_uncommon', name: '核能胶囊', category: 'energy', quality: 'uncommon', description: '高密度储能胶囊，支撑中型建筑扩容与能源合成。', dropLevels: [20, 24, 35], sourceScenes: ['star_mine', 'cyber_city'], pityCurve: [0.35, 0.6, 0.85, 1.0], enabled: true },
+  { id: 'mat_energy_rare', name: '量子充能芯', category: 'energy', quality: 'rare', description: '深空实验室与要塞产出的稳定量子能芯。', dropLevels: [50, 68, 77], sourceScenes: ['deep_lab', 'star_fortress'], pityCurve: [0.2, 0.4, 0.65, 1.0], enabled: true },
+  { id: 'mat_mech_common', name: '合金齿轮组', category: 'mechanical', quality: 'common', description: '矿场机械装备拆解获得的高强度基础齿轮组件。', dropLevels: [5, 11, 15], sourceScenes: ['star_mine'], pityCurve: [0.55, 0.85, 1.0], enabled: true },
+  { id: 'mat_mech_uncommon', name: '精密伺服组件', category: 'mechanical', quality: 'uncommon', description: '用于升级精密加工设备与通讯伺服机构的组件。', dropLevels: [17, 29, 38], sourceScenes: ['star_mine', 'cyber_city'], pityCurve: [0.35, 0.6, 0.85, 1.0], enabled: true },
+  { id: 'mat_mech_rare', name: '智脑中枢元件', category: 'mechanical', quality: 'rare', description: '搭载高频逻辑阵列的高阶控制核心元件。', dropLevels: [52, 64, 80], sourceScenes: ['deep_lab', 'star_fortress'], pityCurve: [0.2, 0.4, 0.65, 1.0], enabled: true },
+  { id: 'mat_crystal_common', name: '粗制晶矿簇', category: 'crystal', quality: 'common', description: '星际矿场表层开采的原生态晶核矿簇。', dropLevels: [1, 10, 19], sourceScenes: ['star_mine'], pityCurve: [0.55, 0.85, 1.0], enabled: true },
+  { id: 'mat_crystal_uncommon', name: '星尘折射棱镜', category: 'crystal', quality: 'uncommon', description: '能折射高能星尘波段的优良晶质棱镜。', dropLevels: [25, 34, 47], sourceScenes: ['cyber_city', 'deep_lab'], pityCurve: [0.35, 0.6, 0.85, 1.0], enabled: true },
+  { id: 'mat_crystal_rare', name: '高纯量子魔方', category: 'crystal', quality: 'rare', description: '结构完美的稀有晶格立方体，用于高阶基地建设。', dropLevels: [60, 72, 73], sourceScenes: ['deep_lab', 'star_fortress'], pityCurve: [0.2, 0.4, 0.65, 1.0], enabled: true },
+];
+
+const STAMINA_PACK_ITEMS = {
+  stamina_pack_small: { id: 'stamina_pack_small', name: '小型体力包', staminaAmount: 10, description: '使用后立即恢复 10 点体力。' },
+  stamina_pack_medium: { id: 'stamina_pack_medium', name: '中型体力包', staminaAmount: 20, description: '使用后立即恢复 20 点体力。' },
+};
+
+const BOOSTER_ITEMS = {
+  booster_overclock: { id: 'booster_overclock', name: '超频模块', description: '本关搬运 3 倍极速，结算晶核 +20%、材料掉率 +20%。', coreMultiplier: OVERCLOCK_CORE_MULTIPLIER, dropRateBonus: OVERCLOCK_DROP_BONUS, speedMultiplier: 3 },
+  booster_build_speedup: { id: 'booster_build_speedup', name: '工坊加速卡', description: '立即缩短当前研究/合成队列 30 分钟等待时间。', buildSpeedupSeconds: 1800 },
+};
+
+const BUILDINGS = [
+  {
+    id: 'energy_core',
+    name: '中央能源核心',
+    enabled: true,
+    initialLevel: 1,
+    maxLevel: 5,
+    unlockMinClearedLevels: 0,
+    unlockDescription: '基地初始核心建筑',
+    description: '提升体力上限，并离线自动生成备用体力包与基础晶核。',
+    levels: [
+      { level: 1, upgradeCores: 0, upgradeMaterials: [], staminaMax: 30, coresPerHour: 15, coresStorageCap: 180, staminaPackIntervalSeconds: 4 * 3600, staminaPackStorageCap: 2 },
+      { level: 2, upgradeCores: 180, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_crystal_common', quantity: 2 }, { itemType: 'material', itemId: 'mat_energy_common', quantity: 2 }], staminaMax: 35, coresPerHour: 22, coresStorageCap: 264, staminaPackIntervalSeconds: 3.5 * 3600, staminaPackStorageCap: 2 },
+      { level: 3, upgradeCores: 420, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 2 }, { itemType: 'material', itemId: 'mat_mech_uncommon', quantity: 2 }], staminaMax: 40, coresPerHour: 30, coresStorageCap: 360, staminaPackIntervalSeconds: 3 * 3600, staminaPackStorageCap: 3 },
+      { level: 4, upgradeCores: 780, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 3 }, { itemType: 'material', itemId: 'mat_crystal_uncommon', quantity: 3 }], staminaMax: 45, coresPerHour: 40, coresStorageCap: 480, staminaPackIntervalSeconds: 2.5 * 3600, staminaPackStorageCap: 3 },
+      { level: 5, upgradeCores: 1280, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_energy_rare', quantity: 2 }, { itemType: 'material', itemId: 'mat_crystal_rare', quantity: 2 }], staminaMax: 50, coresPerHour: 52, coresStorageCap: 624, staminaPackIntervalSeconds: 2 * 3600, staminaPackStorageCap: 4 },
+    ],
+  },
+  {
+    id: 'research_lab',
+    name: '能源研究站',
+    enabled: true,
+    initialLevel: 0,
+    maxLevel: 5,
+    unlockMinClearedLevels: 3,
+    unlockDescription: '通关 3 关后开放建造',
+    description: '将低品质材料加工合成为更高品质材料，消化溢出库存并提供稀有材料保底。',
+    levels: [
+      { level: 1, upgradeCores: 120, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_crystal_common', quantity: 2 }], queueSlots: 1, craftTimeMultiplier: 1.0 },
+      { level: 2, upgradeCores: 260, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_energy_common', quantity: 3 }, { itemType: 'material', itemId: 'mat_mech_common', quantity: 2 }], queueSlots: 1, craftTimeMultiplier: 0.9 },
+      { level: 3, upgradeCores: 520, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_crystal_uncommon', quantity: 2 }, { itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 2 }], queueSlots: 2, craftTimeMultiplier: 0.8 },
+      { level: 4, upgradeCores: 920, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_crystal_uncommon', quantity: 3 }, { itemType: 'material', itemId: 'mat_mech_uncommon', quantity: 3 }], queueSlots: 2, craftTimeMultiplier: 0.7 },
+      { level: 5, upgradeCores: 1500, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_energy_rare', quantity: 2 }, { itemType: 'material', itemId: 'mat_mech_rare', quantity: 2 }], queueSlots: 3, craftTimeMultiplier: 0.6 },
+    ],
+  },
+  {
+    id: 'supply_workshop',
+    name: '战术补给工坊',
+    enabled: true,
+    initialLevel: 0,
+    maxLevel: 5,
+    unlockMinClearedLevels: 6,
+    unlockDescription: '通关 6 关后开放建造',
+    description: '消耗多余晶核与基础材料，每日限量制造局内道具与超频模块。',
+    levels: [
+      { level: 1, upgradeCores: 160, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_mech_common', quantity: 2 }, { itemType: 'material', itemId: 'mat_energy_common', quantity: 1 }], queueSlots: 1, craftTimeMultiplier: 1.0 },
+      { level: 2, upgradeCores: 320, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_mech_common', quantity: 3 }, { itemType: 'material', itemId: 'mat_crystal_common', quantity: 3 }], queueSlots: 2, craftTimeMultiplier: 0.9 },
+      { level: 3, upgradeCores: 600, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_mech_uncommon', quantity: 2 }, { itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 2 }], queueSlots: 2, craftTimeMultiplier: 0.8 },
+      { level: 4, upgradeCores: 1020, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_mech_uncommon', quantity: 4 }, { itemType: 'material', itemId: 'mat_crystal_uncommon', quantity: 2 }], queueSlots: 3, craftTimeMultiplier: 0.7 },
+      { level: 5, upgradeCores: 1600, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_mech_rare', quantity: 2 }, { itemType: 'material', itemId: 'mat_energy_rare', quantity: 2 }], queueSlots: 3, craftTimeMultiplier: 0.6 },
+    ],
+  },
+  {
+    id: 'comms_tower',
+    name: '星际通讯塔',
+    enabled: true,
+    initialLevel: 0,
+    maxLevel: 5,
+    unlockMinClearedLevels: 10,
+    unlockDescription: '通关 10 关后开放建造',
+    description: '扩展每日任务与委托槽位，并提升任务奖励倍率。',
+    levels: [
+      { level: 1, upgradeCores: 200, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_energy_common', quantity: 2 }, { itemType: 'material', itemId: 'mat_mech_common', quantity: 2 }], dailyMissionSlots: 3, missionRewardMultiplier: 1.0 },
+      { level: 2, upgradeCores: 380, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_energy_common', quantity: 3 }, { itemType: 'material', itemId: 'mat_crystal_common', quantity: 3 }], dailyMissionSlots: 4, missionRewardMultiplier: 1.1 },
+      { level: 3, upgradeCores: 680, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_mech_uncommon', quantity: 2 }, { itemType: 'material', itemId: 'mat_crystal_uncommon', quantity: 2 }], dailyMissionSlots: 4, missionRewardMultiplier: 1.2 },
+      { level: 4, upgradeCores: 1120, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 3 }, { itemType: 'material', itemId: 'mat_mech_uncommon', quantity: 3 }], dailyMissionSlots: 5, missionRewardMultiplier: 1.3 },
+      { level: 5, upgradeCores: 1750, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_crystal_rare', quantity: 2 }, { itemType: 'material', itemId: 'mat_mech_rare', quantity: 2 }], dailyMissionSlots: 5, missionRewardMultiplier: 1.4 },
+    ],
+  },
+  { id: 'trade_station', name: '星际交易站', enabled: false, initialLevel: 0, maxLevel: 5, unlockMinClearedLevels: 40, unlockDescription: '后续版本开放', description: '材料兑换与星际补给市场。', levels: [] },
+  { id: 'relic_institute', name: '星际遗迹研究所', enabled: false, initialLevel: 0, maxLevel: 5, unlockMinClearedLevels: 60, unlockDescription: '后续版本开放', description: '高级遗迹研究与图鉴收藏。', levels: [] },
+  { id: 'expedition_hub', name: '星际探索中心', enabled: false, initialLevel: 0, maxLevel: 5, unlockMinClearedLevels: 20, unlockDescription: '后续版本开放', description: '无尽远征情报与高难挑战管理。', levels: [] },
+  { id: 'mech_hangar', name: '机甲整备库', enabled: false, initialLevel: 0, maxLevel: 5, unlockMinClearedLevels: 80, unlockDescription: '后续版本开放', description: '预留扩展位。', levels: [] },
+];
+
+const CRAFT_RECIPES = [
+  { id: 'synth_energy_uncommon', buildingId: 'research_lab', minBuildingLevel: 1, name: '合成核能胶囊', output: { itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 1 }, costCores: 80, costMaterials: [{ itemType: 'material', itemId: 'mat_energy_common', quantity: 3 }], durationSeconds: 1200, dailyLimit: 0 },
+  { id: 'synth_mech_uncommon', buildingId: 'research_lab', minBuildingLevel: 1, name: '合成精密伺服组件', output: { itemType: 'material', itemId: 'mat_mech_uncommon', quantity: 1 }, costCores: 80, costMaterials: [{ itemType: 'material', itemId: 'mat_mech_common', quantity: 3 }], durationSeconds: 1200, dailyLimit: 0 },
+  { id: 'synth_crystal_uncommon', buildingId: 'research_lab', minBuildingLevel: 1, name: '合成星尘折射棱镜', output: { itemType: 'material', itemId: 'mat_crystal_uncommon', quantity: 1 }, costCores: 80, costMaterials: [{ itemType: 'material', itemId: 'mat_crystal_common', quantity: 3 }], durationSeconds: 1200, dailyLimit: 0 },
+  { id: 'synth_energy_rare', buildingId: 'research_lab', minBuildingLevel: 2, name: '合成量子充能芯', output: { itemType: 'material', itemId: 'mat_energy_rare', quantity: 1 }, costCores: 220, costMaterials: [{ itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 3 }], durationSeconds: 2700, dailyLimit: 0 },
+  { id: 'synth_mech_rare', buildingId: 'research_lab', minBuildingLevel: 2, name: '合成智脑中枢元件', output: { itemType: 'material', itemId: 'mat_mech_rare', quantity: 1 }, costCores: 220, costMaterials: [{ itemType: 'material', itemId: 'mat_mech_uncommon', quantity: 3 }], durationSeconds: 2700, dailyLimit: 0 },
+  { id: 'synth_crystal_rare', buildingId: 'research_lab', minBuildingLevel: 2, name: '合成高纯量子魔方', output: { itemType: 'material', itemId: 'mat_crystal_rare', quantity: 1 }, costCores: 220, costMaterials: [{ itemType: 'material', itemId: 'mat_crystal_uncommon', quantity: 3 }], durationSeconds: 2700, dailyLimit: 0 },
+  { id: 'craft_prop_undo', buildingId: 'supply_workshop', minBuildingLevel: 1, name: '制造回溯单元', output: { itemType: 'prop', itemId: 'undo', quantity: 1 }, costCores: 90, costMaterials: [{ itemType: 'material', itemId: 'mat_mech_common', quantity: 1 }], durationSeconds: 300, dailyLimit: 2 },
+  { id: 'craft_prop_shuffle', buildingId: 'supply_workshop', minBuildingLevel: 1, name: '制造重排信标', output: { itemType: 'prop', itemId: 'shuffle', quantity: 1 }, costCores: 110, costMaterials: [{ itemType: 'material', itemId: 'mat_crystal_common', quantity: 1 }], durationSeconds: 300, dailyLimit: 2 },
+  { id: 'craft_prop_magnet', buildingId: 'supply_workshop', minBuildingLevel: 1, name: '制造磁吸核心', output: { itemType: 'prop', itemId: 'magnet', quantity: 1 }, costCores: 140, costMaterials: [{ itemType: 'material', itemId: 'mat_energy_common', quantity: 1 }], durationSeconds: 600, dailyLimit: 2 },
+  { id: 'craft_prop_extra_slot', buildingId: 'supply_workshop', minBuildingLevel: 2, name: '制造扩容坞位', output: { itemType: 'prop', itemId: 'extra_slot', quantity: 1 }, costCores: 180, costMaterials: [{ itemType: 'material', itemId: 'mat_mech_uncommon', quantity: 1 }], durationSeconds: 600, dailyLimit: 2 },
+  { id: 'craft_booster_overclock', buildingId: 'supply_workshop', minBuildingLevel: 1, name: '制造超频模块', output: { itemType: 'booster', itemId: 'booster_overclock', quantity: 1 }, costCores: 120, costMaterials: [{ itemType: 'material', itemId: 'mat_energy_common', quantity: 1 }, { itemType: 'material', itemId: 'mat_crystal_common', quantity: 1 }], durationSeconds: 600, dailyLimit: 2 },
+];
+
+const CONSTRUCTION_MISSIONS = [
+  { id: 'con_clear_3', category: 'construction', tier: 1, title: '星域先遣勘探', description: '完成 3 个星域关卡，解锁能源研究站蓝图。', eventType: 'clear_level', target: 3, rewardCores: 120, rewardItems: [{ itemType: 'material', itemId: 'mat_crystal_common', quantity: 2 }], jumpTarget: { view: 'select', sceneId: 'star_mine', level: 1 } },
+  { id: 'con_build_research_lab', category: 'construction', tier: 1, title: '建造能源研究站', description: '在星际基地建造「能源研究站」，开启材料加工合成。', eventType: 'build_or_upgrade', target: 1, targetBuildingId: 'research_lab', targetBuildingLevel: 1, rewardCores: 150, rewardItems: [{ itemType: 'stamina_pack', itemId: 'stamina_pack_small', quantity: 1 }], jumpTarget: { view: 'base', buildingId: 'research_lab' } },
+  { id: 'con_upgrade_energy_core_2', category: 'construction', tier: 1, title: '扩容中央能源核心', description: '收集粗制晶矿簇与基础能源电池，将中央能源核心升至 2 级。', eventType: 'build_or_upgrade', target: 2, targetBuildingId: 'energy_core', targetBuildingLevel: 2, rewardCores: 200, rewardItems: [{ itemType: 'stamina_pack', itemId: 'stamina_pack_small', quantity: 1 }], jumpTarget: { view: 'base', buildingId: 'energy_core' } },
+  { id: 'con_build_supply_workshop', category: 'construction', tier: 2, title: '建造战术补给工坊', description: '通关 6 关后建造「战术补给工坊」，可限量制造局内道具与超频模块。', eventType: 'build_or_upgrade', target: 1, targetBuildingId: 'supply_workshop', targetBuildingLevel: 1, rewardCores: 220, rewardItems: [{ itemType: 'booster', itemId: 'booster_overclock', quantity: 1 }], jumpTarget: { view: 'base', buildingId: 'supply_workshop' } },
+  { id: 'con_build_comms_tower', category: 'construction', tier: 2, title: '建造星际通讯塔', description: '通关 10 关后建造「星际通讯塔」，扩展每日委托槽位并提升奖励。', eventType: 'build_or_upgrade', target: 1, targetBuildingId: 'comms_tower', targetBuildingLevel: 1, rewardCores: 260, rewardItems: [{ itemType: 'stamina_pack', itemId: 'stamina_pack_medium', quantity: 1 }], jumpTarget: { view: 'base', buildingId: 'comms_tower' } },
+];
+
+const DAILY_MISSION_POOL = [
+  { id: 'daily_clear_2', category: 'daily', tier: 1, title: '日常巡航闯关', description: '今日成功通关任意 2 个星域关卡。', eventType: 'clear_level', target: 2, rewardCores: 80, rewardItems: [{ itemType: 'material', itemId: 'mat_crystal_common', quantity: 1 }], jumpTarget: { view: 'starmap' } },
+  { id: 'daily_earn_cores_100', category: 'daily', tier: 1, title: '收集晶核资源', description: '今日累计获取 100 晶核。', eventType: 'earn_cores', target: 100, rewardCores: 70, rewardItems: [{ itemType: 'stamina_pack', itemId: 'stamina_pack_small', quantity: 1 }], jumpTarget: { view: 'starmap' } },
+  { id: 'daily_claim_prod', category: 'daily', tier: 1, title: '基地产出巡检', description: '前往基地领取 1 次中央能源核心离线产出。', eventType: 'claim_base_prod', target: 1, rewardCores: 60, jumpTarget: { view: 'base', buildingId: 'energy_core' } },
+  { id: 'daily_collect_energy_common', category: 'daily', tier: 1, title: '回收能源电池', description: '在星际矿场第 6、8 关获取 1 个基础能源电池。', eventType: 'collect_material', target: 1, targetMaterialId: 'mat_energy_common', requiredMinClearedLevels: 5, requiredSceneId: 'star_mine', rewardCores: 95, rewardItems: [{ itemType: 'material', itemId: 'mat_mech_common', quantity: 1 }], jumpTarget: { view: 'select', sceneId: 'star_mine', level: 6 } },
+  { id: 'daily_collect_mech_common', category: 'daily', tier: 1, title: '补给合金齿轮', description: '在星际矿场第 5、11、15 关获取 1 个合金齿轮组。', eventType: 'collect_material', target: 1, targetMaterialId: 'mat_mech_common', requiredMinClearedLevels: 4, requiredSceneId: 'star_mine', rewardCores: 95, rewardItems: [{ itemType: 'material', itemId: 'mat_energy_common', quantity: 1 }], jumpTarget: { view: 'select', sceneId: 'star_mine', level: 5 } },
+  { id: 'daily_craft_1', category: 'daily', tier: 2, title: '工坊加工委托', description: '在能源研究站或战术补给工坊完成 1 次加工/制造。', eventType: 'craft_item', target: 1, requiredBuildingId: 'research_lab', rewardCores: 120, rewardItems: [{ itemType: 'booster', itemId: 'booster_overclock', quantity: 1 }], jumpTarget: { view: 'base', buildingId: 'research_lab' } },
+  { id: 'daily_clear_4_mid', category: 'daily', tier: 2, title: '深度星域推进', description: '今日成功通关任意 4 个星域关卡。', eventType: 'clear_level', target: 4, requiredMinClearedLevels: 15, rewardCores: 140, rewardItems: [{ itemType: 'stamina_pack', itemId: 'stamina_pack_small', quantity: 1 }], jumpTarget: { view: 'starmap' } },
+  { id: 'daily_endless_1', category: 'daily', tier: 3, title: '无尽裂隙试炼', description: '今日在无尽远征中完成 1 波挑战。', eventType: 'endless_clear', target: 1, requiredMinClearedLevels: ENDLESS_UNLOCK_LEVEL, rewardCores: 180, rewardItems: [{ itemType: 'material', itemId: 'mat_crystal_uncommon', quantity: 1 }], jumpTarget: { view: 'starmap' } },
+];
+
+const AD_SCENE_RULES = {
+  stamina_refill: { scene: 'stamina_refill', dailyLimit: 5, cooldownSeconds: 120, staminaAmount: 15, description: '观看激励视频恢复 15 点体力' },
+  prop_undo: { scene: 'prop_undo', dailyLimit: 5, cooldownSeconds: 30, propId: 'undo', description: '领取 1 个回溯道具' },
+  prop_shuffle: { scene: 'prop_shuffle', dailyLimit: 5, cooldownSeconds: 30, propId: 'shuffle', description: '领取 1 个重排道具' },
+  prop_extra_slot: { scene: 'prop_extra_slot', dailyLimit: 5, cooldownSeconds: 30, propId: 'extra_slot', description: '领取 1 个加槽道具' },
+  prop_magnet: { scene: 'prop_magnet', dailyLimit: 5, cooldownSeconds: 30, propId: 'magnet', description: '领取 1 个磁吸道具' },
+  revive_clear: { scene: 'revive_clear', dailyLimit: 10, cooldownSeconds: 15, description: '局内续命清空槽位继续挑战' },
+  unlock_scene: { scene: 'unlock_scene', dailyLimit: 2, cooldownSeconds: 60, description: '提前永久解锁指定星域' },
+  unlock_level: { scene: 'unlock_level', dailyLimit: 5, cooldownSeconds: 30, description: '永久提前开放已解锁星域中的指定后续关卡' },
+  endless_refresh: { scene: 'endless_refresh', dailyLimit: 5, cooldownSeconds: 30, description: '刷新未开始的无尽挑战组' },
+};
+
+const BUILDING_MAP = new Map(BUILDINGS.map((b) => [b.id, b]));
+const RECIPE_MAP = new Map(CRAFT_RECIPES.map((r) => [r.id, r]));
+const MISSION_MAP = new Map([...CONSTRUCTION_MISSIONS, ...DAILY_MISSION_POOL].map((m) => [m.id, m]));
+
+function getSceneForLevel(level) {
+  const clamped = Math.max(1, Math.min(TOTAL_CAMPAIGN_LEVELS, Math.floor(level || 1)));
+  const idx = Math.min(SCENES.length - 1, Math.floor((clamped - 1) / LEVELS_PER_SCENE));
+  return SCENES[idx];
+}
+
+function getSceneById(sceneId) {
+  return SCENES.find((s) => s.id === sceneId) || null;
+}
+
+function getLevelDropMaterials(level) {
+  return MATERIALS.filter((m) => m.enabled && m.dropLevels.includes(level));
+}
+
+function getPublicConfigSummary() {
+  return {
+    gameName: GAME_NAME,
+    currencyName: CURRENCY_NAME,
+    configVersion: CONFIG_VERSION,
+    stamina: {
+      baseMax: BASE_STAMINA_MAX,
+      regenSeconds: STAMINA_REGEN_SECONDS,
+      levelCost: LEVEL_STAMINA_COST,
+      failRefund: FAIL_STAMINA_REFUND,
+      freeMaxLevel: FREE_STAMINA_MAX_LEVEL,
+    },
+    scenes: SCENES,
+    materials: MATERIALS,
+    buildings: BUILDINGS,
+    craftRecipes: CRAFT_RECIPES,
+    staminaPacks: STAMINA_PACK_ITEMS,
+    boosters: BOOSTER_ITEMS,
+    adRules: AD_SCENE_RULES,
+  };
+}
+
+module.exports = {
+  GAME_NAME,
+  CURRENCY_NAME,
+  CONFIG_VERSION,
+  LEVELS_PER_SCENE,
+  TOTAL_CAMPAIGN_LEVELS,
+  SCENE_UNLOCK_PREV_CLEARED,
+  ENDLESS_UNLOCK_LEVEL,
+  INITIAL_CORES,
+  BASE_STAMINA_MAX,
+  STAMINA_REGEN_SECONDS,
+  LEVEL_STAMINA_COST,
+  FAIL_STAMINA_REFUND,
+  FREE_STAMINA_MAX_LEVEL,
+  MAX_OFFLINE_PROD_SECONDS,
+  SPEEDUP_CORES_PER_MINUTE,
+  OVERCLOCK_CORE_MULTIPLIER,
+  OVERCLOCK_DROP_BONUS,
+  SCENES,
+  MATERIALS,
+  STAMINA_PACK_ITEMS,
+  BOOSTER_ITEMS,
+  BUILDINGS,
+  CRAFT_RECIPES,
+  CONSTRUCTION_MISSIONS,
+  DAILY_MISSION_POOL,
+  AD_SCENE_RULES,
+  BUILDING_MAP,
+  RECIPE_MAP,
+  MISSION_MAP,
+  getSceneForLevel,
+  getSceneById,
+  getLevelDropMaterials,
+  getPublicConfigSummary,
+};

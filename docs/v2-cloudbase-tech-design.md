@@ -1,0 +1,124 @@
+# 《星河奇兵》V2.0 微信云开发与好友榜技术方案
+
+> 状态：已确认并实施（替代原自建 Node/Fastify/Nginx 方案）  
+> 小游戏 AppID：`wxbfcbf6f8f1e56ec6`  
+> 微信云开发环境 ID：`ruling-toad-d5g86ydtn93235819`  
+> 游戏名 / 货币口径：统一使用 **《星河奇兵》** 与 **晶核**
+
+---
+
+## 1. 架构总览
+
+放弃自建域名服务器（原 `xhqb.chunziwang.com` / `ant-server` 已停服清理），全面切换为 **微信云开发（CloudBase）+ 微信开放数据域好友榜**，实现零服务器运维、免 `AppSecret`/JWT、天然真实微信好友同榜。
+
+```mermaid
+flowchart LR
+    APP["ant-app 客户端 (Cocos 3.8.8)"] -->|"wx.cloud.callFunction('xhqb-api')"| CF["微信云函数 xhqb-api (单函数路由)"]
+    CF -->|"cloud.getWXContext().OPENID"| DB["微信云开发数据库 (3 集合)"]
+    APP -->|"wx.setUserCloudStorage"| WXCLOUD["微信托管云存储"]
+    APP -->|"postMessage + sharedCanvas"| ODC["开放数据域 openDataContext"]
+    PREVIEW["Cocos 浏览器预览 (无 wx 环境)"] -->|"同构本地引擎"| MOCK["LocalCloudMock (localStorage)"]
+```
+
+### 目录结构
+- **云函数**：`build-templates/wechatgame/cloudfunctions/xhqb-api/`
+  - `index.js`：云函数入口，注入 `cloud.getWXContext().OPENID`
+  - `config.js`：V2.0 全量规则与配置镜像（10 星域、体力、9 材料、4 启用建筑 + 4 预留、配方、任务池、9 广告位）
+  - `engine.js`：纯业务状态机与动作分发器（与存储层解耦，便于单元测试）
+  - `cloudDbStore.js`：微信云数据库事务适配器
+  - `test/engine.test.js`：零依赖 `node:test` 全流程单元测试
+- **开放数据域**：`build-templates/wechatgame/openDataContext/index.js`
+- **客户端适配**：
+  - `assets/scripts/platform/WechatAdapter.ts`：云开发初始化、云函数调用、开放数据域消息与 `sharedCanvas` 访问、`wx.setUserCloudStorage` 上报
+  - `assets/scripts/net/ApiClient.ts`：统一动作客户端（微信环境走 `xhqb-api`，浏览器预览自动切 `LocalCloudMock`）
+  - `assets/scripts/net/LocalCloudMock.ts`：仅用于浏览器预览的本地同构状态引擎（持久化在 `xhqb_preview_cloud_mock_v2`）
+  - `assets/scripts/core/GameState.ts`：客户端权威状态同步仓
+  - `assets/scripts/game/GameController.ts`：好友榜 `sharedCanvas` 渲染/滑动/维度切换 + 胜利上报
+
+---
+
+## 2. 微信云数据库集合设计（3 集合聚合模型）
+
+为显著节省微信云数据库读写次数，采用 **单玩家聚合文档 + 战斗票据 + 幂等日志** 3 集合模型：
+
+| 集合名 | 文档 `_id` | 核心内容 | 建议索引 / 权限 |
+| :--- | :--- | :--- | :--- |
+| `players` | `openid` | 单玩家全量聚合文档：`user`、`account`、`levels`（Record）、`sceneUnlocks`（Record）、`inventory`（分类计数）、`dropPities`（关卡+材料连续未掉落数）、`buildings`、`missions`、`adQuotas` | 仅云函数读写（默认「所有用户不可读写」/仅创建者不可直接写） |
+| `battle_sessions` | `sessionId` | 单次进关票据：`openid`、`mode`、`sceneId`、`levelOrWave`、`staminaCost`、`boosterId`、`status`(`playing`/`won`/`failed`)、`requestId`、`createdAt`、`finishedAt` | 建议给 `requestId` 建唯一或普通索引；仅云函数读写 |
+| `idempotency_logs` | `${openid}_${requestId}` | 写接口幂等去重：`action`、`response`、`createdAt` | 仅云函数读写 |
+
+> **部署前置条件**：在微信开发者工具「云开发控制台 → 数据库」中手动创建上述 **3 个集合**：`players`、`battle_sessions`、`idempotency_logs`（数据库权限建议设为「仅管理员可读写」或云函数安全规则拒绝客户端直写）。
+
+---
+
+## 3. 云函数 `xhqb-api` 动作契约
+
+所有请求统一通过 `wx.cloud.callFunction({ name: 'xhqb-api', data: { action, payload } })` 调用。
+
+统一响应格式：
+- 成功：`{ ok: true, serverTime: ISOString, data: ... }`
+- 失败：`{ ok: false, serverTime: ISOString, code: string, message: string }`
+
+| `action` | 关键参数 | 核心职责与防作弊约束 |
+| :--- | :--- | :--- |
+| `health` | 无 | 健康检查与配置版本返回 |
+| `config/summary` | 无 | 下发客户端只读展示配置（体力/星域/材料/建筑/配方/广告规则） |
+| `player/state` | 无 | 不存在则自动初始化；惰性结算自然体力恢复；同步建筑解锁与今日可达任务；返回全量状态与红点 |
+| `player/profile` | `nickName?`, `avatarUrl?` | 更新玩家展示昵称与头像 URL |
+| `battle/start` | `mode`, `levelOrWave`, `boosterId?`, `requestId` | 校验星域/关卡解锁与体力；`requestId` 幂等；预扣体力（1~3 关免费，常规 5 点）；返回 `sessionId` 与 `seedOffset` |
+| `battle/finish` | `sessionId`, `result`, `stars?`, `usedRevive?`, `usedPropCount?`, `highEfficiency?` | 单次核销票据（防重放）；失败退还 3 点体力（净扣 2）；胜利按星域递增发晶核（首通独立奖、正常用道具不惩罚）、结算定向材料 **PRD 渐进保底掉落** 并推进任务进度 |
+| `base/building/upgrade` | `buildingId`, `requestId?` | 校验解锁与材料/晶核；扣除并升级；中央能源核心同步提升体力上限 |
+| `base/building/claim` | `buildingId: 'energy_core'`, `requestId?` | 按权威时间计算离线晶核与 `stamina_pack_small` 产出，严格封顶 12 小时与仓储上限 |
+| `base/craft/start` | `recipeId`, `requestId?` | 校验建筑等级、队列空位、每日限量与材料/晶核，入队生产（无刷关造体力包永动机） |
+| `base/craft/claim` | `buildingId`, `entryId`, `speedupWithCores?`, `requestId?` | 到期免费领取；未到期可选消耗晶核加速领取 |
+| `mission/track` | `missionId \| null` | 切换首页追踪目标 |
+| `mission/claim` | `missionId`, `periodKey`, `requestId?` | 防止重复领奖；按星际通讯塔等级应用奖励倍率 |
+| `item/use` | `itemId`, `quantity`, `requestId?` | 消耗体力包恢复体力（允许临时软溢出上限） |
+| `ad/reward` | `adScene`, `requestId`, `targetSceneId?`, `targetLevel?` | `requestId` 幂等；分场景每日上限与冷却校验；支持补体力、补道具、复活、无尽刷新、**永久解锁星域/指定后续关卡** |
+
+---
+
+## 4. 微信开放数据域好友榜协议
+
+彻底移除服务端排行榜接口，全部走微信托管数据 API：
+
+### 4.1 主域上报（`wx.setUserCloudStorage`）
+在胜利结算后及打开榜单页时调用 `WechatAdapter.syncCloudRankData()`，写入 3 个键值：
+- `max_level`：最高已通关卡编号（字符串整数）
+- `total_stars`：累计星级总数（字符串整数）
+- `endless_wave`：无尽裂隙最高波次（字符串整数）
+
+### 4.2 主域 → 开放数据域消息（`openDataContext.postMessage`）
+- `{ type: 'renderRank', tab: 'level' | 'stars' | 'endless', width: number, height: number, selfNickName: string }`：按维度拉取 `wx.getFriendCloudStorage` 并重绘 `sharedCanvas`
+- `{ type: 'scroll', deltaY: number }`：主域转发触摸滑动增量，子域平滑滚动好友列表
+- `{ type: 'clear' }`：离开榜单页时清空画布
+
+### 4.3 渲染与兼容
+- 子域仅使用标准 2D `sharedCanvas.getContext('2d')` 绘制，兼容微信与鸿蒙微信。
+- 主域使用 Cocos `Texture2D`（`uploadData` / `reset` + `ImageAsset`）绑定 `sharedCanvas` 到 `Sprite`，在 `phase === 'rank'` 期间按 ~15 FPS 刷新。
+- 浏览器预览环境无 `wx.getOpenDataContext`，自动降级为本人战绩卡提示。
+
+---
+
+## 5. 核心经济与规则速查
+
+- **体力**：初始上限 `30`（随中央能源核心升至 `35/40/45/50`），每 `6 分钟`自然恢复 `1` 点；教学与 `1~3` 关免费；常规关预扣 `5` 点，失败退还 `3` 点。
+- **渐进保底（PRD）**：
+  - 普通材料：`[55%, 85%, 100%]`（最多 3 把必出）
+  - 优秀材料：`[35%, 60%, 85%, 100%]`（最多 4 把必出）
+  - 稀有材料：`[20%, 40%, 65%, 100%]`（最多 4 把必出）
+- **4 栋首期建筑**：`energy_core`（中央能源核心）、`research_lab`（能源研究站）、`supply_workshop`（战术补给工坊）、`comms_tower`（星际通讯塔）；另预留 `trade_station` / `relic_institute` / `expedition_hub` / `mech_hangar`（`enabled: false`）。
+- **机器人定位**：局内保持纯益智搬运，不生产、不消耗、不升级机器人。
+
+---
+
+## 6. 微信开发者工具部署清单
+
+1. 在 Cocos Creator 中执行微信小游戏构建（`build-templates/wechatgame/` 会自动拷入 `cloudfunctions/xhqb-api/`、`openDataContext/`、`game.json`、`project.config.json`）。
+2. 打开微信开发者工具并导入构建目录 `build/wechatgame`。
+3. 打开「云开发控制台」，确认当前环境为 **`ruling-toad-d5g86ydtn93235819`**，在数据库中创建 3 个集合：
+   - `players`
+   - `battle_sessions`
+   - `idempotency_logs`
+4. 在文件树右键 `cloudfunctions/xhqb-api` → **上传并部署：云端安装依赖（不上传 node_modules）**。
+5. 真机预览/体验版验证：登录拉取状态、闯关扣体力和失败退还、材料掉落保底、基地领产出与升级、微信好友榜展示。

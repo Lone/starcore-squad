@@ -1,4 +1,5 @@
 {
+    "openDataContext": "openDataContext",
     "plugins": {
         "MiniGameCommon": {
             "version": "latest",

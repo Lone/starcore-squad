@@ -24,7 +24,7 @@ import { AdService } from '../core/AdService';
 import { AudioManager } from '../core/AudioManager';
 import { BundleLoader } from '../core/BundleLoader';
 import { GameState, InventoryPropKey } from '../core/GameState';
-import { ApiClient, ApiError, RankEntry } from '../net/ApiClient';
+import { ApiClient, ApiError } from '../net/ApiClient';
 import { ServerClock } from '../net/ServerClock';
 import {
     applyRemoteConfigSummary,
@@ -144,10 +144,10 @@ export class GameController extends Component {
     private homeHudTickTimer = 0;
     private battleRequestPending = false;
     private appShowUnsub: (() => void) | null = null;
-    private rankLoading = false;
-    private rankRemoteList: RankEntry[] = [];
-    private rankRemoteSelf: RankEntry | null = null;
-    private rankLoadError = '';
+    private rankSharedTex: Texture2D | null = null;
+    private rankSharedSf: SpriteFrame | null = null;
+    private rankSharedRefreshTimer = 0;
+    private rankTouchLastY = 0;
     private homeLevelHintPillNode!: Node;
     private homeLevelHintSpriteNode!: Node;
     private homeLevelHintFallbackNode!: Node;
@@ -1179,16 +1179,47 @@ export class GameController extends Component {
         }
     }
 
+    private disposeRankSharedCanvas(): void {
+        if (WechatAdapter.getOpenDataContext()) {
+            WechatAdapter.postOpenDataMessage({ type: 'clear' });
+        }
+        if (this.rankSharedSf) {
+            this.rankSharedSf.destroy();
+            this.rankSharedSf = null;
+        }
+        if (this.rankSharedTex) {
+            this.rankSharedTex.destroy();
+            this.rankSharedTex = null;
+        }
+    }
+
+    private uploadRankSharedCanvas(): void {
+        const sc = WechatAdapter.getSharedCanvas();
+        if (!sc || !this.rankSharedTex || !this.rankSharedTex.isValid) return;
+        try {
+            this.rankSharedTex.reset({
+                width: Math.max(1, sc.width || 620),
+                height: Math.max(1, sc.height || 640),
+                format: Texture2D.PixelFormat.RGBA8888,
+            });
+            this.rankSharedTex.uploadData(sc);
+        } catch {
+            // 忽略低版本兼容抖动
+        }
+    }
+
     protected onDestroy(): void {
         if (this.appShowUnsub) {
             this.appShowUnsub();
             this.appShowUnsub = null;
         }
+        this.disposeRankSharedCanvas();
         this.starMapParallax.stop();
         this.disposeWorldMapView();
     }
 
     private hideAllLayers(): void {
+        this.disposeRankSharedCanvas();
         this.starMapParallax.stop();
         this.disposeWorldMapView();
         this.homeLayer.active = false;
@@ -2616,25 +2647,14 @@ export class GameController extends Component {
         this.hideAllLayers();
         this.rankLayer.active = true;
         this.closeModal();
-        this.loadAndRebuildRank();
-    }
-
-    private loadAndRebuildRank(): void {
-        this.rankLoading = true;
-        this.rankLoadError = '';
-        this.rebuildRankUI();
-        void ApiClient.getRankList(this.rankTab).then((res) => {
-            if (GameState.instance.phase !== 'rank') return;
-            this.rankLoading = false;
-            this.rankRemoteList = res.list || [];
-            this.rankRemoteSelf = res.self || null;
-            this.rebuildRankUI();
-        }).catch((err: any) => {
-            if (GameState.instance.phase !== 'rank') return;
-            this.rankLoading = false;
-            this.rankLoadError = err instanceof ApiError ? err.message : '加载榜单失败';
-            this.rebuildRankUI();
-        });
+        const gs = GameState.instance;
+        WechatAdapter.syncCloudRankData(
+            gs.save.maxClearedLevel,
+            gs.getTotalStars(),
+            gs.cores,
+            gs.save.endlessBestWave
+        );
+        this.rebuildRankUI(true);
     }
 
     private tryLoadRankAvatar(avatarUrl: string, targetSprite: Sprite, fallbackNode: Node): void {
@@ -2663,10 +2683,11 @@ export class GameController extends Component {
         }
     }
 
-    private rebuildRankUI(): void {
+    private rebuildRankUI(refreshFriends = false): void {
+        this.disposeRankSharedCanvas();
         this.rankLayer.removeAllChildren();
         const gs = GameState.instance;
-        const contentTop = this.buildSubPageHeader(this.rankLayer, '全服榜单', '#E9D5FF');
+        const contentTop = this.buildSubPageHeader(this.rankLayer, '好友榜单', '#E9D5FF');
 
         // 3 个榜单维度切换 Tab
         const tabY = contentTop - 16;
@@ -2688,7 +2709,7 @@ export class GameController extends Component {
                 20,
                 () => {
                     this.rankTab = t.key;
-                    this.loadAndRebuildRank();
+                    this.rebuildRankUI(false);
                 },
                 active ? '#E9D5FF' : Colors.cardBorder,
                 active ? 'btn_purple' : 'btn_disabled'
@@ -2697,7 +2718,7 @@ export class GameController extends Component {
 
         const listTop = tabY - 52;
         const listBottom = -this.fullHeight / 2 + this.safeBottom + 110;
-        const listH = Math.max(300, Math.floor(listTop - listBottom));
+        const listH = Math.max(320, Math.floor(listTop - listBottom));
         const listCenterY = Math.round((listTop + listBottom) / 2);
 
         const rankPanel = createUINode('RankListPanel', this.rankLayer, 656, listH);
@@ -2706,69 +2727,101 @@ export class GameController extends Component {
 
         const fmtScore = (val: number) =>
             this.rankTab === 'level' ? `第 ${val} 关` : this.rankTab === 'stars' ? `${val} ★` : `第 ${val} 波`;
+        const myScore =
+            this.rankTab === 'stars'
+                ? gs.getTotalStars()
+                : this.rankTab === 'endless'
+                    ? gs.save.endlessBestWave
+                    : gs.save.maxClearedLevel;
 
-        if (this.rankLoading) {
-            createLabel('RankLoading', rankPanel, '正在拉取最新榜单...', 22, Colors.textSub, false, 480, 40);
-        } else if (this.rankLoadError) {
-            createLabel('RankErr', rankPanel, this.rankLoadError, 20, Colors.danger, false, 520, 60, true);
-        } else if (this.rankRemoteList.length === 0) {
-            createLabel('RankEmpty', rankPanel, '暂无上榜玩家，快去闯关占领榜首！', 20, Colors.textSub, false, 520, 60, true);
-        } else {
-            const innerH = listH - 28;
-            const svNode = createUINode('RankScroll', rankPanel, 632, innerH);
-            const sv = svNode.addComponent(ScrollView);
-            sv.horizontal = false;
-            sv.vertical = true;
-            const vp = createUINode('RankVp', svNode, 632, innerH);
-            vp.addComponent(Mask).type = Mask.Type.GRAPHICS_RECT;
-            const rowH = 74;
-            const gap = 10;
-            const totalH = Math.max(innerH, this.rankRemoteList.length * (rowH + gap) + 12);
-            const content = createUINode('RankContent', vp, 632, totalH);
-            sv.content = content;
-            content.setPosition(0, innerH / 2 - totalH / 2);
+        const sharedCanvas = WechatAdapter.getSharedCanvas();
+        if (sharedCanvas) {
+            const viewW = 632;
+            const viewH = listH - 24;
+            sharedCanvas.width = viewW;
+            sharedCanvas.height = viewH;
 
-            this.rankRemoteList.forEach((entry, idx) => {
-                const ry = totalH / 2 - 10 - rowH / 2 - idx * (rowH + gap);
-                const row = createUINode(`RankRow_${idx}`, content, 608, rowH);
-                row.setPosition(0, ry);
-                drawRoundRect(
-                    row,
-                    608,
-                    rowH,
-                    16,
-                    entry.isSelf ? '#1E3366FF' : '#132044EE',
-                    entry.isSelf ? '#FDE047' : entry.rank <= 3 ? '#C084FC' : Colors.cardBorder,
-                    entry.isSelf ? 2.2 : 1.4
-                );
-                const badgeColor = entry.rank === 1 ? '#F59E0B' : entry.rank === 2 ? '#CBD5E1' : entry.rank === 3 ? '#D97706' : '#1E293B';
-                const badge = createUINode(`RankBadge_${idx}`, row, 44, 44);
-                badge.setPosition(-258, 0);
-                drawRoundRect(badge, 44, 44, 22, badgeColor, '#FFFFFF44', 1.4);
-                createLabel(`RankNum_${idx}`, badge, `${entry.rank}`, 20, entry.rank <= 3 ? '#0F172A' : Colors.textMain, true, 40, 28);
-
-                const nameTxt = entry.isSelf ? `${entry.nickName}（我）` : entry.nickName;
-                const nameLbl = createLabel(`RankName_${idx}`, row, nameTxt, 21, entry.isSelf ? '#FEF08A' : Colors.textMain, true, 300, 30);
-                nameLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
-                nameLbl.node.setPosition(-68, 12);
-
-                const subLbl = createLabel(`RankSub_${idx}`, row, `最高第 ${entry.maxClearedLevel} 关 · ${entry.totalStars} ★`, 14, Colors.textSub, false, 300, 20);
-                subLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
-                subLbl.node.setPosition(-68, -14);
-
-                createLabel(`RankScore_${idx}`, row, fmtScore(entry.score), 22, '#FEF08A', true, 160, 32).node.setPosition(208, 0);
+            this.rankSharedTex = new Texture2D();
+            this.rankSharedTex.reset({
+                width: viewW,
+                height: viewH,
+                format: Texture2D.PixelFormat.RGBA8888,
             });
+            this.rankSharedSf = new SpriteFrame();
+            this.rankSharedSf.texture = this.rankSharedTex;
+
+            const canvasNode = createUINode('OpenDataRankView', rankPanel, viewW, viewH);
+            const sp = canvasNode.addComponent(Sprite);
+            sp.sizeMode = Sprite.SizeMode.CUSTOM;
+            sp.spriteFrame = this.rankSharedSf;
+
+            canvasNode.on(Input.EventType.TOUCH_START, (ev: any) => {
+                this.rankTouchLastY = ev.getUILocation ? ev.getUILocation().y : 0;
+            });
+            canvasNode.on(Input.EventType.TOUCH_MOVE, (ev: any) => {
+                const curY = ev.getUILocation ? ev.getUILocation().y : this.rankTouchLastY;
+                const deltaY = curY - this.rankTouchLastY;
+                this.rankTouchLastY = curY;
+                if (Math.abs(deltaY) > 0.5) {
+                    WechatAdapter.postOpenDataMessage({ type: 'scroll', deltaY: deltaY * 1.15 });
+                }
+            });
+
+            WechatAdapter.postOpenDataMessage({
+                type: 'renderRank',
+                tab: this.rankTab,
+                width: viewW,
+                height: viewH,
+                selfNickName: gs.save.userProfile?.nickName || '',
+                refresh: refreshFriends,
+            });
+            this.rankSharedRefreshTimer = 0;
+            this.uploadRankSharedCanvas();
+        } else {
+            // 浏览器预览环境降级展示本人本地战绩卡
+            const card = createUINode('PreviewRankSelfCard', rankPanel, 608, 128);
+            card.setPosition(0, 60);
+            drawRoundRect(card, 608, 128, 20, '#1B2852FF', '#FDE047', 2.4);
+            const badge = createUINode('PreviewRankBadge', card, 52, 52);
+            badge.setPosition(-254, 0);
+            drawRoundRect(badge, 52, 52, 26, '#F59E0B', '#FEF08A', 2);
+            createLabel('PreviewBadgeNum', badge, '1', 24, '#0F172A', true, 44, 34);
+            const nickLb = createLabel('PreviewNick', card, gs.save.userProfile?.nickName || '预览队长', 24, Colors.textMain, true, 260, 34);
+            nickLb.horizontalAlign = Label.HorizontalAlign.LEFT;
+            nickLb.node.setPosition(-68, 18);
+            const subLb = createLabel('PreviewSub', card, `最高第 ${gs.save.maxClearedLevel} 关 · ${gs.getTotalStars()} ★`, 16, Colors.textSub, false, 260, 24);
+            subLb.horizontalAlign = Label.HorizontalAlign.LEFT;
+            subLb.node.setPosition(-68, -18);
+            createLabel('PreviewScore', card, fmtScore(myScore), 26, '#FEF08A', true, 170, 36).node.setPosition(200, 0);
+
+            createLabel(
+                'PreviewRankHint',
+                rankPanel,
+                '已接入微信开放数据域好友榜（wx.getFriendCloudStorage）\n请在微信开发者工具或真机预览查看真实好友排名！',
+                18,
+                Colors.textSub,
+                false,
+                560,
+                76,
+                true
+            ).node.setPosition(0, -76);
         }
 
-        // 底部我的排名摘要条 + 刷新头像按钮
+        // 底部我的排名摘要条 + 刷新微信头像昵称
         const selfBarY = listBottom - 48;
         const selfBar = createUINode('RankSelfBar', this.rankLayer, 656, 72);
         selfBar.setPosition(0, selfBarY);
         drawRoundRect(selfBar, 656, 72, 18, '#14244DF5', '#38BDF8', 2);
-        const selfRankTxt = this.rankRemoteSelf
-            ? `我的排名：第 ${this.rankRemoteSelf.rank} 名 · ${fmtScore(this.rankRemoteSelf.score)}`
-            : `我的进度：第 ${gs.save.maxClearedLevel} 关 · ${gs.getTotalStars()} ★`;
-        const selfLbl = createLabel('RankSelfTxt', selfBar, selfRankTxt, 19, '#E0F2FE', true, 420, 32);
+        const selfLbl = createLabel(
+            'RankSelfTxt',
+            selfBar,
+            `我的战绩：${fmtScore(myScore)} · 累计 ${gs.cores} 晶核`,
+            19,
+            '#E0F2FE',
+            true,
+            420,
+            32
+        );
         selfLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
         selfLbl.node.setPosition(-96, 0);
 
@@ -2789,8 +2842,14 @@ export class GameController extends Component {
                 void WechatAdapter.fetchWechatUserProfile(true).then((res) => {
                     if (res) {
                         gs.setUserProfile(res.nickName, res.avatarUrl);
+                        WechatAdapter.syncCloudRankData(
+                            gs.save.maxClearedLevel,
+                            gs.getTotalStars(),
+                            gs.cores,
+                            gs.save.endlessBestWave
+                        );
                         this.showToast(`已同步：${res.nickName}`);
-                        this.loadAndRebuildRank();
+                        this.rebuildRankUI(true);
                     } else {
                         this.showToast('未获取到头像昵称');
                     }
@@ -4092,6 +4151,12 @@ export class GameController extends Component {
             }
             await GameState.instance.refreshFromServer().catch(() => {});
             const gs = GameState.instance;
+            WechatAdapter.syncCloudRankData(
+                gs.save.maxClearedLevel,
+                gs.getTotalStars(),
+                gs.cores,
+                gs.save.endlessBestWave
+            );
 
             if (ses.isTutorial) {
                 gs.completeTutorial();
@@ -5241,6 +5306,17 @@ export class GameController extends Component {
             if (this.playHintTimer <= 0) {
                 this.clearPlayHint();
             }
+        }
+
+        if (GameState.instance.phase === 'rank') {
+            if (this.rankSharedTex) {
+                this.rankSharedRefreshTimer += dt;
+                if (this.rankSharedRefreshTimer >= 0.066) {
+                    this.rankSharedRefreshTimer = 0;
+                    this.uploadRankSharedCanvas();
+                }
+            }
+            return;
         }
 
         if (GameState.instance.phase === 'home') {
