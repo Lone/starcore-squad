@@ -1,0 +1,680 @@
+import {
+    Button,
+    Color,
+    Graphics,
+    Label,
+    Mask,
+    Node,
+    ScrollView,
+    Sprite,
+    SpriteFrame,
+    UITransform,
+    Vec2,
+} from 'cc';
+import { AudioManager } from '../core/AudioManager';
+import { GameState } from '../core/GameState';
+import { SceneId } from '../data/GameTypes';
+import {
+    getItemDisplayName,
+    getMaterialDef,
+    getQualityColor,
+    getRecipesByBuilding,
+    V2_BUILDINGS,
+} from '../data/V2Config';
+import { ApiClient, ApiError } from '../net/ApiClient';
+import { ServerClock } from '../net/ServerClock';
+import { Colors, DESIGN_HEIGHT, DESIGN_WIDTH } from './Theme';
+import { createButton, createGlobalPageHeader, createLabel, createUINode, drawRoundRect } from './UIHelper';
+
+export type BaseSubTab = 'buildings' | 'craft';
+
+export interface BasePageCallbacks {
+    onBack: () => void;
+    onShowToast: (msg: string, duration?: number) => void;
+    onJumpToLevel: (sceneId: SceneId, level: number) => void;
+    onStateChanged: () => void;
+}
+
+const RESERVED_BUILDINGS: Array<{ name: string; desc: string }> = [
+    { name: '星际交易站', desc: '材料兑换与星际补给市场（后续版本开放）' },
+    { name: '星际遗迹研究所', desc: '高级遗迹研究与图鉴收藏（后续版本开放）' },
+    { name: '星际探索中心', desc: '无尽远征情报与高难挑战管理（后续版本开放）' },
+    { name: '机甲整备库', desc: '机甲档案与涂装展示（后续版本开放）' },
+];
+
+/**
+ * 星际基地独立全屏页（BaseLayer）
+ * - 顶部：返回 + 标题 + 体力/晶核速览
+ * - 页内子标签：「建筑建设」 / 「研究与工坊」
+ */
+export class BasePageView {
+    private root: Node;
+    private fullWidth: number;
+    private fullHeight: number;
+    private capsuleBarY: number;
+    private safeBottom: number;
+    private bgSf: SpriteFrame | null;
+    private callbacks: BasePageCallbacks;
+
+    private activeTab: BaseSubTab = 'buildings';
+    private tickTimer = 0;
+    private busy = false;
+    private queueCountdownRefs: Array<{
+        finishMs: number;
+        label: Label;
+        claimBtnLabel: Label;
+        claimBtnGfx?: Graphics;
+        ready: boolean;
+        onReadyStateChange?: () => void;
+    }> = [];
+
+    constructor(
+        root: Node,
+        fullWidth: number,
+        fullHeight: number,
+        capsuleBarY: number,
+        safeBottom: number,
+        bgSf: SpriteFrame | null,
+        callbacks: BasePageCallbacks,
+        initialTab: BaseSubTab = 'buildings'
+    ) {
+        this.root = root;
+        this.fullWidth = fullWidth;
+        this.fullHeight = fullHeight;
+        this.capsuleBarY = capsuleBarY;
+        this.safeBottom = safeBottom;
+        this.bgSf = bgSf;
+        this.callbacks = callbacks;
+        this.activeTab = initialTab;
+        this.rebuild();
+    }
+
+    public setBackgroundSpriteFrame(sf: SpriteFrame | null): void {
+        if (!sf) return;
+        this.bgSf = sf;
+        if (this.root.isValid && this.root.active) {
+            this.rebuild();
+        }
+    }
+
+    public setActiveTab(tab: BaseSubTab): void {
+        if (this.activeTab === tab) return;
+        this.activeTab = tab;
+        this.rebuild();
+    }
+
+    public dispose(): void {
+        this.queueCountdownRefs = [];
+        this.busy = false;
+    }
+
+    public tick(dt: number): void {
+        if (!this.root.isValid || !this.root.active || this.activeTab !== 'craft') return;
+        if (this.queueCountdownRefs.length === 0) return;
+        this.tickTimer += dt;
+        if (this.tickTimer < 1) return;
+        this.tickTimer = 0;
+
+        const nowMs = ServerClock.nowMs();
+        let needsRebuild = false;
+        for (const ref of this.queueCountdownRefs) {
+            if (!ref.label.isValid) continue;
+            const remSec = Math.max(0, Math.ceil((ref.finishMs - nowMs) / 1000));
+            if (remSec <= 0) {
+                ref.label.string = '已完成，可免费领取';
+                ref.label.color = new Color().fromHEX('#6EE7B7');
+                if (!ref.ready) {
+                    ref.ready = true;
+                    needsRebuild = true;
+                }
+            } else {
+                ref.label.string = `剩余 ${ServerClock.formatCountdown(remSec)}`;
+            }
+        }
+        if (needsRebuild) {
+            this.rebuild();
+        }
+    }
+
+    public rebuild(): void {
+        if (!this.root.isValid) return;
+        this.queueCountdownRefs = [];
+        this.root.removeAllChildren();
+        const gs = GameState.instance;
+
+        // 全屏基地底图 + 深色对比遮罩
+        const bgScale = Math.max(this.fullWidth / DESIGN_WIDTH, this.fullHeight / DESIGN_HEIGHT);
+        const bgNode = createUINode('BaseBg', this.root, Math.ceil(DESIGN_WIDTH * bgScale), Math.ceil(DESIGN_HEIGHT * bgScale));
+        if (this.bgSf) {
+            const sp = bgNode.addComponent(Sprite);
+            sp.sizeMode = Sprite.SizeMode.CUSTOM;
+            sp.spriteFrame = this.bgSf;
+        } else {
+            drawRoundRect(bgNode, this.fullWidth, this.fullHeight, 0, '#0B1530');
+        }
+        const ovNode = createUINode('BaseBgOverlay', this.root, this.fullWidth, this.fullHeight);
+        const ovG = ovNode.addComponent(Graphics);
+        ovG.fillColor = new Color(8, 15, 36, 178);
+        ovG.rect(-this.fullWidth / 2, -this.fullHeight / 2, this.fullWidth, this.fullHeight);
+        ovG.fill();
+
+        // 统一顶部返回头
+        createGlobalPageHeader('BasePageHeader', this.root, '星际基地', () => this.callbacks.onBack())
+            .node.setPosition(-this.fullWidth / 2 + 56, this.capsuleBarY);
+
+        // 右上角（避让胶囊下方）精简资源条
+        const resBarY = this.capsuleBarY - 66;
+        const resBar = createUINode('BaseResBar', this.root, 672, 46);
+        resBar.setPosition(0, resBarY);
+        drawRoundRect(resBar, 672, 46, 14, '#0E1B3EE6', '#38BDF8', 1.6);
+        const staminaTxt = `⚡ ${gs.getLiveStamina()} / ${gs.staminaMax}`;
+        const coresTxt = `晶核 ${gs.cores}`;
+        const sLbl = createLabel('BaseResStam', resBar, staminaTxt, 19, '#FDE047', true, 260, 30);
+        sLbl.node.setPosition(-160, 0);
+        const cLbl = createLabel('BaseResCore', resBar, coresTxt, 19, '#E0F2FE', true, 260, 30);
+        cLbl.node.setPosition(160, 0);
+
+        // 页内 2 子标签
+        const tabY = resBarY - 58;
+        const readyCraftCount = (gs.getBuildingState('research_lab')?.readyCraftCount || 0)
+            + (gs.getBuildingState('supply_workshop')?.readyCraftCount || 0);
+        const tabDefs: Array<{ key: BaseSubTab; label: string }> = [
+            { key: 'buildings', label: '建筑建设' },
+            { key: 'craft', label: readyCraftCount > 0 ? `研究与工坊 (${readyCraftCount})` : '研究与工坊' },
+        ];
+        tabDefs.forEach((t, idx) => {
+            const active = this.activeTab === t.key;
+            createButton(
+                `BaseTab_${t.key}`,
+                this.root,
+                t.label,
+                326,
+                52,
+                active ? '#1E3A8A' : '#0F1C3D',
+                active ? '#FEF08A' : Colors.textSub,
+                20,
+                () => {
+                    if (this.activeTab !== t.key) {
+                        this.activeTab = t.key;
+                        this.rebuild();
+                    }
+                },
+                active ? '#38BDF8' : Colors.cardBorder
+            ).node.setPosition((idx === 0 ? -1 : 1) * 173, tabY);
+        });
+
+        // 滚动内容区
+        const viewTop = tabY - 38;
+        const viewBottom = -this.fullHeight / 2 + Math.max(20, this.safeBottom) + 12;
+        const viewW = 684;
+        const viewH = Math.max(380, Math.floor(viewTop - viewBottom));
+        const viewCenterY = Math.round((viewTop + viewBottom) / 2);
+
+        const scrollNode = createUINode('BaseScrollView', this.root, viewW, viewH);
+        scrollNode.setPosition(0, viewCenterY);
+        const sv = scrollNode.addComponent(ScrollView);
+        sv.horizontal = false;
+        sv.vertical = true;
+        sv.elastic = true;
+        sv.inertia = true;
+
+        const vp = createUINode('Viewport', scrollNode, viewW, viewH);
+        vp.addComponent(Mask).type = Mask.Type.GRAPHICS_RECT;
+
+        const content = createUINode('Content', vp, viewW, viewH);
+        content.getComponent(UITransform)!.setAnchorPoint(new Vec2(0.5, 1));
+        content.setPosition(0, viewH / 2);
+        sv.content = content;
+
+        if (this.activeTab === 'buildings') {
+            this.buildBuildingsContent(content, viewW, viewH);
+        } else {
+            this.buildCraftContent(content, viewW, viewH);
+        }
+    }
+
+    private buildBuildingsContent(content: Node, viewW: number, viewH: number): void {
+        const gs = GameState.instance;
+        const cardW = 660;
+        let yCursor = -12;
+
+        // 1) 中央能源核心离线产出横幅
+        const coreState = gs.getBuildingState('energy_core');
+        const pendingCores = coreState?.pendingYield?.pendingCores || 0;
+        const pendingPacks = coreState?.pendingYield?.pendingStaminaPacks || 0;
+        const capped = Boolean(coreState?.pendingYield?.capped);
+        const canClaim = pendingCores > 0 || pendingPacks > 0;
+
+        const yieldH = 112;
+        const yieldCard = createUINode('EnergyYieldCard', content, cardW, yieldH);
+        yieldCard.setPosition(0, yCursor - yieldH / 2);
+        drawRoundRect(yieldCard, cardW, yieldH, 18, '#12244CF2', canClaim ? '#FDE047' : '#38BDF8', canClaim ? 2.4 : 1.6);
+
+        const yTitle = createLabel(
+            'YieldTitle',
+            yieldCard,
+            `中央能源核心 · 离线产出${capped ? '（已达 12h 上限）' : ''}`,
+            18,
+            '#FDE047',
+            true,
+            430,
+            26
+        );
+        yTitle.horizontalAlign = Label.HorizontalAlign.LEFT;
+        yTitle.node.setPosition(-96, 24);
+
+        const ySub = createLabel(
+            'YieldSub',
+            yieldCard,
+            `待领取：${pendingCores} 晶核  ·  ${pendingPacks} 小型体力包`,
+            20,
+            Colors.textMain,
+            true,
+            430,
+            32
+        );
+        ySub.horizontalAlign = Label.HorizontalAlign.LEFT;
+        ySub.node.setPosition(-96, -16);
+
+        createButton(
+            'ClaimEnergyYieldBtn',
+            yieldCard,
+            canClaim ? '领取产出' : '暂未积累',
+            154,
+            56,
+            canClaim ? Colors.warning : Colors.slotEmpty,
+            canClaim ? '#1E1B18' : Colors.textSub,
+            19,
+            () => {
+                if (!canClaim || this.busy) {
+                    if (!canClaim) this.callbacks.onShowToast('能源核心正在积蓄中，稍后再来领取');
+                    return;
+                }
+                this.busy = true;
+                void ApiClient.claimBuilding('energy_core').then(async (res) => {
+                    await gs.refreshFromServer();
+                    this.callbacks.onStateChanged();
+                    this.callbacks.onShowToast(`已领取 ${res.claimedCores} 晶核、${res.claimedStaminaPacks} 体力包`);
+                    this.rebuild();
+                }).catch((err: any) => {
+                    this.callbacks.onShowToast(err instanceof ApiError ? err.message : '领取失败');
+                }).finally(() => {
+                    this.busy = false;
+                });
+            },
+            canClaim ? '#FEF08A' : Colors.cardBorder
+        ).node.setPosition(230, 0);
+
+        yCursor -= yieldH + 14;
+
+        // 2) 4 栋启用建筑完整卡片
+        for (const def of V2_BUILDINGS) {
+            const st = gs.getBuildingState(def.id);
+            const lv = st?.level ?? 0;
+            const locked = lv === 0 && st?.status === 'locked';
+            const isMax = lv >= def.maxLevel;
+            const nextCfg = def.levels.find((l) => l.level === lv + 1);
+            const matCosts = nextCfg?.upgradeMaterials || [];
+            const cardH = matCosts.length > 0 && !isMax ? 196 : 156;
+
+            const card = createUINode(`BaseBld_${def.id}`, content, cardW, cardH);
+            card.setPosition(0, yCursor - cardH / 2);
+            drawRoundRect(card, cardW, cardH, 18, '#101E42F0', locked ? '#475569' : '#38BDF8', locked ? 1.4 : 2);
+
+            const title = createLabel(
+                `BldTitle_${def.id}`,
+                card,
+                `${def.name}  Lv.${lv}/${def.maxLevel}`,
+                21,
+                locked ? Colors.textSub : Colors.textMain,
+                true,
+                420,
+                30
+            );
+            title.horizontalAlign = Label.HorizontalAlign.LEFT;
+            title.node.setPosition(-102, cardH / 2 - 28);
+
+            const desc = createLabel(
+                `BldDesc_${def.id}`,
+                card,
+                locked ? def.unlockDescription : def.description,
+                15,
+                '#BAE6FD',
+                false,
+                440,
+                40,
+                true
+            );
+            desc.horizontalAlign = Label.HorizontalAlign.LEFT;
+            desc.node.setPosition(-92, cardH / 2 - 66);
+
+            // 下一级属性预告
+            const curCfg = def.levels.find((l) => l.level === lv);
+            const bonusText = this.formatBuildingEffect(def.id, curCfg, nextCfg);
+            if (bonusText) {
+                const effLbl = createLabel(`BldEff_${def.id}`, card, bonusText, 14, '#6EE7B7', true, 440, 24);
+                effLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
+                effLbl.node.setPosition(-92, cardH / 2 - 102);
+            }
+
+            // 材料需求芯片（点击缺口可直达对应掉落关卡）
+            if (!isMax && matCosts.length > 0) {
+                let chipX = -310;
+                const chipY = -cardH / 2 + 32;
+                for (const mc of matCosts) {
+                    const matDef = getMaterialDef(mc.itemId);
+                    const owned = gs.getMaterialCount(mc.itemId);
+                    const enough = owned >= mc.quantity;
+                    const chipW = 204;
+                    const chip = createUINode(`MatChip_${def.id}_${mc.itemId}`, card, chipW, 38);
+                    chip.setPosition(chipX + chipW / 2, chipY);
+                    drawRoundRect(
+                        chip,
+                        chipW,
+                        38,
+                        10,
+                        '#09132CF2',
+                        enough ? '#34D399' : '#FB7185',
+                        1.4
+                    );
+                    const mName = matDef?.name || mc.itemId;
+                    createLabel(
+                        `MatTxt_${mc.itemId}`,
+                        chip,
+                        `${mName} ${owned}/${mc.quantity}`,
+                        13,
+                        enough ? '#6EE7B7' : '#FDA4AF',
+                        true,
+                        chipW - 14,
+                        24
+                    );
+                    const btn = chip.addComponent(Button);
+                    btn.transition = Button.Transition.SCALE;
+                    btn.zoomScale = 0.94;
+                    chip.on(Button.EventType.CLICK, () => {
+                        AudioManager.playClick();
+                        const firstLv = matDef?.dropLevels[0] || 1;
+                        const firstScene = (matDef?.sourceScenes[0] || 'star_mine') as SceneId;
+                        this.callbacks.onJumpToLevel(firstScene, firstLv);
+                    });
+                    chipX += chipW + 10;
+                }
+            }
+
+            // 右侧建造 / 升级按钮
+            const canUpg = !isMax && !locked;
+            const btnTxt = isMax
+                ? '已满级'
+                : locked
+                    ? '未解锁'
+                    : `${lv === 0 ? '建造' : '升级'}\n${nextCfg?.upgradeCores ?? 0} 晶核`;
+            createButton(
+                `BldUpg_${def.id}`,
+                card,
+                btnTxt,
+                148,
+                68,
+                canUpg ? Colors.primary : Colors.slotEmpty,
+                Colors.textMain,
+                16,
+                () => {
+                    if (!canUpg || this.busy) {
+                        this.callbacks.onShowToast(isMax ? '已达到最高等级' : def.unlockDescription);
+                        return;
+                    }
+                    this.busy = true;
+                    void ApiClient.upgradeBuilding(def.id).then(async () => {
+                        await gs.refreshFromServer();
+                        this.callbacks.onStateChanged();
+                        this.callbacks.onShowToast(`${def.name} 已升至 Lv.${lv + 1}`);
+                        this.rebuild();
+                    }).catch((err: any) => {
+                        this.callbacks.onShowToast(err instanceof ApiError ? err.message : '资源不足或未解锁');
+                    }).finally(() => {
+                        this.busy = false;
+                    });
+                },
+                canUpg ? '#FFD08A' : Colors.cardBorder,
+                canUpg ? 'btn_primary' : 'btn_disabled'
+            ).node.setPosition(232, 16);
+
+            yCursor -= cardH + 12;
+        }
+
+        // 3) 4 栋预留建筑预览区
+        const headerLbl = createLabel('ReservedHeader', content, '—— 远期规划建筑 ——', 15, Colors.textSub, true, 400, 26);
+        headerLbl.node.setPosition(0, yCursor - 18);
+        yCursor -= 40;
+
+        for (let i = 0; i < RESERVED_BUILDINGS.length; i += 2) {
+            for (let j = 0; j < 2; j++) {
+                const info = RESERVED_BUILDINGS[i + j];
+                if (!info) continue;
+                const rx = (j === 0 ? -1 : 1) * 168;
+                const rCard = createUINode(`ResBld_${i + j}`, content, 322, 82);
+                rCard.setPosition(rx, yCursor - 41);
+                drawRoundRect(rCard, 322, 82, 14, '#0B1633CC', '#334155', 1.2);
+                createLabel(`ResTitle_${i + j}`, rCard, info.name, 16, '#94A3B8', true, 290, 24).node.setPosition(0, 14);
+                createLabel(`ResDesc_${i + j}`, rCard, info.desc, 12, '#64748B', false, 296, 32, true).node.setPosition(0, -16);
+            }
+            yCursor -= 94;
+        }
+
+        const totalH = Math.max(viewH, Math.abs(yCursor) + 24);
+        content.getComponent(UITransform)!.setContentSize(viewW, totalH);
+    }
+
+    private formatBuildingEffect(buildingId: string, cur?: any, next?: any): string {
+        if (buildingId === 'energy_core') {
+            if (next) return `体力上限 ${cur?.staminaMax ?? 30} → ${next.staminaMax} · 产出 ${next.coresPerHour}/时`;
+            return `体力上限 ${cur?.staminaMax ?? 50} · 产出 ${cur?.coresPerHour ?? 52}/时`;
+        }
+        if (buildingId === 'research_lab' || buildingId === 'supply_workshop') {
+            if (next) return `队列 ${next.queueSlots} 槽 · 耗时 ×${Math.round((next.craftTimeMultiplier ?? 1) * 100)}%`;
+            return `队列 ${cur?.queueSlots ?? 1} 槽 · 耗时 ×${Math.round((cur?.craftTimeMultiplier ?? 1) * 100)}%`;
+        }
+        if (buildingId === 'comms_tower') {
+            if (next) return `每日槽位 ${next.dailyMissionSlots} · 奖励倍率 ×${next.missionRewardMultiplier}`;
+            return `每日槽位 ${cur?.dailyMissionSlots ?? 3} · 奖励倍率 ×${cur?.missionRewardMultiplier ?? 1}`;
+        }
+        return '';
+    }
+
+    private buildCraftContent(content: Node, viewW: number, viewH: number): void {
+        const gs = GameState.instance;
+        const cardW = 660;
+        let yCursor = -12;
+        const nowMs = ServerClock.nowMs();
+
+        // 1) 进行中队列
+        const queueEntries: Array<{
+            buildingId: 'research_lab' | 'supply_workshop';
+            buildingName: string;
+            entry: any;
+        }> = [];
+        for (const bid of ['research_lab', 'supply_workshop'] as const) {
+            const st = gs.getBuildingState(bid);
+            const bName = bid === 'research_lab' ? '能源研究站' : '战术补给工坊';
+            for (const entry of st?.craftQueue || []) {
+                queueEntries.push({ buildingId: bid, buildingName: bName, entry });
+            }
+        }
+
+        const qTitle = createLabel('CraftQueueTitle', content, `生产队列（${queueEntries.length}）`, 18, '#FDE047', true, 640, 28);
+        qTitle.horizontalAlign = Label.HorizontalAlign.LEFT;
+        qTitle.node.setPosition(0, yCursor - 14);
+        yCursor -= 34;
+
+        if (queueEntries.length === 0) {
+            const emptyCard = createUINode('CraftQueueEmpty', content, cardW, 74);
+            emptyCard.setPosition(0, yCursor - 37);
+            drawRoundRect(emptyCard, cardW, 74, 14, '#0D1938DD', '#334155', 1.2);
+            createLabel('EmptyTxt', emptyCard, '当前暂无进行中的制造任务，从下方选择配方开始生产。', 15, Colors.textSub, false, 620, 32);
+            yCursor -= 88;
+        } else {
+            for (const item of queueEntries) {
+                const finishMs = Date.parse(item.entry.finishAt);
+                const remSec = Math.max(0, Math.ceil((finishMs - nowMs) / 1000));
+                const ready = remSec <= 0;
+                const rowH = 92;
+                const card = createUINode(`QEntry_${item.entry.id}`, content, cardW, rowH);
+                card.setPosition(0, yCursor - rowH / 2);
+                drawRoundRect(card, cardW, rowH, 16, '#12244CF2', ready ? '#6EE7B7' : '#38BDF8', ready ? 2.2 : 1.5);
+
+                const outName = getItemDisplayName(item.entry.output.itemType, item.entry.output.itemId);
+                const tLbl = createLabel(
+                    `QOut_${item.entry.id}`,
+                    card,
+                    `[${item.buildingName}] ${outName} ×${item.entry.output.quantity}`,
+                    18,
+                    Colors.textMain,
+                    true,
+                    420,
+                    26
+                );
+                tLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
+                tLbl.node.setPosition(-102, 16);
+
+                const cdLbl = createLabel(
+                    `QCd_${item.entry.id}`,
+                    card,
+                    ready ? '已完成，可免费领取' : `剩余 ${ServerClock.formatCountdown(remSec)}`,
+                    15,
+                    ready ? '#6EE7B7' : '#93C5FD',
+                    true,
+                    420,
+                    24
+                );
+                cdLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
+                cdLbl.node.setPosition(-102, -16);
+
+                const btn = createButton(
+                    `QClaim_${item.entry.id}`,
+                    card,
+                    ready ? '免费领取' : '晶核加速',
+                    150,
+                    50,
+                    ready ? Colors.success : Colors.warning,
+                    ready ? Colors.textMain : '#1E1B18',
+                    17,
+                    () => {
+                        if (this.busy) return;
+                        this.busy = true;
+                        const speedup = !ready;
+                        void ApiClient.claimCraft(item.buildingId, item.entry.id, speedup).then(async () => {
+                            await gs.refreshFromServer();
+                            this.callbacks.onStateChanged();
+                            this.callbacks.onShowToast(`已领取【${outName}】×${item.entry.output.quantity}`);
+                            this.rebuild();
+                        }).catch((err: any) => {
+                            this.callbacks.onShowToast(err instanceof ApiError ? err.message : '领取失败');
+                        }).finally(() => {
+                            this.busy = false;
+                        });
+                    },
+                    ready ? '#6EE7B7' : '#FEF08A'
+                );
+                btn.node.setPosition(230, 0);
+
+                this.queueCountdownRefs.push({
+                    finishMs,
+                    label: cdLbl,
+                    claimBtnLabel: btn.label,
+                    claimBtnGfx: btn.graphics,
+                    ready,
+                });
+                yCursor -= rowH + 10;
+            }
+        }
+
+        // 2) 配方分区
+        const sections: Array<{ id: 'research_lab' | 'supply_workshop'; title: string }> = [
+            { id: 'research_lab', title: '能源研究站 · 材料升阶合成' },
+            { id: 'supply_workshop', title: '战术补给工坊 · 每日限量制造' },
+        ];
+        for (const sec of sections) {
+            const bState = gs.getBuildingState(sec.id);
+            const bLv = bState?.level ?? 0;
+            yCursor -= 8;
+            const sLbl = createLabel(
+                `CraftSec_${sec.id}`,
+                content,
+                `${sec.title}（建筑 Lv.${bLv}）`,
+                18,
+                '#38BDF8',
+                true,
+                640,
+                28
+            );
+            sLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
+            sLbl.node.setPosition(0, yCursor - 14);
+            yCursor -= 34;
+
+            const recipes = getRecipesByBuilding(sec.id);
+            for (const r of recipes) {
+                const usedToday = bState?.dailyCraftCounts?.[r.id] ?? 0;
+                const limitHit = r.dailyLimit > 0 && usedToday >= r.dailyLimit;
+                const bLocked = bLv < r.minBuildingLevel;
+                const outMat = r.output.itemType === 'material' ? getMaterialDef(r.output.itemId) : undefined;
+                const accent = outMat ? getQualityColor(outMat.quality) : '#7DD3FC';
+
+                const rowH = 120;
+                const card = createUINode(`Recipe_${r.id}`, content, cardW, rowH);
+                card.setPosition(0, yCursor - rowH / 2);
+                drawRoundRect(card, cardW, rowH, 16, '#101E42F0', bLocked ? '#475569' : accent, bLocked ? 1.2 : 1.6);
+
+                const durMin = Math.max(1, Math.round(r.durationSeconds / 60));
+                const limitTag = r.dailyLimit > 0 ? `  · 今日 ${usedToday}/${r.dailyLimit}` : '';
+                const rTitle = createLabel(`RT_${r.id}`, card, `${r.name}（${durMin}分钟${limitTag}）`, 18, bLocked ? Colors.textSub : accent, true, 436, 26);
+                rTitle.horizontalAlign = Label.HorizontalAlign.LEFT;
+                rTitle.node.setPosition(-94, 28);
+
+                const costParts = [`${r.costCores} 晶核`];
+                for (const cm of r.costMaterials) {
+                    const owned = gs.getMaterialCount(cm.itemId);
+                    costParts.push(`${getItemDisplayName(cm.itemType, cm.itemId)} ${owned}/${cm.quantity}`);
+                }
+                const costLbl = createLabel(`RC_${r.id}`, card, `消耗：${costParts.join(' · ')}`, 14, '#CBD5E1', false, 444, 42, true);
+                costLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
+                costLbl.node.setPosition(-90, -16);
+
+                const canStart = !bLocked && !limitHit;
+                const btnText = bLocked ? `需 Lv.${r.minBuildingLevel}` : limitHit ? '今日已满' : '开始制造';
+                createButton(
+                    `StartCraft_${r.id}`,
+                    card,
+                    btnText,
+                    146,
+                    52,
+                    canStart ? Colors.primary : Colors.slotEmpty,
+                    Colors.textMain,
+                    16,
+                    () => {
+                        if (!canStart || this.busy) {
+                            this.callbacks.onShowToast(bLocked ? `请先将${sec.id === 'research_lab' ? '能源研究站' : '战术补给工坊'}升至 Lv.${r.minBuildingLevel}` : '今日制造次数已达上限');
+                            return;
+                        }
+                        this.busy = true;
+                        void ApiClient.startCraft(r.id).then(async () => {
+                            await gs.refreshFromServer();
+                            this.callbacks.onStateChanged();
+                            this.callbacks.onShowToast(`已开始：${r.name}`);
+                            this.rebuild();
+                        }).catch((err: any) => {
+                            this.callbacks.onShowToast(err instanceof ApiError ? err.message : '无法开始制造');
+                        }).finally(() => {
+                            this.busy = false;
+                        });
+                    },
+                    canStart ? '#FFD08A' : Colors.cardBorder,
+                    canStart ? 'btn_primary' : 'btn_disabled'
+                ).node.setPosition(232, 0);
+
+                yCursor -= rowH + 10;
+            }
+        }
+
+        const totalH = Math.max(viewH, Math.abs(yCursor) + 24);
+        content.getComponent(UITransform)!.setContentSize(viewW, totalH);
+    }
+}

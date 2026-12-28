@@ -11,7 +11,17 @@ import { ApiClient } from '../net/ApiClient';
 import { ServerClock } from '../net/ServerClock';
 import { getAdRule, V2_STAMINA_RULES, type AdScene, type ItemType } from '../data/V2Config';
 
-export type GamePhase = 'home' | 'starmap' | 'select' | 'playing' | 'codex' | 'supply' | 'rank';
+export type GamePhase =
+    | 'home'
+    | 'base'
+    | 'starmap'
+    | 'select'
+    | 'mission'
+    | 'warehouse'
+    | 'playing'
+    | 'codex'
+    | 'supply'
+    | 'rank';
 
 export type InventoryPropKey = 'undo' | 'shuffle' | 'extra_slot' | 'magnet';
 

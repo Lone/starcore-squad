@@ -95,6 +95,21 @@ flowchart LR
 
 ---
 
+## 3.2 首页底部 4 Tab 独立全屏页架构（Phase 3）
+
+底部 4 个入口全部改为 **独立全屏页**（不再使用弹窗摘要），并统一采用左上角 `← 返回` 回首页（方案 A）：
+
+| 底部 Tab | `GamePhase` | 图层 / 模块 | 核心功能 |
+| :--- | :--- | :--- | :--- |
+| **基地** | `'base'` | `BaseLayer` / `assets/scripts/ui/BasePageView.ts` | 全屏背景 `assets/bundles/lobby/bg_base.jpg`（裁去概念图底部 10% 纯色边带并压缩为 `720×1280` JPEG）；页内双标签：`建筑建设`（离线产出领取、4 栋启用建筑升级/缺材料直跳掉落关、4 栋远期规划预览）与 `研究与工坊`（实时队列倒计时、免费/加速领取、11 条合成与每日限量制造配方） |
+| **星域** | `'starmap'` | `StarMapLayer`（既有） | 10 星域纵向惯性星图 + 未解锁星域激励视频永久解锁 |
+| **任务** | `'mission'` | `MissionLayer` / `assets/scripts/ui/MissionPageView.ts` | 通讯塔奖励倍率汇总；页内双标签：`建设委托` / `每日委托`（全量 `ScrollView`，按可领取→进行中→已完成排序，支持领取、前往、追踪） |
+| **仓库** | `'warehouse'` | `WarehouseLayer` / `assets/scripts/ui/WarehousePageView.ts` | 页内三标签：`战略材料`（9 种材料网格 + PRD 保底详情 + 前往刷关）、`体力与加速`（体力包直用、超频/加速卡库存、广告补体力）、`道具与图鉴`（4 种道具广告领取 + 探险图鉴入口） |
+
+> 同步在 `assets/scripts/data/V2Config.ts` 补齐 `CraftRecipeDef` 与 `V2_CRAFT_RECIPES`（镜像云函数 11 条配方），并在 `applyRemoteConfigSummary` 中接收服务端 `recipes`。
+
+---
+
 ## 4. 微信开放数据域好友榜协议
 
 彻底移除服务端排行榜接口，全部走微信托管数据 API：

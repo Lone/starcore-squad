@@ -68,6 +68,9 @@ import { getWorldMapConfig } from '../data/WorldMapConfig';
 import { ParallaxController } from '../ui/ParallaxController';
 import { createButton, createGlobalBackButton, createGlobalPageHeader, createIconButton, createLabel, createUINode, drawRoundRect } from '../ui/UIHelper';
 import { WorldMapView } from '../ui/WorldMapView';
+import { BasePageView, BaseSubTab } from '../ui/BasePageView';
+import { MissionPageView, MissionSubTab } from '../ui/MissionPageView';
+import { WarehousePageView, WarehouseSubTab } from '../ui/WarehousePageView';
 import { drawUIIcon, UIIconType } from '../ui/UIIcons';
 import { UIKit, UISkinKey } from '../ui/UIKit';
 import { TransportBoard } from './TransportBoard';
@@ -94,13 +97,20 @@ interface PlaySession {
 export class GameController extends Component {
     private rootNode!: Node;
     private homeLayer!: Node;
+    private baseLayer!: Node;
     private starMapLayer!: Node;
     private selectLayer!: Node;
+    private missionLayer!: Node;
+    private warehouseLayer!: Node;
     private codexLayer!: Node;
     private supplyLayer!: Node;
     private rankLayer!: Node;
     private playLayer!: Node;
     private modalLayer!: Node;
+    private basePageView: BasePageView | null = null;
+    private missionPageView: MissionPageView | null = null;
+    private warehousePageView: WarehousePageView | null = null;
+    private baseBgSf: SpriteFrame | null = null;
     private bootOverlayNode: Node | null = null;
     private bootOverlayOpacity: UIOpacity | null = null;
     private bootProgressGfx: Graphics | null = null;
@@ -307,10 +317,16 @@ export class GameController extends Component {
         AudioManager.init(this.rootNode);
         this.buildHomeLayer();
         this.homeLayer.active = false;
+        this.baseLayer = createUINode('BaseLayer', this.rootNode, this.fullWidth, this.fullHeight);
+        this.baseLayer.active = false;
         this.starMapLayer = createUINode('StarMapLayer', this.rootNode, this.fullWidth, this.fullHeight);
         this.starMapLayer.active = false;
         this.selectLayer = createUINode('LevelSelectLayer', this.rootNode, this.fullWidth, this.fullHeight);
         this.selectLayer.active = false;
+        this.missionLayer = createUINode('MissionLayer', this.rootNode, this.fullWidth, this.fullHeight);
+        this.missionLayer.active = false;
+        this.warehouseLayer = createUINode('WarehouseLayer', this.rootNode, this.fullWidth, this.fullHeight);
+        this.warehouseLayer.active = false;
         this.codexLayer = createUINode('CodexLayer', this.rootNode, this.fullWidth, this.fullHeight);
         this.codexLayer.active = false;
         this.supplyLayer = createUINode('SupplyLayer', this.rootNode, this.fullWidth, this.fullHeight);
@@ -476,10 +492,11 @@ export class GameController extends Component {
         // 阶段一：仅加载首页必需资源（带 4 秒兜底超时，防止弱网/异常阻塞启动）
         const phase1 = (async () => {
             await BundleLoader.loadBundle('lobby').catch(() => null);
-            const [mascot, titleLogo, homeBg, bgOre, ...restIcons] = await Promise.all([
+            const [mascot, titleLogo, homeBg, baseBg, bgOre, ...restIcons] = await Promise.all([
                 BundleLoader.loadSpriteFrame('lobby', 'mascot_robot'),
                 BundleLoader.loadSpriteFrame('lobby', 'title_logo'),
                 BundleLoader.loadSpriteFrame('lobby', 'bg_home'),
+                BundleLoader.loadSpriteFrame('lobby', 'bg_base'),
                 needsTutorial ? BundleLoader.loadSpriteFrame('gameplay', 'bg_ore') : Promise.resolve(null),
                 ...homeIconKeys.map((k) => BundleLoader.loadSpriteFrame('lobby', `ui/icons/${k}`)),
                 UIKit.loadSubset(homeSkinKeys, true),
@@ -519,6 +536,7 @@ export class GameController extends Component {
                 }
             }
             if (homeBg) this.homeBgSf = homeBg;
+            if (baseBg) this.baseBgSf = baseBg;
             if (bgOre) this.bgFrames['bg_ore'] = bgOre;
             this.applyHomeBackground();
         })();
@@ -1178,7 +1196,7 @@ export class GameController extends Component {
                 fallbackIcon: 'home',
                 color: '#38BDF8',
                 redDotKey: 'base',
-                onClick: () => this.showBaseSummaryModal(),
+                onClick: () => this.showBase(),
             },
             {
                 name: 'OpenSelectBtn',
@@ -1199,7 +1217,7 @@ export class GameController extends Component {
                 fallbackIcon: 'book',
                 color: '#38BDF8',
                 redDotKey: 'mission',
-                onClick: () => this.showMissionSummaryModal(),
+                onClick: () => this.showMission(),
             },
             {
                 name: 'OpenWarehouseBtn',
@@ -1207,7 +1225,7 @@ export class GameController extends Component {
                 iconKey: 'icon_codex',
                 fallbackIcon: 'bag',
                 color: '#38BDF8',
-                onClick: () => this.showWarehouseSummaryModal(),
+                onClick: () => this.showWarehouse(),
             },
         ];
 
@@ -1298,6 +1316,12 @@ export class GameController extends Component {
         this.disposeRankSharedCanvas();
         this.starMapParallax.stop();
         this.disposeWorldMapView();
+        this.basePageView?.dispose();
+        this.basePageView = null;
+        this.missionPageView?.dispose();
+        this.missionPageView = null;
+        this.warehousePageView?.dispose();
+        this.warehousePageView = null;
     }
 
     private hideAllLayers(): void {
@@ -1305,12 +1329,100 @@ export class GameController extends Component {
         this.starMapParallax.stop();
         this.disposeWorldMapView();
         this.homeLayer.active = false;
+        this.baseLayer.active = false;
         this.starMapLayer.active = false;
         this.selectLayer.active = false;
+        this.missionLayer.active = false;
+        this.warehouseLayer.active = false;
         this.codexLayer.active = false;
         this.supplyLayer.active = false;
         this.rankLayer.active = false;
         this.playLayer.active = false;
+    }
+
+    private showBase(initialTab: BaseSubTab = 'buildings'): void {
+        GameState.instance.phase = 'base';
+        this.session = null;
+        this.hideAllLayers();
+        this.baseLayer.active = true;
+        this.closeModal();
+        const capsuleBarY = this.fullHeight / 2 - this.capsuleCenterFromTop;
+        const safeBottom = Math.max(UITokens.safeArea.bottomMin, this.safeBottom);
+        this.basePageView?.dispose();
+        this.basePageView = new BasePageView(
+            this.baseLayer,
+            this.fullWidth,
+            this.fullHeight,
+            capsuleBarY,
+            safeBottom,
+            this.baseBgSf,
+            {
+                onBack: () => this.showHome(),
+                onShowToast: (msg, dur) => this.showToast(msg, dur),
+                onJumpToLevel: (sceneId) => this.showLevelSelect(sceneId),
+                onStateChanged: () => this.refreshHomeHUD(),
+            },
+            initialTab
+        );
+        if (!this.baseBgSf) {
+            void BundleLoader.loadSpriteFrame('lobby', 'bg_base').then((sf) => {
+                if (sf) {
+                    this.baseBgSf = sf;
+                    this.basePageView?.setBackgroundSpriteFrame(sf);
+                }
+            });
+        }
+    }
+
+    private showMission(initialTab: MissionSubTab = 'construction'): void {
+        GameState.instance.phase = 'mission';
+        this.session = null;
+        this.hideAllLayers();
+        this.missionLayer.active = true;
+        this.closeModal();
+        const capsuleBarY = this.fullHeight / 2 - this.capsuleCenterFromTop;
+        const safeBottom = Math.max(UITokens.safeArea.bottomMin, this.safeBottom);
+        this.missionPageView?.dispose();
+        this.missionPageView = new MissionPageView(
+            this.missionLayer,
+            this.fullWidth,
+            this.fullHeight,
+            capsuleBarY,
+            safeBottom,
+            {
+                onBack: () => this.showHome(),
+                onShowToast: (msg, dur) => this.showToast(msg, dur),
+                onJumpMission: (m) => this.onTrackedMissionPillClick(m, true),
+                onStateChanged: () => this.refreshHomeHUD(),
+            },
+            initialTab
+        );
+    }
+
+    private showWarehouse(initialTab: WarehouseSubTab = 'materials'): void {
+        GameState.instance.phase = 'warehouse';
+        this.session = null;
+        this.hideAllLayers();
+        this.warehouseLayer.active = true;
+        this.closeModal();
+        const capsuleBarY = this.fullHeight / 2 - this.capsuleCenterFromTop;
+        const safeBottom = Math.max(UITokens.safeArea.bottomMin, this.safeBottom);
+        this.warehousePageView?.dispose();
+        this.warehousePageView = new WarehousePageView(
+            this.warehouseLayer,
+            this.fullWidth,
+            this.fullHeight,
+            capsuleBarY,
+            safeBottom,
+            {
+                onBack: () => this.showHome(),
+                onShowToast: (msg, dur) => this.showToast(msg, dur),
+                onJumpToScene: (sceneId) => this.showLevelSelect(sceneId),
+                onOpenCodex: () => this.showCodex(),
+                onStateChanged: () => this.refreshHomeHUD(),
+            },
+            initialTab
+        );
     }
 
     private showHome(): void {
@@ -1508,26 +1620,27 @@ export class GameController extends Component {
         this.homeLevelSuffixLabel.node.setPosition(pillW / 2, 0);
     }
 
-    private onTrackedMissionPillClick(mission: any): void {
-        if (mission.status === 'claimable') {
-            this.showMissionSummaryModal();
+    private onTrackedMissionPillClick(mission: any, forceJump = false): void {
+        if (!forceJump && mission.status === 'claimable') {
+            this.showMission(mission.category === 'daily' ? 'daily' : 'construction');
             return;
         }
         const jt = mission.config?.jumpTarget;
         if (!jt) {
-            this.showMissionSummaryModal();
+            this.showMission(mission.category === 'daily' ? 'daily' : 'construction');
             return;
         }
         if (jt.view === 'base') {
-            this.showBaseSummaryModal();
+            const craftBld = jt.buildingId === 'research_lab' || jt.buildingId === 'supply_workshop';
+            this.showBase(craftBld && mission.config?.eventType === 'craft_item' ? 'craft' : 'buildings');
         } else if (jt.view === 'select' && jt.sceneId) {
             this.showLevelSelect(jt.sceneId as SceneId);
         } else if (jt.view === 'starmap') {
             this.showStarMap(getSceneForLevel(GameState.instance.save.currentLevel).id);
         } else if (jt.view === 'warehouse') {
-            this.showWarehouseSummaryModal();
+            this.showWarehouse('materials');
         } else {
-            this.showMissionSummaryModal();
+            this.showMission(mission.category === 'daily' ? 'daily' : 'construction');
         }
     }
 
@@ -3776,180 +3889,6 @@ export class GameController extends Component {
         ).node.setPosition(0, -150);
     }
 
-    private showBaseSummaryModal(): void {
-        const gs = GameState.instance;
-        const panel = this.clearAndShowModal(620, 650, '星际基地（建设总览）', Colors.secondary);
-        const startY = 196;
-        const rowH = 114;
-        const gap = 14;
-
-        V2_BUILDINGS.forEach((def, idx) => {
-            const st = gs.getBuildingState(def.id);
-            const lv = st?.level ?? 0;
-            const y = startY - idx * (rowH + gap);
-            const card = createUINode(`BaseCard_${def.id}`, panel, 560, rowH);
-            card.setPosition(0, y);
-            const canClaim = def.id === 'energy_core' && Boolean(st?.pendingYield && (st.pendingYield.pendingCores > 0 || st.pendingYield.pendingStaminaPacks > 0));
-            drawRoundRect(card, 560, rowH, 18, '#132044F5', canClaim ? '#FDE047' : Colors.cardBorder, canClaim ? 2.4 : 1.6);
-
-            const title = createLabel(`BaseTitle_${def.id}`, card, `${def.name} · Lv.${lv}/${def.maxLevel}`, 20, Colors.textMain, true, 320, 28);
-            title.horizontalAlign = Label.HorizontalAlign.LEFT;
-            title.node.setPosition(-96, 26);
-
-            let subText = lv === 0 && st?.status === 'locked' ? def.unlockDescription : def.description;
-            if (def.id === 'energy_core' && st?.pendingYield) {
-                subText = `待领产出：${st.pendingYield.pendingCores} 晶核 / ${st.pendingYield.pendingStaminaPacks} 体力包${st.pendingYield.capped ? '（已满）' : ''}`;
-            }
-            const sub = createLabel(`BaseSub_${def.id}`, card, subText, 14, '#BAE6FD', false, 340, 40, true);
-            sub.horizontalAlign = Label.HorizontalAlign.LEFT;
-            sub.node.setPosition(-86, -16);
-
-            if (canClaim) {
-                createButton(`BaseClaim_${def.id}`, card, '领产出', 110, 44, Colors.warning, '#1E1B18', 16, () => {
-                    void ApiClient.claimBuilding('energy_core').then(async (res) => {
-                        await gs.refreshFromServer();
-                        this.refreshHomeHUD();
-                        this.showToast(`领取 ${res.claimedCores} 晶核、${res.claimedStaminaPacks} 体力包`);
-                        this.showBaseSummaryModal();
-                    }).catch((err: any) => this.showToast(err instanceof ApiError ? err.message : '领取失败'));
-                }).node.setPosition(200, 24);
-            }
-
-            const nextCfg = def.levels.find((l) => l.level === lv + 1);
-            const btnLabel = lv >= def.maxLevel ? '已满级' : st?.status === 'locked' ? '未解锁' : lv === 0 ? `建造(${nextCfg?.upgradeCores ?? 0})` : `升级(${nextCfg?.upgradeCores ?? 0})`;
-            const enabled = lv < def.maxLevel && st?.status !== 'locked';
-            createButton(
-                `BaseUpg_${def.id}`,
-                card,
-                btnLabel,
-                136,
-                44,
-                enabled ? Colors.primary : Colors.slotEmpty,
-                Colors.textMain,
-                15,
-                () => {
-                    if (!enabled) {
-                        this.showToast(lv >= def.maxLevel ? '已达到最高等级' : def.unlockDescription);
-                        return;
-                    }
-                    void ApiClient.upgradeBuilding(def.id).then(async () => {
-                        await gs.refreshFromServer();
-                        this.refreshHomeHUD();
-                        this.showToast(`${def.name} 已升至 Lv.${lv + 1}`);
-                        this.showBaseSummaryModal();
-                    }).catch((err: any) => this.showToast(err instanceof ApiError ? err.message : '资源不足或未解锁'));
-                },
-                enabled ? '#FFD08A' : Colors.cardBorder,
-                enabled ? 'btn_primary' : 'btn_disabled'
-            ).node.setPosition(194, canClaim ? -26 : 0);
-        });
-
-        createLabel('BasePhaseHint', panel, '完整等距基地全景与合成工坊界面将于 Phase 3 上线', 14, Colors.textSub, false, 520, 24).node.setPosition(0, -284);
-    }
-
-    private showMissionSummaryModal(): void {
-        const gs = GameState.instance;
-        const missions = (gs.serverState?.missions || []).filter((m) => m.status !== 'claimed').slice(0, 5);
-        const panel = this.clearAndShowModal(620, 650, '任务与建设委托', '#FDE047');
-
-        if (missions.length === 0) {
-            createLabel('MissionEmpty', panel, '当前任务已全部完成！明天再来领取新委托。', 20, Colors.textSub, false, 480, 60, true);
-            return;
-        }
-
-        const startY = 204;
-        const rowH = 92;
-        const gap = 12;
-        missions.forEach((m, idx) => {
-            const y = startY - idx * (rowH + gap);
-            const card = createUINode(`MissionCard_${idx}`, panel, 560, rowH);
-            card.setPosition(0, y);
-            const claimable = m.status === 'claimable';
-            const tracked = gs.serverState?.account.trackedMissionId === m.missionId;
-            drawRoundRect(card, 560, rowH, 16, '#132044F5', claimable ? '#FDE047' : tracked ? '#38BDF8' : Colors.cardBorder, claimable ? 2.4 : 1.5);
-
-            const tag = m.category === 'construction' ? '[委托]' : '[每日]';
-            const titleLbl = createLabel(`MTitle_${idx}`, card, `${tag} ${m.config?.title || m.missionId} (${m.progress}/${m.target})`, 18, claimable ? '#FEF08A' : Colors.textMain, true, 360, 26);
-            titleLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
-            titleLbl.node.setPosition(-76, 18);
-
-            const descLbl = createLabel(`MDesc_${idx}`, card, String(m.config?.description || ''), 13, Colors.textSub, false, 360, 34, true);
-            descLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
-            descLbl.node.setPosition(-76, -16);
-
-            if (claimable) {
-                createButton(`MClaim_${idx}`, card, '领取', 124, 48, Colors.warning, '#1E1B18', 18, () => {
-                    void ApiClient.claimMission(m.missionId, m.periodKey).then(async (res) => {
-                        await gs.refreshFromServer();
-                        this.refreshHomeHUD();
-                        this.showToast(`领取 +${res.coresReward} 晶核`);
-                        this.showMissionSummaryModal();
-                    }).catch((err: any) => this.showToast(err instanceof ApiError ? err.message : '领取失败'));
-                }).node.setPosition(196, 0);
-            } else {
-                createButton(`MTrack_${idx}`, card, tracked ? '前往' : '追踪', 124, 48, tracked ? Colors.primary : Colors.slotEmpty, Colors.textMain, 17, () => {
-                    if (tracked) {
-                        this.onTrackedMissionPillClick(m);
-                    } else {
-                        void ApiClient.trackMission(m.missionId).then(async () => {
-                            await gs.refreshFromServer();
-                            this.refreshHomeHUD();
-                            this.showToast('已设为首页追踪目标');
-                            this.showMissionSummaryModal();
-                        }).catch(() => {});
-                    }
-                }).node.setPosition(196, 0);
-            }
-        });
-    }
-
-    private showWarehouseSummaryModal(): void {
-        const gs = GameState.instance;
-        const panel = this.clearAndShowModal(620, 650, '仓库与图鉴', '#6EE7B7');
-
-        const smallCnt = gs.getStaminaPackCount('stamina_pack_small');
-        const medCnt = gs.getStaminaPackCount('stamina_pack_medium');
-        const ocCnt = gs.getBoosterCount('booster_overclock');
-        const summary = `体力包：小×${smallCnt} / 中×${medCnt}　超频模块：×${ocCnt}\n道具：回溯×${gs.getPropCount('undo')} 重排×${gs.getPropCount('shuffle')} 加槽×${gs.getPropCount('extra_slot')} 磁吸×${gs.getPropCount('magnet')}`;
-        createLabel('WhTopInfo', panel, summary, 16, '#E0F2FE', true, 560, 52, true).node.setPosition(0, 212);
-
-        const startY = 128;
-        const cols = 3;
-        const cardW = 172;
-        const cardH = 88;
-        V2_MATERIALS.forEach((mat, idx) => {
-            const r = Math.floor(idx / cols);
-            const c = idx % cols;
-            const x = (c - 1) * (cardW + 14);
-            const y = startY - r * (cardH + 14);
-            const qty = gs.getMaterialCount(mat.id);
-            const qCol = getQualityColor(mat.quality);
-            const card = createUINode(`WhMat_${mat.id}`, panel, cardW, cardH);
-            card.setPosition(x, y);
-            drawRoundRect(card, cardW, cardH, 14, '#132044EE', qty > 0 ? qCol : Colors.cardBorder, 1.8);
-            createLabel(`WhMatName_${mat.id}`, card, mat.name, 14, qCol, true, cardW - 14, 22).node.setPosition(0, 22);
-            createLabel(`WhMatQty_${mat.id}`, card, `拥有 ${qty}`, 17, Colors.textMain, true, cardW - 14, 24).node.setPosition(0, -4);
-            createLabel(`WhMatDrop_${mat.id}`, card, `第 ${mat.dropLevels.join('/')} 关`, 12, Colors.textSub, false, cardW - 14, 18).node.setPosition(0, -28);
-            const btn = card.addComponent(Button);
-            btn.transition = Button.Transition.SCALE;
-            btn.zoomScale = 0.94;
-            card.on(Button.EventType.CLICK, () => {
-                AudioManager.playClick();
-                const firstLv = mat.dropLevels[0] || 1;
-                const sc = getSceneForLevel(firstLv);
-                this.showToast(`${getQualityLabel(mat.quality)}·${mat.name} → ${sc.name} 第${mat.dropLevels.join('/')}关`, 2.6);
-            });
-        });
-
-        createButton('WhUseStaminaBtn', panel, '使用体力包', 224, 58, Colors.warning, '#1E1B18', 20, () => {
-            this.showStaminaRefillModal();
-        }).node.setPosition(-126, -242);
-
-        createButton('WhOpenCodexBtn', panel, '打开图鉴', 224, 58, Colors.success, Colors.textMain, 20, () => {
-            this.showCodex();
-        }, '#6EE7B7', 'btn_success').node.setPosition(126, -242);
-    }
-
     private startTutorialLevel(): void {
         void this.requestAndEnterBattle('campaign', 0, true);
     }
@@ -5655,6 +5594,11 @@ export class GameController extends Component {
             if (this.playHintTimer <= 0) {
                 this.clearPlayHint();
             }
+        }
+
+        if (GameState.instance.phase === 'base') {
+            this.basePageView?.tick(dt);
+            return;
         }
 
         if (GameState.instance.phase === 'rank') {

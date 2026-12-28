@@ -1,0 +1,543 @@
+import {
+    Button,
+    Label,
+    Mask,
+    Node,
+    ScrollView,
+    UITransform,
+    Vec2,
+} from 'cc';
+import { AdService } from '../core/AdService';
+import { AudioManager } from '../core/AudioManager';
+import { GameState, InventoryPropKey } from '../core/GameState';
+import { getSceneById, SceneId } from '../data/GameTypes';
+import {
+    getQualityColor,
+    getQualityLabel,
+    V2_BOOSTERS,
+    V2_MATERIALS,
+    V2_STAMINA_PACKS,
+    type StaminaPackId,
+} from '../data/V2Config';
+import { ApiClient, ApiError } from '../net/ApiClient';
+import { ServerClock } from '../net/ServerClock';
+import { WechatAdapter } from '../platform/WechatAdapter';
+import { Colors } from './Theme';
+import { createButton, createGlobalPageHeader, createLabel, createUINode, drawRoundRect } from './UIHelper';
+
+export type WarehouseSubTab = 'materials' | 'stamina' | 'props';
+
+export interface WarehousePageCallbacks {
+    onBack: () => void;
+    onShowToast: (msg: string, duration?: number) => void;
+    onJumpToScene: (sceneId: SceneId) => void;
+    onOpenCodex: () => void;
+    onStateChanged: () => void;
+}
+
+/**
+ * 战略仓库独立全屏页（WarehouseLayer）
+ * - 3 个页内子标签：「战略材料」 / 「体力与加速」 / 「道具与图鉴」
+ */
+export class WarehousePageView {
+    private root: Node;
+    private fullWidth: number;
+    private fullHeight: number;
+    private capsuleBarY: number;
+    private safeBottom: number;
+    private callbacks: WarehousePageCallbacks;
+
+    private activeTab: WarehouseSubTab = 'materials';
+    private selectedMaterialId: string = V2_MATERIALS[0]?.id || '';
+    private busy = false;
+
+    constructor(
+        root: Node,
+        fullWidth: number,
+        fullHeight: number,
+        capsuleBarY: number,
+        safeBottom: number,
+        callbacks: WarehousePageCallbacks,
+        initialTab: WarehouseSubTab = 'materials'
+    ) {
+        this.root = root;
+        this.fullWidth = fullWidth;
+        this.fullHeight = fullHeight;
+        this.capsuleBarY = capsuleBarY;
+        this.safeBottom = safeBottom;
+        this.callbacks = callbacks;
+        this.activeTab = initialTab;
+        this.rebuild();
+    }
+
+    public setActiveTab(tab: WarehouseSubTab): void {
+        if (this.activeTab === tab) return;
+        this.activeTab = tab;
+        this.rebuild();
+    }
+
+    public dispose(): void {
+        this.busy = false;
+    }
+
+    public rebuild(): void {
+        if (!this.root.isValid) return;
+        this.root.removeAllChildren();
+
+        const bg = createUINode('WarehouseBg', this.root, this.fullWidth, this.fullHeight);
+        drawRoundRect(bg, this.fullWidth, this.fullHeight, 0, '#0B1633');
+
+        createGlobalPageHeader('WarehousePageHeader', this.root, '战略仓库', () => this.callbacks.onBack())
+            .node.setPosition(-this.fullWidth / 2 + 56, this.capsuleBarY);
+
+        // 页内 3 子标签
+        const tabY = this.capsuleBarY - 68;
+        const tabs: Array<{ key: WarehouseSubTab; label: string }> = [
+            { key: 'materials', label: '战略材料' },
+            { key: 'stamina', label: '体力与加速' },
+            { key: 'props', label: '道具与图鉴' },
+        ];
+        tabs.forEach((t, idx) => {
+            const active = this.activeTab === t.key;
+            createButton(
+                `WhTab_${t.key}`,
+                this.root,
+                t.label,
+                214,
+                50,
+                active ? '#064E3B' : '#0F1C3D',
+                active ? '#6EE7B7' : Colors.textSub,
+                18,
+                () => {
+                    if (this.activeTab !== t.key) {
+                        this.activeTab = t.key;
+                        this.rebuild();
+                    }
+                },
+                active ? '#6EE7B7' : Colors.cardBorder
+            ).node.setPosition((idx - 1) * 224, tabY);
+        });
+
+        const viewTop = tabY - 38;
+        const viewBottom = -this.fullHeight / 2 + Math.max(20, this.safeBottom) + 12;
+
+        if (this.activeTab === 'materials') {
+            this.buildMaterialsTab(viewTop, viewBottom);
+        } else if (this.activeTab === 'stamina') {
+            this.buildStaminaTab(viewTop, viewBottom);
+        } else {
+            this.buildPropsTab(viewTop, viewBottom);
+        }
+    }
+
+    private buildMaterialsTab(viewTop: number, viewBottom: number): void {
+        const gs = GameState.instance;
+        const detailH = 212;
+        const listBottom = viewBottom + detailH + 14;
+        const viewW = 684;
+        const viewH = Math.max(280, Math.floor(viewTop - listBottom));
+        const viewCenterY = Math.round((viewTop + listBottom) / 2);
+
+        const scrollNode = createUINode('WhMatScroll', this.root, viewW, viewH);
+        scrollNode.setPosition(0, viewCenterY);
+        const sv = scrollNode.addComponent(ScrollView);
+        sv.horizontal = false;
+        sv.vertical = true;
+        sv.elastic = true;
+        sv.inertia = true;
+
+        const vp = createUINode('Viewport', scrollNode, viewW, viewH);
+        vp.addComponent(Mask).type = Mask.Type.GRAPHICS_RECT;
+
+        const content = createUINode('Content', vp, viewW, viewH);
+        content.getComponent(UITransform)!.setAnchorPoint(new Vec2(0.5, 1));
+        content.setPosition(0, viewH / 2);
+        sv.content = content;
+
+        const cols = 3;
+        const cardW = 208;
+        const cardH = 128;
+        const gap = 14;
+        V2_MATERIALS.forEach((mat, idx) => {
+            const r = Math.floor(idx / cols);
+            const c = idx % cols;
+            const x = (c - 1) * (cardW + gap);
+            const y = -16 - r * (cardH + gap) - cardH / 2;
+            const qty = gs.getMaterialCount(mat.id);
+            const qCol = getQualityColor(mat.quality);
+            const selected = this.selectedMaterialId === mat.id;
+
+            const card = createUINode(`WhMat_${mat.id}`, content, cardW, cardH);
+            card.setPosition(x, y);
+            drawRoundRect(
+                card,
+                cardW,
+                cardH,
+                16,
+                selected ? '#1B2E5CF5' : '#101E42EE',
+                selected ? '#FDE047' : qty > 0 ? qCol : Colors.cardBorder,
+                selected ? 3.0 : 1.6
+            );
+
+            createLabel(`QTag_${mat.id}`, card, getQualityLabel(mat.quality), 13, qCol, true, cardW - 18, 20).node.setPosition(0, 42);
+            createLabel(`Name_${mat.id}`, card, mat.name, 17, Colors.textMain, true, cardW - 16, 26).node.setPosition(0, 14);
+            createLabel(`Qty_${mat.id}`, card, `拥有 ${qty}`, 22, qty > 0 ? '#FEF08A' : '#64748B', true, cardW - 16, 30).node.setPosition(0, -18);
+            createLabel(`Drop_${mat.id}`, card, `第 ${mat.dropLevels.join('/')} 关`, 12, Colors.textSub, false, cardW - 16, 18).node.setPosition(0, -46);
+
+            const btn = card.addComponent(Button);
+            btn.transition = Button.Transition.SCALE;
+            btn.zoomScale = 0.94;
+            card.on(Button.EventType.CLICK, () => {
+                AudioManager.playClick();
+                this.selectedMaterialId = mat.id;
+                this.rebuild();
+            });
+        });
+
+        const rows = Math.ceil(V2_MATERIALS.length / cols);
+        content.getComponent(UITransform)!.setContentSize(viewW, Math.max(viewH, 32 + rows * (cardH + gap)));
+
+        // 底部选中材料详情与保底面板
+        const mat = V2_MATERIALS.find((m) => m.id === this.selectedMaterialId) || V2_MATERIALS[0];
+        if (!mat) return;
+        const firstLv = mat.dropLevels[0] || 1;
+        const firstSceneId = (mat.sourceScenes[0] || 'star_mine') as SceneId;
+        const sceneNames = mat.sourceScenes.map((sid) => getSceneById(sid).name).join(' / ');
+        const missCount = gs.getPityForLevel(firstLv, mat.id);
+        const curveIdx = Math.min(mat.pityCurve.length - 1, missCount);
+        const nextChancePct = Math.round((mat.pityCurve[curveIdx] ?? 1) * 100);
+        const guaranteedIn = Math.max(1, mat.pityCurve.length - missCount);
+        const qCol = getQualityColor(mat.quality);
+
+        const detail = createUINode('WhMatDetail', this.root, 668, detailH);
+        detail.setPosition(0, viewBottom + detailH / 2);
+        drawRoundRect(detail, 668, detailH, 20, '#102046F8', qCol, 2.2);
+
+        const dTitle = createLabel('DetailTitle', detail, `${getQualityLabel(mat.quality)} · ${mat.name}（持有 ${gs.getMaterialCount(mat.id)}）`, 22, qCol, true, 460, 32);
+        dTitle.horizontalAlign = Label.HorizontalAlign.LEFT;
+        dTitle.node.setPosition(-82, 70);
+
+        const dDesc = createLabel('DetailDesc', detail, mat.description, 15, Colors.textSub, false, 620, 40, true);
+        dDesc.horizontalAlign = Label.HorizontalAlign.LEFT;
+        dDesc.node.setPosition(0, 30);
+
+        const dSrc = createLabel('DetailSrc', detail, `掉落出处：${sceneNames}（第 ${mat.dropLevels.join(' / ')} 关）`, 15, '#BAE6FD', true, 440, 26);
+        dSrc.horizontalAlign = Label.HorizontalAlign.LEFT;
+        dSrc.node.setPosition(-92, -16);
+
+        const dPity = createLabel(
+            'DetailPity',
+            detail,
+            `第 ${firstLv} 关当前保底：连空 ${missCount} 次 · 下把掉率 ${nextChancePct}%（最多 ${guaranteedIn} 把必出）`,
+            14,
+            '#6EE7B7',
+            true,
+            456,
+            34,
+            true
+        );
+        dPity.horizontalAlign = Label.HorizontalAlign.LEFT;
+        dPity.node.setPosition(-84, -58);
+
+        createButton(
+            'WhGoFarmBtn',
+            detail,
+            '前往刷关',
+            156,
+            64,
+            Colors.primary,
+            Colors.textMain,
+            19,
+            () => this.callbacks.onJumpToScene(firstSceneId),
+            '#FFD08A',
+            'btn_primary'
+        ).node.setPosition(230, -40);
+    }
+
+    private buildStaminaTab(viewTop: number, viewBottom: number): void {
+        const gs = GameState.instance;
+        const viewW = 684;
+        const viewH = Math.max(380, Math.floor(viewTop - viewBottom));
+        const viewCenterY = Math.round((viewTop + viewBottom) / 2);
+
+        const scrollNode = createUINode('WhStamScroll', this.root, viewW, viewH);
+        scrollNode.setPosition(0, viewCenterY);
+        const sv = scrollNode.addComponent(ScrollView);
+        sv.horizontal = false;
+        sv.vertical = true;
+        sv.elastic = true;
+        sv.inertia = true;
+
+        const vp = createUINode('Viewport', scrollNode, viewW, viewH);
+        vp.addComponent(Mask).type = Mask.Type.GRAPHICS_RECT;
+
+        const content = createUINode('Content', vp, viewW, viewH);
+        content.getComponent(UITransform)!.setAnchorPoint(new Vec2(0.5, 1));
+        content.setPosition(0, viewH / 2);
+        sv.content = content;
+
+        const cardW = 660;
+        let yCursor = -12;
+
+        // 1) 当前体力状态
+        const live = gs.getLiveStamina();
+        const max = gs.staminaMax;
+        const sec = gs.getNextStaminaRegenSec();
+        const statusCard = createUINode('WhStamStatus', content, cardW, 108);
+        statusCard.setPosition(0, yCursor - 54);
+        drawRoundRect(statusCard, cardW, 108, 18, '#12244CF5', '#FDE047', 2);
+        createLabel('StamLive', statusCard, `⚡ 当前体力 ${live} / ${max}`, 26, '#FDE047', true, 560, 38).node.setPosition(0, 16);
+        createLabel(
+            'StamRegen',
+            statusCard,
+            sec > 0 ? `下次自然恢复 +1：${ServerClock.formatCountdown(sec)}` : '当前体力已充沛，可随时挑战星域关卡',
+            16,
+            '#BAE6FD',
+            false,
+            580,
+            26
+        ).node.setPosition(0, -24);
+        yCursor -= 122;
+
+        // 2) 体力包
+        const packIds: StaminaPackId[] = ['stamina_pack_small', 'stamina_pack_medium'];
+        for (const pid of packIds) {
+            const def = V2_STAMINA_PACKS[pid];
+            const cnt = gs.getStaminaPackCount(pid);
+            const card = createUINode(`WhPack_${pid}`, content, cardW, 114);
+            card.setPosition(0, yCursor - 57);
+            drawRoundRect(card, cardW, 114, 16, '#101E42F0', cnt > 0 ? '#34D399' : Colors.cardBorder, 1.8);
+
+            const tLbl = createLabel(`PT_${pid}`, card, `${def.name}（持有 ${cnt}）`, 20, Colors.textMain, true, 420, 28);
+            tLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
+            tLbl.node.setPosition(-102, 20);
+            const dLbl = createLabel(`PD_${pid}`, card, def.description, 15, Colors.textSub, false, 430, 34, true);
+            dLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
+            dLbl.node.setPosition(-96, -18);
+
+            createButton(
+                `UsePack_${pid}`,
+                card,
+                cnt > 0 ? `使用 +${def.staminaAmount}` : '暂无库存',
+                154,
+                56,
+                cnt > 0 ? Colors.success : Colors.slotEmpty,
+                Colors.textMain,
+                18,
+                () => {
+                    if (cnt <= 0 || this.busy) {
+                        if (cnt <= 0) this.callbacks.onShowToast('可通过能源核心离线产出或任务获取');
+                        return;
+                    }
+                    this.busy = true;
+                    void ApiClient.useItem(pid, 1).then(async (res) => {
+                        await gs.refreshFromServer();
+                        this.callbacks.onStateChanged();
+                        this.callbacks.onShowToast(`已恢复 +${res.staminaGained} 体力`);
+                        this.rebuild();
+                    }).catch((err: any) => {
+                        this.callbacks.onShowToast(err instanceof ApiError ? err.message : '使用失败');
+                    }).finally(() => {
+                        this.busy = false;
+                    });
+                },
+                cnt > 0 ? '#6EE7B7' : Colors.cardBorder
+            ).node.setPosition(230, 0);
+            yCursor -= 126;
+        }
+
+        // 3) 激励视频恢复 +15 体力
+        const quota = gs.checkAdQuota('stamina_refill');
+        const adCard = createUINode('WhAdStamina', content, cardW, 114);
+        adCard.setPosition(0, yCursor - 57);
+        drawRoundRect(adCard, cardW, 114, 16, '#1B2550F2', '#F59E0B', 2);
+        const at = createLabel('AdStamT', adCard, `紧急能量补给（今日余 ${quota.remaining}/${quota.dailyLimit}）`, 20, '#FDE047', true, 420, 28);
+        at.horizontalAlign = Label.HorizontalAlign.LEFT;
+        at.node.setPosition(-102, 20);
+        const ad = createLabel('AdStamD', adCard, '完整观看激励视频后立即恢复 15 点体力。', 15, Colors.textSub, false, 430, 34, true);
+        ad.horizontalAlign = Label.HorizontalAlign.LEFT;
+        ad.node.setPosition(-96, -18);
+        createButton(
+            'WhAdStamBtn',
+            adCard,
+            `${AdService.getActionTag()} +15`,
+            154,
+            56,
+            Colors.primary,
+            Colors.textMain,
+            19,
+            () => {
+                const q = gs.checkAdQuota('stamina_refill');
+                if (!q.ok) {
+                    this.callbacks.onShowToast(q.message || '今日次数已达上限');
+                    return;
+                }
+                AdService.showRewardedAd(
+                    'stamina_refill',
+                    () => {
+                        void ApiClient.claimAdReward({
+                            adScene: 'stamina_refill',
+                            requestId: ApiClient.genRequestId('ad_stam'),
+                        }).then(async (res) => {
+                            await gs.refreshFromServer();
+                            this.callbacks.onStateChanged();
+                            this.callbacks.onShowToast(`体力已恢复 +${res.grant?.staminaGained ?? 15}`);
+                            this.rebuild();
+                        }).catch((err: any) => {
+                            this.callbacks.onShowToast(err instanceof ApiError ? err.message : '领取失败');
+                        });
+                    },
+                    (reason) => {
+                        if (reason) this.callbacks.onShowToast(reason);
+                    }
+                );
+            },
+            '#FFD08A',
+            'btn_primary'
+        ).node.setPosition(230, 0);
+        yCursor -= 128;
+
+        // 4) 加速与超频模块
+        const boosterIds = ['booster_overclock', 'booster_build_speedup'] as const;
+        for (const bid of boosterIds) {
+            const def = V2_BOOSTERS[bid];
+            const cnt = gs.getBoosterCount(bid);
+            const card = createUINode(`WhBooster_${bid}`, content, cardW, 102);
+            card.setPosition(0, yCursor - 51);
+            drawRoundRect(card, cardW, 102, 16, '#0E1C3DED', '#38BDF8', 1.4);
+            const bt = createLabel(`BT_${bid}`, card, `${def.name}（持有 ${cnt}）`, 19, '#7DD3FC', true, 590, 26);
+            bt.horizontalAlign = Label.HorizontalAlign.LEFT;
+            bt.node.setPosition(-16, 18);
+            const bd = createLabel(`BD_${bid}`, card, def.description, 14, Colors.textSub, false, 610, 38, true);
+            bd.horizontalAlign = Label.HorizontalAlign.LEFT;
+            bd.node.setPosition(-6, -18);
+            yCursor -= 114;
+        }
+
+        content.getComponent(UITransform)!.setContentSize(viewW, Math.max(viewH, Math.abs(yCursor) + 20));
+    }
+
+    private buildPropsTab(viewTop: number, viewBottom: number): void {
+        const gs = GameState.instance;
+        const viewW = 684;
+        const viewH = Math.max(380, Math.floor(viewTop - viewBottom));
+        const viewCenterY = Math.round((viewTop + viewBottom) / 2);
+
+        const scrollNode = createUINode('WhPropScroll', this.root, viewW, viewH);
+        scrollNode.setPosition(0, viewCenterY);
+        const sv = scrollNode.addComponent(ScrollView);
+        sv.horizontal = false;
+        sv.vertical = true;
+        sv.elastic = true;
+        sv.inertia = true;
+
+        const vp = createUINode('Viewport', scrollNode, viewW, viewH);
+        vp.addComponent(Mask).type = Mask.Type.GRAPHICS_RECT;
+
+        const content = createUINode('Content', vp, viewW, viewH);
+        content.getComponent(UITransform)!.setAnchorPoint(new Vec2(0.5, 1));
+        content.setPosition(0, viewH / 2);
+        sv.content = content;
+
+        const propDefs: Array<{
+            key: InventoryPropKey;
+            adScene: 'prop_undo' | 'prop_shuffle' | 'prop_extra_slot' | 'prop_magnet';
+            title: string;
+            desc: string;
+            color: string;
+        }> = [
+            { key: 'undo', adScene: 'prop_undo', title: '回溯单元', desc: '撤销上一步派出操作，将机器人退回队列。', color: '#34D399' },
+            { key: 'shuffle', adScene: 'prop_shuffle', title: '重排信标', desc: '打乱当前队列，将急需颜色调整至前排。', color: '#38BDF8' },
+            { key: 'extra_slot', adScene: 'prop_extra_slot', title: '扩容坞位', desc: '本局额外增加 1 个调度槽位。', color: '#C084FC' },
+            { key: 'magnet', adScene: 'prop_magnet', title: '磁吸核心', desc: '直接吸走指定槽位机器人需要的同色晶核。', color: '#F59E0B' },
+        ];
+
+        const cardW = 660;
+        let yCursor = -12;
+        for (const d of propDefs) {
+            const cnt = gs.getPropCount(d.key);
+            const quota = gs.checkAdQuota(d.adScene);
+            const card = createUINode(`WhProp_${d.key}`, content, cardW, 118);
+            card.setPosition(0, yCursor - 59);
+            drawRoundRect(card, cardW, 118, 16, '#101E42F0', d.color, 1.8);
+
+            const pt = createLabel(`PTitle_${d.key}`, card, `${d.title}（持有 ${cnt} · 今日余 ${quota.remaining}/${quota.dailyLimit}）`, 19, d.color, true, 434, 28);
+            pt.horizontalAlign = Label.HorizontalAlign.LEFT;
+            pt.node.setPosition(-96, 20);
+
+            const pd = createLabel(`PDesc_${d.key}`, card, d.desc, 15, Colors.textSub, false, 436, 36, true);
+            pd.horizontalAlign = Label.HorizontalAlign.LEFT;
+            pd.node.setPosition(-94, -18);
+
+            createButton(
+                `WhClaim_${d.key}`,
+                card,
+                `${AdService.getActionTag()} +1`,
+                148,
+                56,
+                Colors.primary,
+                Colors.textMain,
+                19,
+                () => {
+                    const q = gs.checkAdQuota(d.adScene);
+                    if (!q.ok) {
+                        this.callbacks.onShowToast(q.message || '今日领取次数已用完');
+                        return;
+                    }
+                    AdService.showRewardedAd(
+                        d.adScene,
+                        () => {
+                            void ApiClient.claimAdReward({
+                                adScene: d.adScene,
+                                requestId: ApiClient.genRequestId('ad_prop'),
+                            }).then(async () => {
+                                await gs.refreshFromServer();
+                                this.callbacks.onStateChanged();
+                                AudioManager.playProp();
+                                WechatAdapter.vibrateLight();
+                                this.callbacks.onShowToast(`已获得【${d.title}】×1`);
+                                this.rebuild();
+                            }).catch((err: any) => {
+                                this.callbacks.onShowToast(err instanceof ApiError ? err.message : '领取失败');
+                            });
+                        },
+                        (reason) => {
+                            if (reason) this.callbacks.onShowToast(reason);
+                        }
+                    );
+                },
+                '#FFD08A',
+                'btn_primary'
+            ).node.setPosition(232, 0);
+
+            yCursor -= 130;
+        }
+
+        // 探险图鉴入口卡
+        const codexCard = createUINode('WhCodexEntry', content, cardW, 114);
+        codexCard.setPosition(0, yCursor - 57);
+        drawRoundRect(codexCard, cardW, 114, 18, '#0D2736F4', '#6EE7B7', 2.2);
+        const ct = createLabel('CodexT', codexCard, '探险图鉴与玩法百科', 21, '#6EE7B7', true, 420, 30);
+        ct.horizontalAlign = Label.HorizontalAlign.LEFT;
+        ct.node.setPosition(-102, 18);
+        const cd = createLabel('CodexD', codexCard, '查看晶核、机器人机制、关卡规则与已探索档案。', 15, Colors.textSub, false, 430, 34, true);
+        cd.horizontalAlign = Label.HorizontalAlign.LEFT;
+        cd.node.setPosition(-96, -18);
+        createButton(
+            'OpenCodexFromWhBtn',
+            codexCard,
+            '打开图鉴',
+            148,
+            56,
+            Colors.success,
+            Colors.textMain,
+            19,
+            () => this.callbacks.onOpenCodex(),
+            '#6EE7B7',
+            'btn_success'
+        ).node.setPosition(232, 0);
+        yCursor -= 128;
+
+        content.getComponent(UITransform)!.setContentSize(viewW, Math.max(viewH, Math.abs(yCursor) + 20));
+    }
+}

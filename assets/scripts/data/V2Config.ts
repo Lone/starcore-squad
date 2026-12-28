@@ -53,6 +53,18 @@ export interface AdRuleDef {
     description?: string;
 }
 
+export interface CraftRecipeDef {
+    id: string;
+    buildingId: 'research_lab' | 'supply_workshop';
+    minBuildingLevel: number;
+    name: string;
+    output: ResourceCost;
+    costCores: number;
+    costMaterials: ResourceCost[];
+    durationSeconds: number;
+    dailyLimit: number;
+}
+
 export interface MaterialDef {
     id: string;
     name: string;
@@ -336,6 +348,20 @@ export let V2_AD_RULES: Record<AdScene, AdRuleDef> = {
     endless_refresh: { scene: 'endless_refresh', dailyLimit: 5, cooldownSeconds: 30, description: '刷新未开始的无尽挑战组' },
 };
 
+export let V2_CRAFT_RECIPES: CraftRecipeDef[] = [
+    { id: 'synth_energy_uncommon', buildingId: 'research_lab', minBuildingLevel: 1, name: '合成核能胶囊', output: { itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 1 }, costCores: 80, costMaterials: [{ itemType: 'material', itemId: 'mat_energy_common', quantity: 3 }], durationSeconds: 1200, dailyLimit: 0 },
+    { id: 'synth_mech_uncommon', buildingId: 'research_lab', minBuildingLevel: 1, name: '合成精密伺服组件', output: { itemType: 'material', itemId: 'mat_mech_uncommon', quantity: 1 }, costCores: 80, costMaterials: [{ itemType: 'material', itemId: 'mat_mech_common', quantity: 3 }], durationSeconds: 1200, dailyLimit: 0 },
+    { id: 'synth_crystal_uncommon', buildingId: 'research_lab', minBuildingLevel: 1, name: '合成星尘折射棱镜', output: { itemType: 'material', itemId: 'mat_crystal_uncommon', quantity: 1 }, costCores: 80, costMaterials: [{ itemType: 'material', itemId: 'mat_crystal_common', quantity: 3 }], durationSeconds: 1200, dailyLimit: 0 },
+    { id: 'synth_energy_rare', buildingId: 'research_lab', minBuildingLevel: 2, name: '合成量子充能芯', output: { itemType: 'material', itemId: 'mat_energy_rare', quantity: 1 }, costCores: 220, costMaterials: [{ itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 3 }], durationSeconds: 2700, dailyLimit: 0 },
+    { id: 'synth_mech_rare', buildingId: 'research_lab', minBuildingLevel: 2, name: '合成智脑中枢元件', output: { itemType: 'material', itemId: 'mat_mech_rare', quantity: 1 }, costCores: 220, costMaterials: [{ itemType: 'material', itemId: 'mat_mech_uncommon', quantity: 3 }], durationSeconds: 2700, dailyLimit: 0 },
+    { id: 'synth_crystal_rare', buildingId: 'research_lab', minBuildingLevel: 2, name: '合成高纯量子魔方', output: { itemType: 'material', itemId: 'mat_crystal_rare', quantity: 1 }, costCores: 220, costMaterials: [{ itemType: 'material', itemId: 'mat_crystal_uncommon', quantity: 3 }], durationSeconds: 2700, dailyLimit: 0 },
+    { id: 'craft_prop_undo', buildingId: 'supply_workshop', minBuildingLevel: 1, name: '制造回溯单元', output: { itemType: 'prop', itemId: 'undo', quantity: 1 }, costCores: 90, costMaterials: [{ itemType: 'material', itemId: 'mat_mech_common', quantity: 1 }], durationSeconds: 300, dailyLimit: 2 },
+    { id: 'craft_prop_shuffle', buildingId: 'supply_workshop', minBuildingLevel: 1, name: '制造重排信标', output: { itemType: 'prop', itemId: 'shuffle', quantity: 1 }, costCores: 110, costMaterials: [{ itemType: 'material', itemId: 'mat_crystal_common', quantity: 1 }], durationSeconds: 300, dailyLimit: 2 },
+    { id: 'craft_prop_magnet', buildingId: 'supply_workshop', minBuildingLevel: 1, name: '制造磁吸核心', output: { itemType: 'prop', itemId: 'magnet', quantity: 1 }, costCores: 140, costMaterials: [{ itemType: 'material', itemId: 'mat_energy_common', quantity: 1 }], durationSeconds: 600, dailyLimit: 2 },
+    { id: 'craft_prop_extra_slot', buildingId: 'supply_workshop', minBuildingLevel: 2, name: '制造扩容坞位', output: { itemType: 'prop', itemId: 'extra_slot', quantity: 1 }, costCores: 180, costMaterials: [{ itemType: 'material', itemId: 'mat_mech_uncommon', quantity: 1 }], durationSeconds: 600, dailyLimit: 2 },
+    { id: 'craft_booster_overclock', buildingId: 'supply_workshop', minBuildingLevel: 1, name: '制造超频模块', output: { itemType: 'booster', itemId: 'booster_overclock', quantity: 1 }, costCores: 120, costMaterials: [{ itemType: 'material', itemId: 'mat_energy_common', quantity: 1 }, { itemType: 'material', itemId: 'mat_crystal_common', quantity: 1 }], durationSeconds: 600, dailyLimit: 2 },
+];
+
 export function applyRemoteConfigSummary(summary: any): void {
     if (!summary || typeof summary !== 'object') return;
     if (typeof summary.configVersion === 'string') {
@@ -359,6 +385,13 @@ export function applyRemoteConfigSummary(summary: any): void {
     if (summary.adRules && typeof summary.adRules === 'object') {
         V2_AD_RULES = { ...V2_AD_RULES, ...summary.adRules };
     }
+    if (Array.isArray(summary.recipes) && summary.recipes.length > 0) {
+        V2_CRAFT_RECIPES = summary.recipes.filter((r: CraftRecipeDef) => r && r.id);
+    }
+}
+
+export function getRecipesByBuilding(buildingId: 'research_lab' | 'supply_workshop'): CraftRecipeDef[] {
+    return V2_CRAFT_RECIPES.filter((r) => r.buildingId === buildingId);
 }
 
 export function getAdRule(scene: AdScene): AdRuleDef | undefined {
