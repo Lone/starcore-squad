@@ -111,6 +111,17 @@ flowchart LR
 
 ---
 
+## 3.3 全局页面路由治理（`NavigationRouter`）
+
+统一收口到 [NavigationRouter.ts](../assets/scripts/core/NavigationRouter.ts)（纯逻辑、零引擎依赖，配套单测 `tests/navigation-router.test.mjs`），遵循三条硬性原则：
+
+1. **从哪来退回哪里去**：所有跳转通过 `navigateTo`（入栈）、`navigateReplace`（替换栈顶）、`navigateBack`（出栈）、`navigateHome`（清栈回首页）执行；进入下一页前通过 `updateCurrent` 保存页内子标签/选中项（如仓库「道具与图鉴」→ 探险图鉴 → 返回自动还原至「道具与图鉴」）。
+2. **明确的「回首页」快捷入口**：当 `router.needsQuickHome()` 为 `true`（当前页非首页且上一页也非首页，即栈深 `>= 3`）时，`createGlobalPageHeader` 在标题条右侧自动渲染圆形 **「首页」按钮**；对局页 `PlayLayer` 同步在顶栏显示 `PlayHomeBtn` 一键回首页。
+3. **对局内连续关卡不压栈**：进入对局（仅在 `ApiClient.startBattle` 成功后入栈）保留「进局前页面」；在局内点击「下一关 / 下一波 / 进入无尽裂隙 / 重开本关」统一执行 **`router.replace()`**，不记录上一关路由；退出对局（左上角返回或结算右上角关闭 `×`）精准回到进入对局前的页面；结算弹窗底部保留明确「返回首页」按钮。
+4. **防循环去重**：与栈顶同 `page` 自动 `replace`；非 `play` 页面若已存在于历史栈中则截断回该层，避免 `基地 ↔ 选关` 无限叠栈。
+
+---
+
 ## 4. 微信开放数据域好友榜协议
 
 彻底移除服务端排行榜接口，全部走微信托管数据 API：

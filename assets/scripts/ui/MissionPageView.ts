@@ -18,6 +18,8 @@ export type MissionSubTab = 'construction' | 'daily';
 
 export interface MissionPageCallbacks {
     onBack: () => void;
+    onHome?: () => void;
+    onTabChange?: (tab: MissionSubTab) => void;
     onShowToast: (msg: string, duration?: number) => void;
     onJumpMission: (mission: ServerMissionState) => void;
     onStateChanged: () => void;
@@ -78,8 +80,9 @@ export class MissionPageView {
         drawRoundRect(bg, this.fullWidth, this.fullHeight, 0, '#0B1633');
 
         // 统一顶部返回头
-        createGlobalPageHeader('MissionPageHeader', this.root, '任务委托', () => this.callbacks.onBack())
-            .node.setPosition(-this.fullWidth / 2 + 56, this.capsuleBarY);
+        createGlobalPageHeader('MissionPageHeader', this.root, '任务委托', () => this.callbacks.onBack(), {
+            onHome: this.callbacks.onHome,
+        }).node.setPosition(-this.fullWidth / 2 + 56, this.capsuleBarY);
 
         const allMissions = gs.serverState?.missions || [];
         const conList = allMissions.filter((m) => m.category === 'construction');
@@ -126,6 +129,7 @@ export class MissionPageView {
                 () => {
                     if (this.activeTab !== t.key) {
                         this.activeTab = t.key;
+                        this.callbacks.onTabChange?.(t.key);
                         this.rebuild();
                     }
                 },

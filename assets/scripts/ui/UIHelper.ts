@@ -244,6 +244,7 @@ export function createGlobalBackButton(
 export interface PageHeaderResult {
     node: Node;
     backButton: Node;
+    homeButton?: Node;
     titleBar: Node;
     titleLabel: Label;
     setTitle: (text: string) => void;
@@ -251,6 +252,7 @@ export interface PageHeaderResult {
 
 /**
  * 全局统一顶栏组件：发光圆形返回按钮 + 斜切蓝金科幻标题底板（只换文字即可全项目复用）。
+ * 当多层深页需要快捷回首页时，可传入 options.onHome，自动在标题栏右侧渲染圆形「首页」按钮。
  * 节点原点 (0, 0) 对齐返回按钮圆心，直接将返回值的 node 摆放到 (backCenterX, capsuleBarY) 即可。
  */
 export function createGlobalPageHeader(
@@ -262,6 +264,7 @@ export function createGlobalPageHeader(
         backBtnSize?: number;
         titleHeight?: number;
         fontSize?: number;
+        onHome?: () => void;
     }
 ): PageHeaderResult {
     const backBtnSize = options?.backBtnSize ?? 64;
@@ -301,9 +304,29 @@ export function createGlobalPageHeader(
     const backButton = createGlobalBackButton(`${name}_BackBtn`, node, onBack, backBtnSize);
     backButton.setPosition(0, 0);
 
+    let homeButton: Node | undefined;
+    if (options?.onHome) {
+        const homeBtn = createIconButton(
+            `${name}_HomeBtn`,
+            node,
+            50,
+            50,
+            '#0D1736E6',
+            'home',
+            Colors.secondary,
+            24,
+            options.onHome,
+            Colors.secondary,
+            'home_btn_round'
+        );
+        homeBtn.node.setPosition(gapOffset + titleW + 34, 0);
+        homeButton = homeBtn.node;
+    }
+
     return {
         node,
         backButton,
+        homeButton,
         titleBar,
         titleLabel,
         setTitle: (text: string) => {

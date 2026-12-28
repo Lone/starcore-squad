@@ -24,6 +24,7 @@ import { AdService } from '../core/AdService';
 import { AudioManager } from '../core/AudioManager';
 import { BundleLoader } from '../core/BundleLoader';
 import { GameState, InventoryPropKey } from '../core/GameState';
+import { NavigationRouter, type RouteEntry } from '../core/NavigationRouter';
 import { ApiClient, ApiError } from '../net/ApiClient';
 import { ServerClock } from '../net/ServerClock';
 import {
@@ -111,6 +112,8 @@ export class GameController extends Component {
     private missionPageView: MissionPageView | null = null;
     private warehousePageView: WarehousePageView | null = null;
     private baseBgSf: SpriteFrame | null = null;
+    private router = new NavigationRouter();
+    private playHomeBtnNode: Node | null = null;
     private bootOverlayNode: Node | null = null;
     private bootOverlayOpacity: UIOpacity | null = null;
     private bootProgressGfx: Graphics | null = null;
@@ -1435,7 +1438,78 @@ export class GameController extends Component {
         this.playLayer.active = false;
     }
 
+    private getQuickHomeHandler(): (() => void) | undefined {
+        return this.router.needsQuickHome() ? () => this.navigateHome() : undefined;
+    }
+
+    private navigateHome(): void {
+        this.router.resetToHome();
+        this.renderCurrentRoute();
+    }
+
+    private navigateTo(route: RouteEntry): void {
+        this.router.push(route);
+        this.renderCurrentRoute();
+    }
+
+    private navigateReplace(route: RouteEntry): void {
+        this.router.replace(route);
+        this.renderCurrentRoute();
+    }
+
+    private navigateBack(): void {
+        this.router.back();
+        this.renderCurrentRoute();
+    }
+
+    private renderCurrentRoute(): void {
+        const entry = this.router.current();
+        switch (entry.page) {
+            case 'home':
+                this.renderHome();
+                break;
+            case 'base':
+                this.renderBase(entry.tab ?? 'buildings');
+                break;
+            case 'starmap':
+                this.renderStarMap(entry.focusSceneId as SceneId | undefined);
+                break;
+            case 'select':
+                this.renderLevelSelect(entry.sceneId as SceneId);
+                break;
+            case 'mission':
+                this.renderMission(entry.tab ?? 'construction');
+                break;
+            case 'warehouse':
+                this.renderWarehouse(entry.tab ?? 'materials', entry.selectedMaterialId);
+                break;
+            case 'codex':
+                this.renderCodex();
+                break;
+            case 'supply':
+                this.renderSupply();
+                break;
+            case 'rank':
+                if (entry.tab) this.rankTab = entry.tab;
+                this.renderRank();
+                break;
+            case 'play':
+                if (entry.isTutorial) {
+                    this.startTutorialLevel();
+                } else if (entry.mode === 'endless') {
+                    this.startEndlessWave(entry.levelOrWave);
+                } else {
+                    this.startCampaignLevel(entry.levelOrWave);
+                }
+                break;
+        }
+    }
+
     private showBase(initialTab: BaseSubTab = 'buildings'): void {
+        this.navigateTo({ page: 'base', tab: initialTab });
+    }
+
+    private renderBase(initialTab: BaseSubTab = 'buildings'): void {
         GameState.instance.phase = 'base';
         this.session = null;
         this.hideAllLayers();
@@ -1452,7 +1526,9 @@ export class GameController extends Component {
             safeBottom,
             this.baseBgSf,
             {
-                onBack: () => this.showHome(),
+                onBack: () => this.navigateBack(),
+                onHome: this.getQuickHomeHandler(),
+                onTabChange: (tab) => this.router.updateCurrent({ tab }),
                 onShowToast: (msg, dur) => this.showToast(msg, dur),
                 onJumpToLevel: (sceneId) => this.showLevelSelect(sceneId),
                 onStateChanged: () => this.refreshHomeHUD(),
@@ -1470,6 +1546,10 @@ export class GameController extends Component {
     }
 
     private showMission(initialTab: MissionSubTab = 'construction'): void {
+        this.navigateTo({ page: 'mission', tab: initialTab });
+    }
+
+    private renderMission(initialTab: MissionSubTab = 'construction'): void {
         GameState.instance.phase = 'mission';
         this.session = null;
         this.hideAllLayers();
@@ -1485,7 +1565,9 @@ export class GameController extends Component {
             capsuleBarY,
             safeBottom,
             {
-                onBack: () => this.showHome(),
+                onBack: () => this.navigateBack(),
+                onHome: this.getQuickHomeHandler(),
+                onTabChange: (tab) => this.router.updateCurrent({ tab }),
                 onShowToast: (msg, dur) => this.showToast(msg, dur),
                 onJumpMission: (m) => this.onTrackedMissionPillClick(m, true),
                 onStateChanged: () => this.refreshHomeHUD(),
@@ -1495,6 +1577,10 @@ export class GameController extends Component {
     }
 
     private showWarehouse(initialTab: WarehouseSubTab = 'materials'): void {
+        this.navigateTo({ page: 'warehouse', tab: initialTab });
+    }
+
+    private renderWarehouse(initialTab: WarehouseSubTab = 'materials', selectedMaterialId?: string): void {
         GameState.instance.phase = 'warehouse';
         this.session = null;
         this.hideAllLayers();
@@ -1510,17 +1596,25 @@ export class GameController extends Component {
             capsuleBarY,
             safeBottom,
             {
-                onBack: () => this.showHome(),
+                onBack: () => this.navigateBack(),
+                onHome: this.getQuickHomeHandler(),
+                onTabChange: (tab) => this.router.updateCurrent({ tab }),
+                onSelectMaterial: (matId) => this.router.updateCurrent({ selectedMaterialId: matId }),
                 onShowToast: (msg, dur) => this.showToast(msg, dur),
                 onJumpToScene: (sceneId) => this.showLevelSelect(sceneId),
                 onOpenCodex: () => this.showCodex(),
                 onStateChanged: () => this.refreshHomeHUD(),
             },
-            initialTab
+            initialTab,
+            selectedMaterialId
         );
     }
 
     private showHome(): void {
+        this.navigateHome();
+    }
+
+    private renderHome(): void {
         GameState.instance.phase = 'home';
         this.session = null;
         this.hideAllLayers();
@@ -1821,6 +1915,12 @@ export class GameController extends Component {
     private showStarMap(focusSceneId?: SceneId): void {
         const gs = GameState.instance;
         const fallbackId = getSceneForLevel(gs.save.currentLevel).id;
+        this.navigateTo({ page: 'starmap', focusSceneId: focusSceneId || fallbackId });
+    }
+
+    private renderStarMap(focusSceneId?: SceneId): void {
+        const gs = GameState.instance;
+        const fallbackId = getSceneForLevel(gs.save.currentLevel).id;
         this.starMapSelectedId = focusSceneId || fallbackId;
         gs.phase = 'starmap';
         this.hideAllLayers();
@@ -1921,8 +2021,9 @@ export class GameController extends Component {
 
         // 单行顶栏（对齐微信胶囊，天然避让右上角系统胶囊区；复用全局统一返回+标题组件）
         const capsuleBarY = this.fullHeight / 2 - this.capsuleCenterFromTop;
-        createGlobalPageHeader('StarMapHeader', this.starMapLayer, '星域探索', () => this.showHome())
-            .node.setPosition(-this.fullWidth / 2 + 56, capsuleBarY);
+        createGlobalPageHeader('StarMapHeader', this.starMapLayer, '星域探索', () => this.navigateBack(), {
+            onHome: this.getQuickHomeHandler(),
+        }).node.setPosition(-this.fullWidth / 2 + 56, capsuleBarY);
 
         // 底部固定星域信息面板（避让底部安全区）
         const safeBot = Math.max(UITokens.safeArea.bottomMin, this.safeBottom);
@@ -2474,6 +2575,10 @@ export class GameController extends Component {
     // =========================================================================
 
     private showLevelSelect(sceneId: SceneId): void {
+        this.navigateTo({ page: 'select', sceneId });
+    }
+
+    private renderLevelSelect(sceneId: SceneId): void {
         this.selectedSceneId = sceneId;
         GameState.instance.phase = 'select';
         this.hideAllLayers();
@@ -2496,12 +2601,17 @@ export class GameController extends Component {
         this.applySceneBackground(sp, ov, 'star_mine', 165);
 
         const capsuleBarY = this.fullHeight / 2 - this.capsuleCenterFromTop;
-        createGlobalPageHeader('SubPageHeader', layer, title, () => this.showHome())
-            .node.setPosition(-this.fullWidth / 2 + 56, capsuleBarY);
+        createGlobalPageHeader('SubPageHeader', layer, title, () => this.navigateBack(), {
+            onHome: this.getQuickHomeHandler(),
+        }).node.setPosition(-this.fullWidth / 2 + 56, capsuleBarY);
         return Math.min(capsuleBarY - 62, this.fullHeight / 2 - this.safeTop - 22);
     }
 
     private showCodex(): void {
+        this.navigateTo({ page: 'codex' });
+    }
+
+    private renderCodex(): void {
         GameState.instance.phase = 'codex';
         this.hideAllLayers();
         this.codexLayer.active = true;
@@ -2855,6 +2965,10 @@ export class GameController extends Component {
     // =========================================================================
 
     private showSupply(): void {
+        this.navigateTo({ page: 'supply' });
+    }
+
+    private renderSupply(): void {
         GameState.instance.phase = 'supply';
         this.hideAllLayers();
         this.supplyLayer.active = true;
@@ -3027,6 +3141,10 @@ export class GameController extends Component {
     // =========================================================================
 
     private showRank(): void {
+        this.navigateTo({ page: 'rank', tab: this.rankTab });
+    }
+
+    private renderRank(): void {
         GameState.instance.phase = 'rank';
         this.hideAllLayers();
         this.rankLayer.active = true;
@@ -3272,7 +3390,8 @@ export class GameController extends Component {
                 capsuleBarY,
                 safeBottom,
                 {
-                    onBack: () => this.showStarMap(this.selectedSceneId),
+                    onBack: () => this.navigateBack(),
+                    onHome: this.getQuickHomeHandler(),
                     onEnterLevel: (lv) => this.startCampaignLevel(lv),
                     onLockedTap: (lv) => this.showUnlockLevelAdModal(lv),
                 }
@@ -3294,8 +3413,9 @@ export class GameController extends Component {
         // 与微信右上角胶囊按钮水平居中对齐的顶栏 Y 坐标
         const capsuleBarY = this.fullHeight / 2 - this.capsuleCenterFromTop;
 
-        createGlobalPageHeader('SelectHeader', this.selectLayer, '选择关卡', () => this.showStarMap(this.selectedSceneId))
-            .node.setPosition(-this.fullWidth / 2 + 56, capsuleBarY);
+        createGlobalPageHeader('SelectHeader', this.selectLayer, '选择关卡', () => this.navigateBack(), {
+            onHome: this.getQuickHomeHandler(),
+        }).node.setPosition(-this.fullWidth / 2 + 56, capsuleBarY);
 
         // 单星域标题横幅（替代旧版 4-Tab 行，兼容 10 星域无拥挤）
         const tabY = Math.min(capsuleBarY - 76, this.fullHeight / 2 - this.safeTop - 46);
@@ -3568,9 +3688,9 @@ export class GameController extends Component {
         this.boardMaxH = Math.min(720, Math.max(480, Math.floor(boardTop - boardBottom)));
         this.boardCenterY = Math.round((boardTop + boardBottom) / 2);
 
-        // 顶部左侧（与胶囊对齐）：全局统一返回按钮 + 设置 + 倍速切换
+        // 顶部左侧（与胶囊对齐）：全局统一返回（回进局前页面）+ 设置 + 倍速 + 条件回首页
         createGlobalBackButton('PlayBackBtn', this.playLayer, () => {
-            void this.settleBattleFailedIfNeeded(true).finally(() => this.showHome());
+            void this.settleBattleFailedIfNeeded(true).finally(() => this.navigateBack());
         }, 50).setPosition(-302, capsuleBarY);
         createIconButton(
             'PlaySettingsBtn',
@@ -3609,6 +3729,26 @@ export class GameController extends Component {
             drawUIIcon(this.speedBtnIconGfx, iconKey, 22, Colors.warning);
             this.speedBtnLabel.string = `${this.speedMultiplier}×`;
         });
+
+        // 仅当进入对局前并非首页时，展示明确的「回首页」快捷按钮
+        const playHomeBtn = createIconButton(
+            'PlayHomeBtn',
+            this.playLayer,
+            50,
+            48,
+            '#0D1736E6',
+            'home',
+            Colors.secondary,
+            24,
+            () => {
+                void this.settleBattleFailedIfNeeded(true).finally(() => this.navigateHome());
+            },
+            Colors.secondary,
+            'pill_hud'
+        );
+        playHomeBtn.node.setPosition(-68, capsuleBarY);
+        playHomeBtn.node.active = false;
+        this.playHomeBtnNode = playHomeBtn.node;
 
         // 关卡标题信息：居中显示在胶囊栏下方（副标题为单行母星修复激励文案）
         this.playTitleLabel = createLabel('PlayTitle', this.playLayer, '第 1 关 · 菱形晶核', 28, Colors.textMain, true, 640, 38);
@@ -3946,7 +4086,7 @@ export class GameController extends Component {
                         }).then(async () => {
                             await gs.refreshFromServer();
                             this.closeModal();
-                            this.showStarMap(sceneId);
+                            this.navigateReplace({ page: 'starmap', focusSceneId: sceneId });
                             this.showToast(`已永久解锁【${scene.name}】！`);
                         }).catch((err: any) => {
                             this.showToast(err instanceof ApiError ? err.message : '解锁失败');
@@ -4133,6 +4273,22 @@ export class GameController extends Component {
             if (this.speedBtnLabel) this.speedBtnLabel.string = '3×';
             if (this.speedBtnIconGfx) drawUIIcon(this.speedBtnIconGfx, 'speed_3', 22, Colors.warning);
             this.showToast('超频模块已激活：3× 极速 · 晶核/掉率 +20%', 2.4);
+        }
+
+        const playRoute: RouteEntry = {
+            page: 'play',
+            mode: stage.mode,
+            levelOrWave: stage.levelOrWave,
+            isTutorial,
+        };
+        if (GameState.instance.phase === 'playing') {
+            // 局内下一关 / 下一波 / 重开本关：只替换当前栈顶，不记录上一关路由
+            this.router.replace(playRoute);
+        } else {
+            this.router.push(playRoute);
+        }
+        if (this.playHomeBtnNode && this.playHomeBtnNode.isValid) {
+            this.playHomeBtnNode.active = !isTutorial && this.router.needsQuickHome();
         }
 
         GameState.instance.phase = 'playing';
@@ -4609,7 +4765,7 @@ export class GameController extends Component {
                     636,
                     `无尽第 ${ses.levelOrWave} 波通关！`,
                     Colors.purple,
-                    () => this.showHome()
+                    () => this.navigateBack()
                 );
 
                 this.createVictoryThumbnail('WinEndlessThumb', panel, 144, 3, Colors.purple).setPosition(0, 158);
@@ -4676,7 +4832,7 @@ export class GameController extends Component {
                 panelH,
                 `第 ${ses.levelOrWave} 关通关！`,
                 stars === 3 ? Colors.warning : stars === 2 ? Colors.success : '#FB923C',
-                () => this.showHome()
+                () => this.navigateBack()
             );
 
             createLabel('WinStars', panel, starStr, 46, Colors.warning, true, 400, 56).node.setPosition(0, 242);

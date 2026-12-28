@@ -23,6 +23,7 @@ import { UIKit } from './UIKit';
 
 export interface WorldMapCallbacks {
     onBack: () => void;
+    onHome?: () => void;
     onEnterLevel: (level: number) => void;
     onLockedTap: (level: number) => void;
 }
@@ -454,8 +455,9 @@ export class WorldMapView {
         this.focusLevel(this.focusLevelId, false);
 
         // 5) 极简 HUD：仅保留左上角全局统一返回+标题组件 & 右下角「定位当前关」悬浮按钮
-        createGlobalPageHeader('WorldMapHeader', this.parent, cfg.title, this.callbacks.onBack)
-            .node.setPosition(-this.viewW / 2 + 56, this.capsuleBarY);
+        createGlobalPageHeader('WorldMapHeader', this.parent, cfg.title, this.callbacks.onBack, {
+            onHome: this.callbacks.onHome,
+        }).node.setPosition(-this.viewW / 2 + 56, this.capsuleBarY);
 
         this.buildLocateButton();
     }

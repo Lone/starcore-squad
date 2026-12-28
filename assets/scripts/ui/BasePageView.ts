@@ -30,6 +30,8 @@ export type BaseSubTab = 'buildings' | 'craft';
 
 export interface BasePageCallbacks {
     onBack: () => void;
+    onHome?: () => void;
+    onTabChange?: (tab: BaseSubTab) => void;
     onShowToast: (msg: string, duration?: number) => void;
     onJumpToLevel: (sceneId: SceneId, level: number) => void;
     onStateChanged: () => void;
@@ -159,8 +161,9 @@ export class BasePageView {
         ovG.fill();
 
         // 统一顶部返回头
-        createGlobalPageHeader('BasePageHeader', this.root, '星际基地', () => this.callbacks.onBack())
-            .node.setPosition(-this.fullWidth / 2 + 56, this.capsuleBarY);
+        createGlobalPageHeader('BasePageHeader', this.root, '星际基地', () => this.callbacks.onBack(), {
+            onHome: this.callbacks.onHome,
+        }).node.setPosition(-this.fullWidth / 2 + 56, this.capsuleBarY);
 
         // 右上角（避让胶囊下方）精简资源条
         const resBarY = this.capsuleBarY - 66;
@@ -196,6 +199,7 @@ export class BasePageView {
                 () => {
                     if (this.activeTab !== t.key) {
                         this.activeTab = t.key;
+                        this.callbacks.onTabChange?.(t.key);
                         this.rebuild();
                     }
                 },

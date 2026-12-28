@@ -29,6 +29,9 @@ export type WarehouseSubTab = 'materials' | 'stamina' | 'props';
 
 export interface WarehousePageCallbacks {
     onBack: () => void;
+    onHome?: () => void;
+    onTabChange?: (tab: WarehouseSubTab) => void;
+    onSelectMaterial?: (materialId: string) => void;
     onShowToast: (msg: string, duration?: number) => void;
     onJumpToScene: (sceneId: SceneId) => void;
     onOpenCodex: () => void;
@@ -58,7 +61,8 @@ export class WarehousePageView {
         capsuleBarY: number,
         safeBottom: number,
         callbacks: WarehousePageCallbacks,
-        initialTab: WarehouseSubTab = 'materials'
+        initialTab: WarehouseSubTab = 'materials',
+        initialMaterialId?: string
     ) {
         this.root = root;
         this.fullWidth = fullWidth;
@@ -67,6 +71,9 @@ export class WarehousePageView {
         this.safeBottom = safeBottom;
         this.callbacks = callbacks;
         this.activeTab = initialTab;
+        if (initialMaterialId) {
+            this.selectedMaterialId = initialMaterialId;
+        }
         this.rebuild();
     }
 
@@ -87,8 +94,9 @@ export class WarehousePageView {
         const bg = createUINode('WarehouseBg', this.root, this.fullWidth, this.fullHeight);
         drawRoundRect(bg, this.fullWidth, this.fullHeight, 0, '#0B1633');
 
-        createGlobalPageHeader('WarehousePageHeader', this.root, '战略仓库', () => this.callbacks.onBack())
-            .node.setPosition(-this.fullWidth / 2 + 56, this.capsuleBarY);
+        createGlobalPageHeader('WarehousePageHeader', this.root, '战略仓库', () => this.callbacks.onBack(), {
+            onHome: this.callbacks.onHome,
+        }).node.setPosition(-this.fullWidth / 2 + 56, this.capsuleBarY);
 
         // 页内 3 子标签
         const tabY = this.capsuleBarY - 68;
@@ -111,6 +119,7 @@ export class WarehousePageView {
                 () => {
                     if (this.activeTab !== t.key) {
                         this.activeTab = t.key;
+                        this.callbacks.onTabChange?.(t.key);
                         this.rebuild();
                     }
                 },
@@ -190,6 +199,7 @@ export class WarehousePageView {
             card.on(Button.EventType.CLICK, () => {
                 AudioManager.playClick();
                 this.selectedMaterialId = mat.id;
+                this.callbacks.onSelectMaterial?.(mat.id);
                 this.rebuild();
             });
         });
