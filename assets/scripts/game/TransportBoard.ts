@@ -84,6 +84,8 @@ export class TransportBoard {
     public runners: RunnerBot[] = [];
 
     public undoRemaining = 2;
+    public customSlotXs: number[] | null = null;
+    public customQueueXs: number[] | null = null;
     private history: BoardSnapshot[] = [];
     private nextBotUid = 1;
     private cellMap = new Map<string, GeneratedCell>();
@@ -115,11 +117,11 @@ export class TransportBoard {
 
         this.centerX = centerX;
         this.centerY = centerY;
-        const outerPad = 6;
-        // 紧贴像素矩阵排版，去掉四周多余的 1 格空边
+        const outerPad = 2;
+        // 紧贴像素矩阵排版，适配 1:1 正方形晶核内框（上限提升至 68 以撑满 8×8 棋盘）
         const sizeW = (maxW - outerPad * 2) / Math.max(1, this.cols);
         const sizeH = (maxH - outerPad * 2) / Math.max(1, this.rows);
-        this.cellSize = Math.floor(Math.min(sizeW, sizeH, 48));
+        this.cellSize = Math.floor(Math.min(sizeW, sizeH, 68));
         this.boardWidth = this.cols * this.cellSize + outerPad * 2;
         this.boardHeight = this.rows * this.cellSize + outerPad * 2;
         this.originX = this.centerX - (this.cols * this.cellSize) / 2;
@@ -252,7 +254,15 @@ export class TransportBoard {
         };
     }
 
+    public setCustomLayout(slotXs: number[] | null, queueXs: number[] | null): void {
+        this.customSlotXs = slotXs;
+        this.customQueueXs = queueXs;
+    }
+
     public getSlotWorldPos(slotIndex: number, dockY: number): { x: number; y: number } {
+        if (this.customSlotXs && slotIndex >= 0 && slotIndex < this.customSlotXs.length) {
+            return { x: this.customSlotXs[slotIndex], y: dockY };
+        }
         const spacing = 114;
         const startX = -((MAX_DOCK_SLOTS - 1) * spacing) / 2;
         return {
@@ -262,6 +272,12 @@ export class TransportBoard {
     }
 
     public getQueueItemWorldPos(colIdx: number, depth: number, queueTopY: number): { x: number; y: number } {
+        if (this.customQueueXs && colIdx >= 0 && colIdx < this.customQueueXs.length) {
+            return {
+                x: this.customQueueXs[colIdx],
+                y: queueTopY - depth * 54,
+            };
+        }
         const colCount = Math.max(1, this.queues.length);
         const spacingX = 168;
         const startX = -((colCount - 1) * spacingX) / 2;
@@ -923,6 +939,85 @@ export class TransportBoard {
         g.stroke();
     }
 
+    /**
+     * V2 贴图模式下仅绘制动态网格细线（gridGfx）+ 冰封霜层与磁铁光束（fxGfx）
+     */
+    public drawBoardOverlay(gridGfx: Graphics, fxGfx: Graphics): void {
+        gridGfx.clear();
+        fxGfx.clear();
+
+        if (this.rows <= 0 || this.cols <= 0) return;
+
+        const gridW = this.cols * this.cellSize;
+        const gridH = this.rows * this.cellSize;
+        gridGfx.strokeColor = new Color(96, 138, 208, 58);
+        gridGfx.lineWidth = 1;
+        for (let r = 1; r < this.rows; r++) {
+            const yy = this.originY - r * this.cellSize;
+            gridGfx.moveTo(this.originX, yy);
+            gridGfx.lineTo(this.originX + gridW, yy);
+        }
+        for (let c = 1; c < this.cols; c++) {
+            const xx = this.originX + c * this.cellSize;
+            gridGfx.moveTo(xx, this.originY);
+            gridGfx.lineTo(xx, this.originY - gridH);
+        }
+        gridGfx.stroke();
+
+        // 冰封晶核霜层（hp >= 2）叠加在精灵上方
+        const gap = this.cellSize >= 28 ? 2 : 1.3;
+        const inner = Math.max(4, this.cellSize - gap);
+        const corner = Math.min(6, inner * 0.2);
+        for (const cell of this.cells) {
+            if (cell.state === 'removed' || cell.hp < 2) continue;
+            const x = this.originX + cell.col * this.cellSize + gap / 2;
+            const y = this.originY - (cell.row + 1) * this.cellSize + gap / 2;
+            fxGfx.fillColor = new Color(224, 242, 254, 118);
+            fxGfx.roundRect(x, y, inner, inner, corner);
+            fxGfx.fill();
+            fxGfx.strokeColor = new Color(255, 255, 255, 220);
+            fxGfx.lineWidth = 1.6;
+            fxGfx.moveTo(x + inner * 0.2, y + inner * 0.65);
+            fxGfx.lineTo(x + inner * 0.65, y + inner * 0.2);
+            fxGfx.moveTo(x + inner * 0.38, y + inner * 0.85);
+            fxGfx.lineTo(x + inner * 0.85, y + inner * 0.38);
+            fxGfx.stroke();
+            fxGfx.strokeColor = new Color(255, 255, 255, 245);
+            fxGfx.lineWidth = 2;
+            fxGfx.roundRect(x + 1, y + 1, inner - 2, inner - 2, Math.max(2, corner - 1));
+            fxGfx.stroke();
+        }
+
+        // 磁铁吸附光束与飞回晶核特效
+        for (const fx of this.magnetEffects) {
+            const rawP = Math.max(0, Math.min(1, fx.t / Math.max(0.01, fx.dur)));
+            const ease = rawP * rawP;
+            const cx = fx.fromX + (fx.toX - fx.fromX) * ease;
+            const cy = fx.fromY + (fx.toY - fx.fromY) * ease + Math.sin(rawP * Math.PI) * 28;
+            const alpha = Math.round((1 - rawP * 0.65) * 255);
+
+            fxGfx.strokeColor = new Color(253, 224, 71, Math.round((1 - rawP) * 185));
+            fxGfx.lineWidth = 2.4;
+            fxGfx.moveTo(cx, cy);
+            fxGfx.lineTo(fx.toX, fx.toY);
+            fxGfx.stroke();
+
+            const orbR = Math.max(4, 9.5 * (1 - rawP * 0.4));
+            const oc = new Color().fromHEX(fx.colorHex);
+            oc.a = alpha;
+            fxGfx.moveTo(cx, cy + orbR * 1.15);
+            fxGfx.lineTo(cx + orbR, cy);
+            fxGfx.lineTo(cx, cy - orbR * 1.15);
+            fxGfx.lineTo(cx - orbR, cy);
+            fxGfx.close();
+            fxGfx.fillColor = oc;
+            fxGfx.fill();
+            fxGfx.strokeColor = new Color(253, 224, 71, alpha);
+            fxGfx.lineWidth = 1.6;
+            fxGfx.stroke();
+        }
+    }
+
     public drawBoard(g: Graphics, accentHex = Colors.secondary): void {
         g.clear();
 
@@ -1197,23 +1292,7 @@ export class TransportBoard {
             }
         }
 
-        // 槽内连体双机连接能量线
-        for (let i = 0; i < this.slots.length; i++) {
-            const a = this.slots[i];
-            if (!a || a.linkId <= 0) continue;
-            for (let j = i + 1; j < this.slots.length; j++) {
-                const b = this.slots[j];
-                if (b && b.linkId === a.linkId) {
-                    const pa = this.getSlotWorldPos(i, dockY);
-                    const pb = this.getSlotWorldPos(j, dockY);
-                    g.strokeColor = new Color(250, 204, 21, 240);
-                    g.lineWidth = 4;
-                    g.moveTo(pa.x, pa.y);
-                    g.lineTo(pb.x, pb.y);
-                    g.stroke();
-                }
-            }
-        }
+        // 按交互规范 V1.0（13.4）：槽位区不绘制连锁黄色连线（仅保留队列徽章与联合派遣/离场逻辑）
 
         // 2. 4 列待命堆栈（纯决策无辅助提示点，显示前 3 排）
         for (let colIdx = 0; colIdx < this.queues.length; colIdx++) {
