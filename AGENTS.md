@@ -19,3 +19,8 @@
 - **严禁提交**敏感密钥（如 `AppSecret`、私钥）、临时脚本或无关的编辑器本地状态（如 `settings/.mcp-port.json`）。
 - 仅显式暂存本次任务相关文件，使用清晰的提交信息执行 `git commit`，并执行 `git push` 推送到远端 GitHub 仓库（`ant-app` 的 `origin`）。
 - 交付汇报中需包含本次 commit hash 与远端推送结果。
+
+## 5. CloudBase 与微信开发者工具约定
+- 本项目为微信小游戏（AppID：`wxbfcbf6f8f1e56ec6`），后端使用 **CloudBase 国内站**（环境 ID：`ruling-toad-d5g86ydtn93235819`），已配置远程 CloudBase MCP、`cloudbase` skill、`@cloudbase/cli`（`tcb`）与 `wechatide-skill`（CLI 绝对路径：`D:\Program Files\微信web开发者工具\wechatide.cmd`）。
+- 涉及云开发、CloudBase、数据库、云函数、部署、日志、预览、模拟器或 `wx.cloud` 时，优先使用已就绪的 CloudBase MCP、`wechatide`（`cloudbase-operator` / `previewer`）或 `tcb` 领域命令（如 `tcb fn deploy`，禁止使用 `tcb deploy`）。
+
