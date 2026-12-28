@@ -138,6 +138,8 @@ export class GameController extends Component {
     private homeTopResStartX = -270;
     private homeTopResY = 576;
     private homeTopResMaxX = 154;
+    private homeAvatarSprite: Sprite | null = null;
+    private homeAvatarFallbackNode: Node | null = null;
     private homePlayCostLabel!: Label;
     private homeBaseRedDot!: Node;
     private homeMissionRedDot!: Node;
@@ -422,7 +424,10 @@ export class GameController extends Component {
                     // 使用本地镜像配置兜底
                 });
                 void WechatAdapter.fetchWechatUserProfile(false).then((prof) => {
-                    if (prof) GameState.instance.setUserProfile(prof.nickName, prof.avatarUrl);
+                    if (prof) {
+                        GameState.instance.setUserProfile(prof.nickName, prof.avatarUrl);
+                        this.refreshHomeAvatar();
+                    }
                 });
             } catch (err: any) {
                 if (this.bootOverlayNode && this.bootOverlayNode.isValid) {
@@ -722,43 +727,90 @@ export class GameController extends Component {
         const topRightEdge = this.fullWidth / 2 - this.capsuleRightMargin - 10;
         const availTopW = Math.max(300, topRightEdge - topLeftEdge);
 
-        const settingsSize = 52;
-        const topGap = availTopW < 368 ? 14 : 20;
+        const avatarSize = 60;
+        const topGap = availTopW < 380 ? 14 : 18;
 
-        // 圆形设置按钮（独立发光圆底托 home_btn_round + 3D 齿轮）
-        const settingsNode = createUINode('HomeSettingsBtn', this.homeLayer, settingsSize, settingsSize);
-        settingsNode.setPosition(topLeftEdge + settingsSize / 2, capsuleBarY);
-        UIKit.attachSkin(settingsNode, 'home_btn_round', settingsSize, settingsSize, (fb) => {
+        // 左上角用户头像（圆形裁剪，未登录/未授权时显示默认指挥官占位图，点击可授权同步头像）
+        const avatarBtnNode = createUINode('HomeAvatarBtn', this.homeLayer, avatarSize, avatarSize);
+        avatarBtnNode.setPosition(topLeftEdge + avatarSize / 2, capsuleBarY);
+        UIKit.attachSkin(avatarBtnNode, 'home_btn_round', avatarSize, avatarSize, (fb) => {
             const fg = fb.addComponent(Graphics);
             fg.fillColor = new Color(13, 23, 54, 230);
-            fg.circle(0, 0, settingsSize / 2);
+            fg.circle(0, 0, avatarSize / 2);
             fg.fill();
             fg.strokeColor = new Color().fromHEX(Colors.secondary);
             fg.lineWidth = 2.5;
-            fg.circle(0, 0, settingsSize / 2 - 1.5);
+            fg.circle(0, 0, avatarSize / 2 - 1.5);
             fg.stroke();
         });
-        this.bindHomeIcon(settingsNode, 'HomeSettingsIcon', 'icon_settings', 30, 'settings', Colors.secondary);
-        const sBtn = settingsNode.addComponent(Button);
-        sBtn.transition = Button.Transition.SCALE;
-        sBtn.zoomScale = 0.92;
-        settingsNode.on(Button.EventType.CLICK, () => {
+        const avatarMaskSize = 52;
+        const avatarMaskNode = createUINode('HomeAvatarMask', avatarBtnNode, avatarMaskSize, avatarMaskSize);
+        const avatarMask = avatarMaskNode.addComponent(Mask);
+        avatarMask.type = Mask.Type.GRAPHICS_STENCIL;
+        const maskGfx = avatarMaskNode.getComponent(Graphics) || avatarMaskNode.addComponent(Graphics);
+        maskGfx.clear();
+        maskGfx.fillColor = Color.WHITE;
+        maskGfx.circle(0, 0, avatarMaskSize / 2);
+        maskGfx.fill();
+
+        const avatarFallback = createUINode('HomeAvatarFallback', avatarMaskNode, avatarMaskSize, avatarMaskSize);
+        const afg = avatarFallback.addComponent(Graphics);
+        afg.fillColor = new Color().fromHEX('#132652');
+        afg.circle(0, 0, avatarMaskSize / 2);
+        afg.fill();
+        afg.fillColor = new Color().fromHEX('#7DD3FC');
+        afg.circle(0, 7, 8.5);
+        afg.fill();
+        afg.roundRect(-14, -22, 28, 18, 9);
+        afg.fill();
+        this.homeAvatarFallbackNode = avatarFallback;
+
+        const avatarSpriteNode = createUINode('HomeAvatarSprite', avatarMaskNode, avatarMaskSize, avatarMaskSize);
+        const avatarSprite = avatarSpriteNode.addComponent(Sprite);
+        avatarSprite.sizeMode = Sprite.SizeMode.CUSTOM;
+        avatarSpriteNode.active = false;
+        this.homeAvatarSprite = avatarSprite;
+
+        const avatarRingNode = createUINode('HomeAvatarRing', avatarBtnNode, avatarSize, avatarSize);
+        const arg = avatarRingNode.addComponent(Graphics);
+        arg.strokeColor = new Color().fromHEX('#38BDF8');
+        arg.lineWidth = 2.2;
+        arg.circle(0, 0, avatarMaskSize / 2 + 1);
+        arg.stroke();
+
+        const aBtn = avatarBtnNode.addComponent(Button);
+        aBtn.transition = Button.Transition.SCALE;
+        aBtn.zoomScale = 0.92;
+        avatarBtnNode.on(Button.EventType.CLICK, () => {
             AudioManager.playClick();
-            this.showSettingsModal();
+            const gs = GameState.instance;
+            if (!gs.save.userProfile?.avatarUrl && WechatAdapter.isWechat) {
+                void WechatAdapter.fetchWechatUserProfile(true).then((res) => {
+                    if (res) {
+                        gs.setUserProfile(res.nickName, res.avatarUrl);
+                        this.refreshHomeAvatar();
+                        this.showToast(`已同步头像：${res.nickName}`);
+                    } else {
+                        this.showToast(`指挥官：${gs.save.userProfile?.nickName || '星河队长'}`);
+                    }
+                });
+            } else {
+                this.showToast(`指挥官：${gs.save.userProfile?.nickName || '星河队长'}`);
+            }
         });
 
-        // 无边框顶栏资源展示：⚡体力（点击补给） + 晶核（使用 Oxanium SemiBold）
-        this.homeTopResStartX = topLeftEdge + settingsSize + topGap;
+        // 无边框顶栏资源展示：⚡体力（点击补给） + 晶核（使用 Oxanium SemiBold，放大号角）
+        this.homeTopResStartX = topLeftEdge + avatarSize + topGap;
         this.homeTopResY = capsuleBarY;
         this.homeTopResMaxX = topRightEdge;
 
-        this.homeStarGroupNode = createUINode('StaminaChip', this.homeLayer, 160, 44);
+        this.homeStarGroupNode = createUINode('StaminaChip', this.homeLayer, 184, 54);
         this.homeStarGroupNode.setPosition(this.homeTopResStartX, capsuleBarY);
-        const staminaIconHolder = createUINode('StaminaIconHolder', this.homeStarGroupNode, 30, 32);
-        staminaIconHolder.setPosition(14, 0);
-        const staminaGlyph = createLabel('StaminaGlyph', staminaIconHolder, '⚡', 24, '#FDE047', true, 30, 32);
+        const staminaIconHolder = createUINode('StaminaIconHolder', this.homeStarGroupNode, 38, 40);
+        staminaIconHolder.setPosition(18, 2);
+        const staminaGlyph = createLabel('StaminaGlyph', staminaIconHolder, '⚡', 32, '#FDE047', true, 38, 40);
         staminaGlyph.overflow = Label.Overflow.NONE;
-        this.homeStarsLabel = createLabel('StaminaNum', this.homeStarGroupNode, '30/30', 24, '#FDE047', true, 120, 34);
+        this.homeStarsLabel = createLabel('StaminaNum', this.homeStarGroupNode, '30/30', 30, '#FDE047', true, 140, 42);
         this.homeStarsLabel.horizontalAlign = Label.HorizontalAlign.LEFT;
         this.homeStarsLabel.overflow = Label.Overflow.NONE;
         this.homeStarsLabel.enableShadow = true;
@@ -766,13 +818,13 @@ export class GameController extends Component {
         this.homeStarsLabel.shadowOffset = new Vec2(0, -2);
         this.homeStarsLabel.shadowBlur = 3;
         this.homeStarsLabel.node.getComponent(UITransform)?.setAnchorPoint(new Vec2(0, 0.5));
-        this.homeStarsLabel.node.setPosition(32, 4);
+        this.homeStarsLabel.node.setPosition(40, 6);
         UIKit.bindFont(this.homeStarsLabel, 'oxanium_semibold');
-        this.homeStaminaRegenLabel = createLabel('StaminaRegen', this.homeStarGroupNode, '', 12, '#93C5FD', false, 110, 18);
+        this.homeStaminaRegenLabel = createLabel('StaminaRegen', this.homeStarGroupNode, '', 15, '#93C5FD', false, 130, 22);
         this.homeStaminaRegenLabel.horizontalAlign = Label.HorizontalAlign.LEFT;
         this.homeStaminaRegenLabel.overflow = Label.Overflow.NONE;
         this.homeStaminaRegenLabel.node.getComponent(UITransform)?.setAnchorPoint(new Vec2(0, 0.5));
-        this.homeStaminaRegenLabel.node.setPosition(33, -15);
+        this.homeStaminaRegenLabel.node.setPosition(41, -18);
         const stamBtn = this.homeStarGroupNode.addComponent(Button);
         stamBtn.transition = Button.Transition.SCALE;
         stamBtn.zoomScale = 0.94;
@@ -781,11 +833,11 @@ export class GameController extends Component {
             this.showStaminaRefillModal();
         });
 
-        this.homeCoreGroupNode = createUINode('CoreChip', this.homeLayer, 130, 40);
-        this.homeCoreGroupNode.setPosition(this.homeTopResStartX + 130, capsuleBarY);
-        const coreIconNode = this.bindHomeIcon(this.homeCoreGroupNode, 'CoreIcon', 'icon_core', 30, 'planet', Colors.secondary);
-        coreIconNode.setPosition(15, 0);
-        this.homeCoresLabel = createLabel('CoreNum', this.homeCoreGroupNode, '0', 24, '#E0F2FE', true, 120, 36);
+        this.homeCoreGroupNode = createUINode('CoreChip', this.homeLayer, 160, 50);
+        this.homeCoreGroupNode.setPosition(this.homeTopResStartX + 154, capsuleBarY);
+        const coreIconNode = this.bindHomeIcon(this.homeCoreGroupNode, 'CoreIcon', 'icon_core', 38, 'planet', Colors.secondary);
+        coreIconNode.setPosition(19, 0);
+        this.homeCoresLabel = createLabel('CoreNum', this.homeCoreGroupNode, '0', 30, '#E0F2FE', true, 140, 42);
         this.homeCoresLabel.horizontalAlign = Label.HorizontalAlign.LEFT;
         this.homeCoresLabel.overflow = Label.Overflow.NONE;
         this.homeCoresLabel.enableShadow = true;
@@ -793,14 +845,39 @@ export class GameController extends Component {
         this.homeCoresLabel.shadowOffset = new Vec2(0, -2);
         this.homeCoresLabel.shadowBlur = 3;
         this.homeCoresLabel.node.getComponent(UITransform)?.setAnchorPoint(new Vec2(0, 0.5));
-        this.homeCoresLabel.node.setPosition(36, 0);
+        this.homeCoresLabel.node.setPosition(44, 0);
         UIKit.bindFont(this.homeCoresLabel, 'oxanium_semibold');
 
         this.layoutHomeTopResources();
 
-        // 右侧轻挂件：榜单入口（置于胶囊栏下方安全区，绝不遮挡微信胶囊）
+        // 右侧轻挂件：设置入口（胶囊栏下方）与榜单入口（设置图标正下方）
+        const sideX = this.fullWidth / 2 - 52;
+        const settingsSideNode = createUINode('HomeSettingsBtn', this.homeLayer, 68, 76);
+        settingsSideNode.setPosition(sideX, capsuleBarY - 86);
+        const settingsCircle = createUINode('HomeSettingsCircle', settingsSideNode, 52, 52);
+        settingsCircle.setPosition(0, 10);
+        UIKit.attachSkin(settingsCircle, 'home_btn_round', 52, 52, (fb) => {
+            const fg = fb.addComponent(Graphics);
+            fg.fillColor = new Color(13, 23, 54, 230);
+            fg.circle(0, 0, 26);
+            fg.fill();
+            fg.strokeColor = new Color().fromHEX(Colors.secondary);
+            fg.lineWidth = 2;
+            fg.circle(0, 0, 24.5);
+            fg.stroke();
+        });
+        this.bindHomeIcon(settingsCircle, 'HomeSettingsIcon', 'icon_settings', 28, 'settings', Colors.secondary);
+        createLabel('HomeSettingsLbl', settingsSideNode, '设置', 14, '#E0F2FE', true, 60, 20).node.setPosition(0, -25);
+        const sBtn = settingsSideNode.addComponent(Button);
+        sBtn.transition = Button.Transition.SCALE;
+        sBtn.zoomScale = 0.92;
+        settingsSideNode.on(Button.EventType.CLICK, () => {
+            AudioManager.playClick();
+            this.showSettingsModal();
+        });
+
         const rankBadgeNode = createUINode('HomeRankSideBtn', this.homeLayer, 68, 76);
-        rankBadgeNode.setPosition(this.fullWidth / 2 - 52, capsuleBarY - 86);
+        rankBadgeNode.setPosition(sideX, capsuleBarY - 172);
         const rankCircle = createUINode('HomeRankCircle', rankBadgeNode, 52, 52);
         rankCircle.setPosition(0, 10);
         UIKit.attachSkin(rankCircle, 'home_btn_round', 52, 52, (fb) => {
@@ -1240,9 +1317,20 @@ export class GameController extends Component {
         this.refreshHomeHUD();
     }
 
+    private refreshHomeAvatar(): void {
+        if (!this.homeAvatarSprite?.isValid || !this.homeAvatarFallbackNode?.isValid) return;
+        const avatarUrl = GameState.instance.save.userProfile?.avatarUrl || '';
+        if (avatarUrl) {
+            this.tryLoadRankAvatar(avatarUrl, this.homeAvatarSprite, this.homeAvatarFallbackNode);
+        } else {
+            this.homeAvatarSprite.node.active = false;
+            this.homeAvatarFallbackNode.active = true;
+        }
+    }
+
     private layoutHomeTopResources(): void {
         if (!this.homeStarGroupNode || !this.homeStarGroupNode.isValid) return;
-        const starStr = this.homeStarsLabel.string || '0/600';
+        const starStr = this.homeStarsLabel.string || '30/30';
         const measureNum = (s: string, fs: number): number => {
             let w = 0;
             for (const ch of s) {
@@ -1250,11 +1338,11 @@ export class GameController extends Component {
             }
             return Math.ceil(w);
         };
-        const starNumW = measureNum(starStr, 24);
-        const coreNumW = measureNum(this.homeCoresLabel.string || '0', 24);
+        const starNumW = measureNum(starStr, 30);
+        const coreNumW = measureNum(this.homeCoresLabel.string || '0', 30);
         this.homeStarGroupNode.setPosition(this.homeTopResStartX, this.homeTopResY);
-        const desiredCoreX = this.homeTopResStartX + 36 + starNumW + 22;
-        const maxCoreX = Math.max(desiredCoreX, this.homeTopResMaxX - (36 + coreNumW));
+        const desiredCoreX = this.homeTopResStartX + 44 + starNumW + 24;
+        const maxCoreX = Math.max(this.homeTopResStartX + 44 + starNumW + 12, this.homeTopResMaxX - (44 + coreNumW));
         this.homeCoreGroupNode.setPosition(Math.min(desiredCoreX, maxCoreX), this.homeTopResY);
     }
 
@@ -1316,6 +1404,7 @@ export class GameController extends Component {
             this.homeStaminaRegenLabel.string = regenSec > 0 ? `+1 ${ServerClock.formatCountdown(regenSec)}` : '已满';
         }
         this.homeCoresLabel.string = `${gs.cores}`;
+        this.refreshHomeAvatar();
         this.layoutHomeTopResources();
 
         // 顶部进度胶囊：优先展示追踪/可领取任务
