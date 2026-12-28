@@ -555,6 +555,9 @@ export class GameController extends Component {
             this.showHome();
         }
 
+        // 首屏进入后错峰静默预加载 3 个激励视频广告位
+        AdService.preloadAll();
+
         this.bootProgress = 1;
         this.bootTargetProgress = 1;
         this.drawBootProgress(1);
@@ -3695,6 +3698,7 @@ export class GameController extends Component {
     }
 
     private showStaminaRefillModal(): void {
+        void AdService.preloadScene('stamina_refill');
         const gs = GameState.instance;
         const live = gs.getLiveStamina();
         const max = gs.staminaMax;
@@ -3814,6 +3818,7 @@ export class GameController extends Component {
     }
 
     private showUnlockSceneAdModal(sceneId: SceneId): void {
+        void AdService.preloadScene('unlock_scene');
         const gs = GameState.instance;
         const scene = getSceneById(sceneId);
         const prog = gs.getSceneUnlockProgress(sceneId);
@@ -3889,6 +3894,7 @@ export class GameController extends Component {
     }
 
     private showUnlockLevelAdModal(level: number): void {
+        void AdService.preloadScene('unlock_level');
         const gs = GameState.instance;
         const quota = gs.checkAdQuota('unlock_level');
         const panel = this.clearAndShowModal(540, 380, `解锁第 ${level} 关`, Colors.secondary);
@@ -4019,6 +4025,7 @@ export class GameController extends Component {
         meta?: { sessionId?: string; staminaCost: number; overclockActive: boolean; seedOffset: number }
     ): void {
         this.closeModal();
+        void AdService.preloadScene('prop_magnet');
         this.board.loadStage(stage, 0, this.boardCenterY, this.boardMaxW, this.boardMaxH);
 
         this.session = {

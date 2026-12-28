@@ -90,6 +90,7 @@ flowchart LR
 - **环境自适应**：检测到 `wx.createRewardedVideoAd` 时走真实激励视频；浏览器预览环境自动降级为 mock（文案显示「免费领」）。
 - **单例复用与防重入**：按 `adUnitId` 缓存复用 `RewardedVideoAd` 实例（最多 3 个），`onClose`/`onError` 仅绑定一次并通过 `activeSession` 路由回调，防止重复发奖或连点重入。
 - **音频联动与失败重试**：播放前暂停 BGM（不改变玩家开关偏好），关闭或失败后恢复；`show()` 失败时自动 `load().then(() => show())` 重试一次，无合适广告（`1004`）等错误明确提示且绝不发奖。
+- **错峰预加载与看后补货**：首屏进入后调用 `AdService.preloadAll()` 按 `0ms / 500ms / 1000ms` 错峰静默预加载能量 / 道具 / 解锁 3 个广告位；打开补能、解锁弹窗或进入关卡时补充 `preloadScene()` 预热；带在途 `load()` 去重，每次 `onClose` 结束后延迟 `800ms` 自动重新预加载下一条。
 - **前置配额校验**：拉起广告前由 `GameState.checkAdQuota(adScene)` 检查 `Asia/Shanghai` 当日剩余次数与冷却秒数，避免看完广告后再被云函数拒绝。
 - **严格完播判断**：仅 `(res && res.isEnded) || res === undefined` 时触发发奖与云端 `ad/reward` 记账。
 
