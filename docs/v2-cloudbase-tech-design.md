@@ -3,7 +3,7 @@
 > 状态：已确认并实施（替代原自建 Node/Fastify/Nginx 方案）  
 > 小游戏 AppID：`wxbfcbf6f8f1e56ec6`  
 > 微信云开发环境 ID：`ruling-toad-d5g86ydtn93235819`  
-> 游戏名 / 货币口径：统一使用 **《星河奇兵》** 与 **晶核**
+> 游戏名 / 货币 / 能量口径：统一使用 **《星河奇兵》**、**晶核** 与 **能量**（内部字段/接口保持 `stamina` 兼容，微信后台广告位名称保留为「体力」）
 
 ---
 
@@ -83,7 +83,7 @@ flowchart LR
 | 微信广告位名称 | 广告位 ID | 映射 `AdScene` | 每日上限 / 冷却（`config.js`） |
 | :--- | :--- | :--- | :--- |
 | **场景关卡解锁** | `adunit-3be6bdc69c8e2027` | `unlock_scene`、`unlock_level`、`endless_refresh` | `unlock_scene`: 2 次 / 60s；`unlock_level`: 5 次 / 30s；`endless_refresh`: 5 次 / 30s |
-| **体力** | `adunit-4614673339354da7` | `stamina_refill` | 5 次 / 120s（恢复 +15 体力） |
+| **体力**（游戏内称「能量」） | `adunit-4614673339354da7` | `stamina_refill` | 5 次 / 120s（恢复 +15 能量） |
 | **道具** | `adunit-88b3fcbc93021185` | `prop_undo`、`prop_shuffle`、`prop_extra_slot`、`prop_magnet`、`revive_clear` | 道具各 5 次 / 30s；`revive_clear`: 10 次 / 15s |
 
 客户端约束（`assets/scripts/core/AdService.ts` + `GameState.ts`）：
@@ -104,7 +104,7 @@ flowchart LR
 | **基地** | `'base'` | `BaseLayer` / `assets/scripts/ui/BasePageView.ts` | 全屏背景 `assets/bundles/lobby/bg_base.jpg`（裁去概念图底部 10% 纯色边带并压缩为 `720×1280` JPEG）；页内双标签：`建筑建设`（离线产出领取、4 栋启用建筑升级/缺材料直跳掉落关、4 栋远期规划预览）与 `研究与工坊`（实时队列倒计时、免费/加速领取、11 条合成与每日限量制造配方） |
 | **星域** | `'starmap'` | `StarMapLayer`（既有） | 10 星域纵向惯性星图 + 未解锁星域激励视频永久解锁 |
 | **任务** | `'mission'` | `MissionLayer` / `assets/scripts/ui/MissionPageView.ts` | 通讯塔奖励倍率汇总；页内双标签：`建设委托` / `每日委托`（全量 `ScrollView`，按可领取→进行中→已完成排序，支持领取、前往、追踪） |
-| **仓库** | `'warehouse'` | `WarehouseLayer` / `assets/scripts/ui/WarehousePageView.ts` | 页内三标签：`战略材料`（9 种材料网格 + PRD 保底详情 + 前往刷关）、`体力与加速`（体力包直用、超频/加速卡库存、广告补体力）、`道具与图鉴`（4 种道具广告领取 + 探险图鉴入口） |
+| **仓库** | `'warehouse'` | `WarehouseLayer` / `assets/scripts/ui/WarehousePageView.ts` | 页内三标签：`战略材料`（9 种材料网格 + PRD 保底详情 + 前往刷关）、`能量与加速`（能量包直用、超频/加速卡库存、广告补能量）、`道具与图鉴`（4 种道具广告领取 + 探险图鉴入口） |
 
 > 同步在 `assets/scripts/data/V2Config.ts` 补齐 `CraftRecipeDef` 与 `V2_CRAFT_RECIPES`（镜像云函数 11 条配方），并在 `applyRemoteConfigSummary` 中接收服务端 `recipes`。
 
@@ -134,7 +134,7 @@ flowchart LR
 
 ## 5. 核心经济与规则速查
 
-- **体力**：初始上限 `30`（随中央能源核心升至 `35/40/45/50`），每 `6 分钟`自然恢复 `1` 点；教学与 `1~3` 关免费；常规关预扣 `5` 点，失败退还 `3` 点。
+- **能量**（字段名 `stamina`）：初始上限 `30`（随中央能源核心升至 `35/40/45/50`），每 `6 分钟`自然恢复 `1` 点；教学与 `1~3` 关免费；常规关预扣 `5` 点，失败退还 `3` 点。
 - **渐进保底（PRD）**：
   - 普通材料：`[55%, 85%, 100%]`（最多 3 把必出）
   - 优秀材料：`[35%, 60%, 85%, 100%]`（最多 4 把必出）

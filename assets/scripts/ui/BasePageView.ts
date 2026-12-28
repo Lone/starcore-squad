@@ -266,7 +266,7 @@ export class BasePageView {
         const ySub = createLabel(
             'YieldSub',
             yieldCard,
-            `待领取：${pendingCores} 晶核  ·  ${pendingPacks} 小型体力包`,
+            `待领取：${pendingCores} 晶核  ·  ${pendingPacks} 小型能量包`,
             20,
             Colors.textMain,
             true,
@@ -294,7 +294,7 @@ export class BasePageView {
                 void ApiClient.claimBuilding('energy_core').then(async (res) => {
                     await gs.refreshFromServer();
                     this.callbacks.onStateChanged();
-                    this.callbacks.onShowToast(`已领取 ${res.claimedCores} 晶核、${res.claimedStaminaPacks} 体力包`);
+                    this.callbacks.onShowToast(`已领取 ${res.claimedCores} 晶核、${res.claimedStaminaPacks} 能量包`);
                     this.rebuild();
                 }).catch((err: any) => {
                     this.callbacks.onShowToast(err instanceof ApiError ? err.message : '领取失败');
@@ -466,8 +466,8 @@ export class BasePageView {
 
     private formatBuildingEffect(buildingId: string, cur?: any, next?: any): string {
         if (buildingId === 'energy_core') {
-            if (next) return `体力上限 ${cur?.staminaMax ?? 30} → ${next.staminaMax} · 产出 ${next.coresPerHour}/时`;
-            return `体力上限 ${cur?.staminaMax ?? 50} · 产出 ${cur?.coresPerHour ?? 52}/时`;
+            if (next) return `能量上限 ${cur?.staminaMax ?? 30} → ${next.staminaMax} · 产出 ${next.coresPerHour}/时`;
+            return `能量上限 ${cur?.staminaMax ?? 50} · 产出 ${cur?.coresPerHour ?? 52}/时`;
         }
         if (buildingId === 'research_lab' || buildingId === 'supply_workshop') {
             if (next) return `队列 ${next.queueSlots} 槽 · 耗时 ×${Math.round((next.craftTimeMultiplier ?? 1) * 100)}%`;

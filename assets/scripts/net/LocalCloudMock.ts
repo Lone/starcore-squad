@@ -262,7 +262,7 @@ class LocalCloudMockImpl {
             const mode = payload.mode === 'endless' ? 'endless' : 'campaign';
             const cost = mode === 'campaign' && lv <= V2_STAMINA_RULES.freeMaxLevel ? 0 : V2_STAMINA_RULES.levelCost;
             this.syncStamina(doc, now);
-            if (doc.account.stamina < cost) return fail('INSUFFICIENT_STAMINA', '体力不足');
+            if (doc.account.stamina < cost) return fail('INSUFFICIENT_STAMINA', '能量不足');
             doc.account.stamina -= cost;
             const sid = `mock_bs_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
             const clearCount = mode === 'campaign' && lv > 0 ? (doc.levels[String(lv)]?.clearCount || 0) : 0;

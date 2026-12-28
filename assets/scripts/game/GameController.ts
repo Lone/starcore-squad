@@ -1546,7 +1546,7 @@ export class GameController extends Component {
 
         if (this.homePlayCostLabel && this.homePlayCostLabel.isValid) {
             const freeMax = V2_STAMINA_RULES.freeMaxLevel ?? 3;
-            this.homePlayCostLabel.string = lv <= freeMax ? '新手免费' : `-${V2_STAMINA_RULES.levelCost} 体力`;
+            this.homePlayCostLabel.string = lv <= freeMax ? '新手免费' : `-${V2_STAMINA_RULES.levelCost} 能量`;
         }
         if (this.homeBaseRedDot && this.homeBaseRedDot.isValid) {
             this.homeBaseRedDot.active = gs.redDots.base;
@@ -3615,7 +3615,7 @@ export class GameController extends Component {
             const res = await ApiClient.finishBattle({ sessionId: ses.sessionId, result: 'failed' });
             await GameState.instance.refreshFromServer().catch(() => {});
             if (showRefundToast && (res.staminaRefunded || 0) > 0) {
-                this.showToast(`挑战未完成，已温柔退还 ${res.staminaRefunded} 点体力`, 2.4);
+                this.showToast(`挑战未完成，已温柔退还 ${res.staminaRefunded} 点能量`, 2.4);
             }
         } catch {
             // 网络抖动不阻断退出
@@ -3627,11 +3627,11 @@ export class GameController extends Component {
         const live = gs.getLiveStamina();
         const max = gs.staminaMax;
         const regenSec = gs.getNextStaminaRegenSec();
-        const panel = this.clearAndShowModal(540, 468, '体力补给', '#FDE047');
+        const panel = this.clearAndShowModal(540, 468, '能量补给', '#FDE047');
 
         const statusTxt = regenSec > 0
-            ? `当前体力：${live} / ${max}（+1 恢复倒计时 ${ServerClock.formatCountdown(regenSec)}）`
-            : `当前体力：${live} / ${max}（已满）`;
+            ? `当前能量：${live} / ${max}（+1 恢复倒计时 ${ServerClock.formatCountdown(regenSec)}）`
+            : `当前能量：${live} / ${max}（已满）`;
         createLabel('StaminaModalInfo', panel, statusTxt, 20, '#BAE6FD', true, 480, 38).node.setPosition(0, 146);
 
         const smallCnt = gs.getStaminaPackCount('stamina_pack_small');
@@ -3641,7 +3641,7 @@ export class GameController extends Component {
             void ApiClient.useItem(itemId, 1).then(async (res) => {
                 await gs.refreshFromServer();
                 this.refreshHomeHUD();
-                this.showToast(`已使用${label}，体力 +${res.staminaGained}`);
+                this.showToast(`已使用${label}，能量 +${res.staminaGained}`);
                 this.showStaminaRefillModal();
             }).catch((err: any) => {
                 this.showToast(err instanceof ApiError ? err.message : '使用失败');
@@ -3651,7 +3651,7 @@ export class GameController extends Component {
         createButton(
             'UseSmallPackBtn',
             panel,
-            `小型体力包 +10（库存 ${smallCnt}）`,
+            `小型能量包 +10（库存 ${smallCnt}）`,
             390,
             62,
             smallCnt > 0 ? Colors.success : Colors.slotEmpty,
@@ -3662,7 +3662,7 @@ export class GameController extends Component {
                     this.showToast('暂无库存，可通过中央能源核心离线产出领取');
                     return;
                 }
-                usePack('stamina_pack_small', '小型体力包');
+                usePack('stamina_pack_small', '小型能量包');
             },
             smallCnt > 0 ? '#6EE7B7' : Colors.cardBorder,
             smallCnt > 0 ? 'btn_success' : 'btn_disabled'
@@ -3671,7 +3671,7 @@ export class GameController extends Component {
         createButton(
             'UseMedPackBtn',
             panel,
-            `中型体力包 +20（库存 ${medCnt}）`,
+            `中型能量包 +20（库存 ${medCnt}）`,
             390,
             62,
             medCnt > 0 ? Colors.secondary : Colors.slotEmpty,
@@ -3682,7 +3682,7 @@ export class GameController extends Component {
                     this.showToast('暂无库存，可通过任务委托领取');
                     return;
                 }
-                usePack('stamina_pack_medium', '中型体力包');
+                usePack('stamina_pack_medium', '中型能量包');
             },
             medCnt > 0 ? '#7DD3FC' : Colors.cardBorder,
             medCnt > 0 ? 'btn_secondary' : 'btn_disabled'
@@ -3692,7 +3692,7 @@ export class GameController extends Component {
         createButton(
             'AdRefillStaminaBtn',
             panel,
-            `${AdService.getActionTag()}恢复 +15 体力（余 ${stamQuota.remaining}/${stamQuota.dailyLimit}）`,
+            `${AdService.getActionTag()}恢复 +15 能量（余 ${stamQuota.remaining}/${stamQuota.dailyLimit}）`,
             390,
             68,
             Colors.primary,
@@ -3713,7 +3713,7 @@ export class GameController extends Component {
                         }).then(async (res) => {
                             await gs.refreshFromServer();
                             this.refreshHomeHUD();
-                            this.showToast(`体力已恢复 +${res.grant?.staminaGained ?? 15}`);
+                            this.showToast(`能量已恢复 +${res.grant?.staminaGained ?? 15}`);
                             this.showStaminaRefillModal();
                         }).catch((err: any) => {
                             this.showToast(err instanceof ApiError ? err.message : '领取失败');
@@ -3732,7 +3732,7 @@ export class GameController extends Component {
         createLabel(
             'StaminaRuleHint',
             panel,
-            `闯关消耗 ${V2_STAMINA_RULES.levelCost} 体力（第 1~${V2_STAMINA_RULES.freeMaxLevel} 关免费），失败退还 ${V2_STAMINA_RULES.failRefund} 体力`,
+            `闯关消耗 ${V2_STAMINA_RULES.levelCost} 能量（第 1~${V2_STAMINA_RULES.freeMaxLevel} 关免费），失败退还 ${V2_STAMINA_RULES.failRefund} 能量`,
             15,
             Colors.textSub,
             false,

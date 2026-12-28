@@ -94,7 +94,7 @@ export class WarehousePageView {
         const tabY = this.capsuleBarY - 68;
         const tabs: Array<{ key: WarehouseSubTab; label: string }> = [
             { key: 'materials', label: '战略材料' },
-            { key: 'stamina', label: '体力与加速' },
+            { key: 'stamina', label: '能量与加速' },
             { key: 'props', label: '道具与图鉴' },
         ];
         tabs.forEach((t, idx) => {
@@ -286,11 +286,11 @@ export class WarehousePageView {
         const statusCard = createUINode('WhStamStatus', content, cardW, 108);
         statusCard.setPosition(0, yCursor - 54);
         drawRoundRect(statusCard, cardW, 108, 18, '#12244CF5', '#FDE047', 2);
-        createLabel('StamLive', statusCard, `⚡ 当前体力 ${live} / ${max}`, 26, '#FDE047', true, 560, 38).node.setPosition(0, 16);
+        createLabel('StamLive', statusCard, `⚡ 当前能量 ${live} / ${max}`, 26, '#FDE047', true, 560, 38).node.setPosition(0, 16);
         createLabel(
             'StamRegen',
             statusCard,
-            sec > 0 ? `下次自然恢复 +1：${ServerClock.formatCountdown(sec)}` : '当前体力已充沛，可随时挑战星域关卡',
+            sec > 0 ? `下次自然恢复 +1：${ServerClock.formatCountdown(sec)}` : '当前能量已充沛，可随时挑战星域关卡',
             16,
             '#BAE6FD',
             false,
@@ -333,7 +333,7 @@ export class WarehousePageView {
                     void ApiClient.useItem(pid, 1).then(async (res) => {
                         await gs.refreshFromServer();
                         this.callbacks.onStateChanged();
-                        this.callbacks.onShowToast(`已恢复 +${res.staminaGained} 体力`);
+                        this.callbacks.onShowToast(`已恢复 +${res.staminaGained} 能量`);
                         this.rebuild();
                     }).catch((err: any) => {
                         this.callbacks.onShowToast(err instanceof ApiError ? err.message : '使用失败');
@@ -354,7 +354,7 @@ export class WarehousePageView {
         const at = createLabel('AdStamT', adCard, `紧急能量补给（今日余 ${quota.remaining}/${quota.dailyLimit}）`, 20, '#FDE047', true, 420, 28);
         at.horizontalAlign = Label.HorizontalAlign.LEFT;
         at.node.setPosition(-102, 20);
-        const ad = createLabel('AdStamD', adCard, '完整观看激励视频后立即恢复 15 点体力。', 15, Colors.textSub, false, 430, 34, true);
+        const ad = createLabel('AdStamD', adCard, '完整观看激励视频后立即恢复 15 点能量。', 15, Colors.textSub, false, 430, 34, true);
         ad.horizontalAlign = Label.HorizontalAlign.LEFT;
         ad.node.setPosition(-96, -18);
         createButton(
@@ -381,7 +381,7 @@ export class WarehousePageView {
                         }).then(async (res) => {
                             await gs.refreshFromServer();
                             this.callbacks.onStateChanged();
-                            this.callbacks.onShowToast(`体力已恢复 +${res.grant?.staminaGained ?? 15}`);
+                            this.callbacks.onShowToast(`能量已恢复 +${res.grant?.staminaGained ?? 15}`);
                             this.rebuild();
                         }).catch((err: any) => {
                             this.callbacks.onShowToast(err instanceof ApiError ? err.message : '领取失败');

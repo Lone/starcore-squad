@@ -46,8 +46,8 @@ const MATERIALS = [
 ];
 
 const STAMINA_PACK_ITEMS = {
-  stamina_pack_small: { id: 'stamina_pack_small', name: '小型体力包', staminaAmount: 10, description: '使用后立即恢复 10 点体力。' },
-  stamina_pack_medium: { id: 'stamina_pack_medium', name: '中型体力包', staminaAmount: 20, description: '使用后立即恢复 20 点体力。' },
+  stamina_pack_small: { id: 'stamina_pack_small', name: '小型能量包', staminaAmount: 10, description: '使用后立即恢复 10 点能量。' },
+  stamina_pack_medium: { id: 'stamina_pack_medium', name: '中型能量包', staminaAmount: 20, description: '使用后立即恢复 20 点能量。' },
 };
 
 const BOOSTER_ITEMS = {
@@ -64,7 +64,7 @@ const BUILDINGS = [
     maxLevel: 5,
     unlockMinClearedLevels: 0,
     unlockDescription: '基地初始核心建筑',
-    description: '提升体力上限，并离线自动生成备用体力包与基础晶核。',
+    description: '提升能量上限，并离线自动生成备用能量包与基础晶核。',
     levels: [
       { level: 1, upgradeCores: 0, upgradeMaterials: [], staminaMax: 30, coresPerHour: 15, coresStorageCap: 180, staminaPackIntervalSeconds: 4 * 3600, staminaPackStorageCap: 2 },
       { level: 2, upgradeCores: 180, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_crystal_common', quantity: 2 }, { itemType: 'material', itemId: 'mat_energy_common', quantity: 2 }], staminaMax: 35, coresPerHour: 22, coresStorageCap: 264, staminaPackIntervalSeconds: 3.5 * 3600, staminaPackStorageCap: 2 },
@@ -164,7 +164,7 @@ const DAILY_MISSION_POOL = [
 ];
 
 const AD_SCENE_RULES = {
-  stamina_refill: { scene: 'stamina_refill', dailyLimit: 5, cooldownSeconds: 120, staminaAmount: 15, description: '观看激励视频恢复 15 点体力' },
+  stamina_refill: { scene: 'stamina_refill', dailyLimit: 5, cooldownSeconds: 120, staminaAmount: 15, description: '观看激励视频恢复 15 点能量' },
   prop_undo: { scene: 'prop_undo', dailyLimit: 5, cooldownSeconds: 30, propId: 'undo', description: '领取 1 个回溯道具' },
   prop_shuffle: { scene: 'prop_shuffle', dailyLimit: 5, cooldownSeconds: 30, propId: 'shuffle', description: '领取 1 个重排道具' },
   prop_extra_slot: { scene: 'prop_extra_slot', dailyLimit: 5, cooldownSeconds: 30, propId: 'extra_slot', description: '领取 1 个加槽道具' },

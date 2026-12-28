@@ -12,7 +12,7 @@ declare const wx: any;
 
 export const WECHAT_AD_UNIT_IDS = {
     UNLOCK: 'adunit-3be6bdc69c8e2027',  // 场景关卡解锁（含无尽刷新）
-    STAMINA: 'adunit-4614673339354da7', // 体力
+    STAMINA: 'adunit-4614673339354da7', // 能量（微信后台广告位名：体力）
     PROP: 'adunit-88b3fcbc93021185',    // 道具（含复活）
 } as const;
 
