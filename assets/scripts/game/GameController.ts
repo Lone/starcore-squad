@@ -134,6 +134,8 @@ export class GameController extends Component {
     private homeCoresLabel!: Label;
     private homeStaminaRegenLabel!: Label;
     private homeStarGroupNode!: Node;
+    private homeStaminaOpacity: UIOpacity | null = null;
+    private homeStaminaIsFull = false;
     private homeCoreGroupNode!: Node;
     private homeTopResStartX = -270;
     private homeTopResY = 576;
@@ -806,11 +808,13 @@ export class GameController extends Component {
 
         this.homeStarGroupNode = createUINode('StaminaChip', this.homeLayer, 184, 54);
         this.homeStarGroupNode.setPosition(this.homeTopResStartX, capsuleBarY);
+        this.homeStaminaOpacity = this.homeStarGroupNode.addComponent(UIOpacity);
+        this.homeStaminaOpacity.opacity = 255;
         const staminaIconHolder = createUINode('StaminaIconHolder', this.homeStarGroupNode, 38, 40);
         staminaIconHolder.setPosition(18, 2);
         const staminaGlyph = createLabel('StaminaGlyph', staminaIconHolder, '⚡', 32, '#FDE047', true, 38, 40);
         staminaGlyph.overflow = Label.Overflow.NONE;
-        this.homeStarsLabel = createLabel('StaminaNum', this.homeStarGroupNode, '30/30', 30, '#FDE047', true, 140, 42);
+        this.homeStarsLabel = createLabel('StaminaNum', this.homeStarGroupNode, '30', 30, '#FDE047', true, 140, 42);
         this.homeStarsLabel.horizontalAlign = Label.HorizontalAlign.LEFT;
         this.homeStarsLabel.overflow = Label.Overflow.NONE;
         this.homeStarsLabel.enableShadow = true;
@@ -818,13 +822,14 @@ export class GameController extends Component {
         this.homeStarsLabel.shadowOffset = new Vec2(0, -2);
         this.homeStarsLabel.shadowBlur = 3;
         this.homeStarsLabel.node.getComponent(UITransform)?.setAnchorPoint(new Vec2(0, 0.5));
-        this.homeStarsLabel.node.setPosition(40, 6);
+        this.homeStarsLabel.node.setPosition(40, 0);
         UIKit.bindFont(this.homeStarsLabel, 'oxanium_semibold');
         this.homeStaminaRegenLabel = createLabel('StaminaRegen', this.homeStarGroupNode, '', 15, '#93C5FD', false, 130, 22);
         this.homeStaminaRegenLabel.horizontalAlign = Label.HorizontalAlign.LEFT;
         this.homeStaminaRegenLabel.overflow = Label.Overflow.NONE;
         this.homeStaminaRegenLabel.node.getComponent(UITransform)?.setAnchorPoint(new Vec2(0, 0.5));
         this.homeStaminaRegenLabel.node.setPosition(41, -18);
+        this.homeStaminaRegenLabel.node.active = false;
         const stamBtn = this.homeStarGroupNode.addComponent(Button);
         stamBtn.transition = Button.Transition.SCALE;
         stamBtn.zoomScale = 0.94;
@@ -1330,7 +1335,7 @@ export class GameController extends Component {
 
     private layoutHomeTopResources(): void {
         if (!this.homeStarGroupNode || !this.homeStarGroupNode.isValid) return;
-        const starStr = this.homeStarsLabel.string || '30/30';
+        const starStr = this.homeStarsLabel.string || '30';
         const measureNum = (s: string, fs: number): number => {
             let w = 0;
             for (const ch of s) {
@@ -1392,17 +1397,29 @@ export class GameController extends Component {
         this.homeLevelSuffixLabel.node.setPosition(suffixX, 0);
     }
 
+    private syncHomeStaminaDisplay(): boolean {
+        const gs = GameState.instance;
+        const liveStamina = gs.getLiveStamina();
+        const staminaMax = gs.staminaMax;
+        const nextText = `${liveStamina}`;
+        const changed = this.homeStarsLabel.string !== nextText;
+        this.homeStarsLabel.string = nextText;
+        this.homeStaminaIsFull = liveStamina >= staminaMax;
+        const regenSec = gs.getNextStaminaRegenSec();
+        const showRegen = !this.homeStaminaIsFull && regenSec > 0;
+        if (this.homeStaminaRegenLabel && this.homeStaminaRegenLabel.isValid) {
+            this.homeStaminaRegenLabel.string = showRegen ? `+1 ${ServerClock.formatCountdown(regenSec)}` : '';
+            this.homeStaminaRegenLabel.node.active = showRegen;
+        }
+        this.homeStarsLabel.node.setPosition(40, showRegen ? 6 : 0);
+        return changed;
+    }
+
     private refreshHomeHUD(): void {
         const gs = GameState.instance;
         const lv = gs.save.currentLevel;
 
-        const liveStamina = gs.getLiveStamina();
-        const staminaMax = gs.staminaMax;
-        this.homeStarsLabel.string = `${liveStamina}/${staminaMax}`;
-        if (this.homeStaminaRegenLabel && this.homeStaminaRegenLabel.isValid) {
-            const regenSec = gs.getNextStaminaRegenSec();
-            this.homeStaminaRegenLabel.string = regenSec > 0 ? `+1 ${ServerClock.formatCountdown(regenSec)}` : '已满';
-        }
+        this.syncHomeStaminaDisplay();
         this.homeCoresLabel.string = `${gs.cores}`;
         this.refreshHomeAvatar();
         this.layoutHomeTopResources();
@@ -5657,11 +5674,20 @@ export class GameController extends Component {
                 this.homeHudTickTimer = 0;
                 const gs = GameState.instance;
                 if (gs.onlineReady && this.homeStarsLabel && this.homeStarsLabel.isValid) {
-                    this.homeStarsLabel.string = `${gs.getLiveStamina()}/${gs.staminaMax}`;
-                    if (this.homeStaminaRegenLabel && this.homeStaminaRegenLabel.isValid) {
-                        const sec = gs.getNextStaminaRegenSec();
-                        this.homeStaminaRegenLabel.string = sec > 0 ? `+1 ${ServerClock.formatCountdown(sec)}` : '已满';
+                    if (this.syncHomeStaminaDisplay()) {
+                        this.layoutHomeTopResources();
                     }
+                }
+            }
+            if (this.homeStarGroupNode && this.homeStarGroupNode.isValid && this.homeStaminaOpacity?.isValid) {
+                if (this.homeStaminaIsFull) {
+                    const pulse = (Math.sin(this.animTime * 4.2) + 1) * 0.5;
+                    this.homeStaminaOpacity.opacity = Math.round(130 + pulse * 125);
+                    const sc = 1 + pulse * 0.06;
+                    this.homeStarGroupNode.setScale(sc, sc, 1);
+                } else {
+                    this.homeStaminaOpacity.opacity = 255;
+                    this.homeStarGroupNode.setScale(1, 1, 1);
                 }
             }
             if (this.homeMascotNode && this.homeMascotNode.active) {
