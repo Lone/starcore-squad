@@ -179,5 +179,20 @@ describe('xhqb-api cloud function engine', () => {
 
     const adSceneUnlock = await dispatch('ad/reward', { adScene: 'unlock_scene', targetSceneId: 'cyber_city', requestId: 'ad_cyber' }, ctx());
     assert.equal(adSceneUnlock.data.grant.unlockedSceneId, 'cyber_city');
+
+    // 10. Prop ad rewards: consumeImmediately vs stock grant
+    const beforeUndo = (store._players.get('wx_test_openid_1').inventory['prop:undo'] || 0);
+    const adUndo = await dispatch('ad/reward', { adScene: 'prop_undo', requestId: 'ad_undo_1' }, ctx());
+    assert.equal(adUndo.data.grant.propId, 'undo');
+    assert.equal(adUndo.data.grant.quantity, beforeUndo + 1);
+    assert.equal(adUndo.data.usedCount, 1);
+
+    const beforeMagnet = (store._players.get('wx_test_openid_1').inventory['prop:magnet'] || 0);
+    const adMagnet = await dispatch('ad/reward', { adScene: 'prop_magnet', consumeImmediately: true, requestId: 'ad_mag_1' }, ctx());
+    assert.equal(adMagnet.data.grant.propId, 'magnet');
+    assert.equal(adMagnet.data.grant.consumedImmediately, true);
+    assert.equal(adMagnet.data.grant.quantity, beforeMagnet);
+    assert.equal(store._players.get('wx_test_openid_1').inventory['prop:magnet'] || 0, beforeMagnet);
+    assert.equal(adMagnet.data.usedCount, 1);
   });
 });

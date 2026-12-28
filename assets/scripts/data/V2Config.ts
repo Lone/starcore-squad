@@ -44,6 +44,15 @@ export interface StaminaRules {
     freeMaxLevel: number;
 }
 
+export interface AdRuleDef {
+    scene: AdScene;
+    dailyLimit: number;
+    cooldownSeconds: number;
+    staminaAmount?: number;
+    propId?: PropId;
+    description?: string;
+}
+
 export interface MaterialDef {
     id: string;
     name: string;
@@ -315,6 +324,18 @@ export let V2_BOOSTERS: Record<BoosterId, BoosterDef> = {
     },
 };
 
+export let V2_AD_RULES: Record<AdScene, AdRuleDef> = {
+    stamina_refill: { scene: 'stamina_refill', dailyLimit: 5, cooldownSeconds: 120, staminaAmount: 15, description: '观看激励视频恢复 15 点体力' },
+    prop_undo: { scene: 'prop_undo', dailyLimit: 5, cooldownSeconds: 30, propId: 'undo', description: '领取 1 个回溯道具' },
+    prop_shuffle: { scene: 'prop_shuffle', dailyLimit: 5, cooldownSeconds: 30, propId: 'shuffle', description: '领取 1 个重排道具' },
+    prop_extra_slot: { scene: 'prop_extra_slot', dailyLimit: 5, cooldownSeconds: 30, propId: 'extra_slot', description: '领取 1 个加槽道具' },
+    prop_magnet: { scene: 'prop_magnet', dailyLimit: 5, cooldownSeconds: 30, propId: 'magnet', description: '领取 1 个磁吸道具' },
+    revive_clear: { scene: 'revive_clear', dailyLimit: 10, cooldownSeconds: 15, description: '局内续命清空槽位继续挑战' },
+    unlock_scene: { scene: 'unlock_scene', dailyLimit: 2, cooldownSeconds: 60, description: '提前永久解锁指定星域' },
+    unlock_level: { scene: 'unlock_level', dailyLimit: 5, cooldownSeconds: 30, description: '永久提前开放已解锁星域中的指定后续关卡' },
+    endless_refresh: { scene: 'endless_refresh', dailyLimit: 5, cooldownSeconds: 30, description: '刷新未开始的无尽挑战组' },
+};
+
 export function applyRemoteConfigSummary(summary: any): void {
     if (!summary || typeof summary !== 'object') return;
     if (typeof summary.configVersion === 'string') {
@@ -335,6 +356,13 @@ export function applyRemoteConfigSummary(summary: any): void {
     if (summary.boosters && typeof summary.boosters === 'object') {
         V2_BOOSTERS = { ...V2_BOOSTERS, ...summary.boosters };
     }
+    if (summary.adRules && typeof summary.adRules === 'object') {
+        V2_AD_RULES = { ...V2_AD_RULES, ...summary.adRules };
+    }
+}
+
+export function getAdRule(scene: AdScene): AdRuleDef | undefined {
+    return V2_AD_RULES[scene];
 }
 
 export function getMaterialDef(materialId: string): MaterialDef | undefined {

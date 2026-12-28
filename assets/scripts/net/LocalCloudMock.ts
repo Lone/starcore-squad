@@ -375,22 +375,48 @@ class LocalCloudMockImpl {
         if (action === 'ad/reward') {
             const rule = AD_QUOTAS[payload.adScene];
             if (!rule) return fail('VALIDATION_ERROR', '无效广告位');
+            const dk = dayKey(now);
+            const qKey = `${payload.adScene}:${dk}`;
+            doc.adQuotas = doc.adQuotas || {};
+            const log = doc.adQuotas[qKey];
+            if (log && log.usedCount >= rule.dailyLimit) {
+                return fail('AD_DAILY_LIMIT', '今日该广告次数已达上限，请明天再来');
+            }
+            if (log && rule.cooldownSeconds > 0) {
+                const elapsed = (now.getTime() - Date.parse(log.lastUsedAt)) / 1000;
+                if (elapsed < rule.cooldownSeconds) {
+                    return fail('AD_COOLDOWN', `冷却中，请 ${Math.ceil(rule.cooldownSeconds - elapsed)} 秒后再试`);
+                }
+            }
+            let grant: any = { ok: true };
             if (payload.adScene === 'stamina_refill') {
                 const gain = rule.staminaAmount || 15;
                 doc.account.stamina += gain;
-                return ok({ adScene: payload.adScene, grant: { staminaGained: gain, currentStamina: doc.account.stamina } });
-            }
-            if (payload.adScene === 'unlock_scene' && payload.targetSceneId && getSceneById(payload.targetSceneId)) {
+                grant = { staminaGained: gain, currentStamina: doc.account.stamina };
+            } else if (rule.propId) {
+                const ik = `prop:${rule.propId}`;
+                if (payload.consumeImmediately) {
+                    grant = { propId: rule.propId, consumedImmediately: true, quantity: doc.inventory[ik] || 0 };
+                } else {
+                    doc.inventory[ik] = (doc.inventory[ik] || 0) + 1;
+                    grant = { propId: rule.propId, quantity: doc.inventory[ik] };
+                }
+            } else if (payload.adScene === 'unlock_scene' && payload.targetSceneId && getSceneById(payload.targetSceneId)) {
                 doc.sceneUnlocks[payload.targetSceneId] = { unlockMethod: 'ad', unlockedAt: now.toISOString() };
-                return ok({ adScene: payload.adScene, grant: { unlockedSceneId: payload.targetSceneId, permanent: true } });
-            }
-            if (payload.adScene === 'unlock_level' && payload.targetLevel) {
+                grant = { unlockedSceneId: payload.targetSceneId, permanent: true };
+            } else if (payload.adScene === 'unlock_level' && payload.targetLevel) {
                 const k = String(payload.targetLevel);
                 doc.levels[k] = doc.levels[k] || { bestStars: 0, clearCount: 0, firstClearedAt: null, adUnlocked: false };
                 doc.levels[k].adUnlocked = true;
-                return ok({ adScene: payload.adScene, grant: { unlockedLevel: payload.targetLevel, permanent: true } });
+                grant = { unlockedLevel: payload.targetLevel, permanent: true };
             }
-            return ok({ adScene: payload.adScene, grant: { ok: true } });
+            doc.adQuotas[qKey] = {
+                adScene: payload.adScene,
+                dayKey: dk,
+                usedCount: (log ? log.usedCount : 0) + 1,
+                lastUsedAt: now.toISOString(),
+            };
+            return ok({ adScene: payload.adScene, usedCount: doc.adQuotas[qKey].usedCount, dailyLimit: rule.dailyLimit, grant });
         }
         return fail('UNKNOWN_ACTION', `预览模式暂未模拟动作: ${action}`);
     }

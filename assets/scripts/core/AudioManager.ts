@@ -154,6 +154,34 @@ class AudioManagerImpl {
         this.tryStartBgm();
     }
 
+    /**
+     * 播放激励视频广告期间临时暂停 BGM（不改变玩家音乐开关偏好）。
+     */
+    public pauseBgmForAd(): void {
+        if (!this.bgmSource || !this.bgmSource.isValid) return;
+        try {
+            if (this.bgmSource.playing) {
+                this.bgmSource.pause();
+            }
+        } catch {
+            // 忽略
+        }
+    }
+
+    /**
+     * 激励视频广告关闭或拉起失败后恢复 BGM。
+     */
+    public resumeBgmAfterAd(): void {
+        if (!this.bgmEnabled || !this.bgmSource || !this.bgmSource.isValid || !this.bgmClip) return;
+        try {
+            if (!this.bgmSource.playing) {
+                this.tryStartBgm();
+            }
+        } catch {
+            // 忽略
+        }
+    }
+
     private tryStartBgm(): void {
         if (!this.bgmEnabled || !this.bgmSource || !this.bgmSource.isValid || !this.bgmClip) return;
         try {

@@ -79,6 +79,7 @@ export interface AdRewardPayload {
     requestId: string;
     targetSceneId?: string;
     targetLevel?: number;
+    consumeImmediately?: boolean;
 }
 
 let reqCounter = 0;

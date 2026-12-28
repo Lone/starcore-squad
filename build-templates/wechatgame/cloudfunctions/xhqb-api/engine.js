@@ -981,8 +981,16 @@ async function dispatch(action, rawPayload, ctx) {
           doc.account.stamina = Math.min(doc.account.staminaMax + 50, doc.account.stamina + gain);
           grant = { staminaGained: gain, currentStamina: doc.account.stamina };
         } else if (rule.propId) {
-          const qty = addInvQty(doc, 'prop', rule.propId, 1);
-          grant = { propId: rule.propId, quantity: qty };
+          if (payload.consumeImmediately) {
+            grant = {
+              propId: rule.propId,
+              consumedImmediately: true,
+              quantity: getInvQty(doc, 'prop', rule.propId),
+            };
+          } else {
+            const qty = addInvQty(doc, 'prop', rule.propId, 1);
+            grant = { propId: rule.propId, quantity: qty };
+          }
         } else if (adScene === 'revive_clear') {
           grant = { revived: true };
         } else if (adScene === 'endless_refresh') {

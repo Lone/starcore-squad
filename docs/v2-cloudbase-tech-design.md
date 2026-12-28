@@ -74,7 +74,24 @@ flowchart LR
 | `mission/track` | `missionId \| null` | 切换首页追踪目标 |
 | `mission/claim` | `missionId`, `periodKey`, `requestId?` | 防止重复领奖；按星际通讯塔等级应用奖励倍率 |
 | `item/use` | `itemId`, `quantity`, `requestId?` | 消耗体力包恢复体力（允许临时软溢出上限） |
-| `ad/reward` | `adScene`, `requestId`, `targetSceneId?`, `targetLevel?` | `requestId` 幂等；分场景每日上限与冷却校验；支持补体力、补道具、复活、无尽刷新、**永久解锁星域/指定后续关卡** |
+| `ad/reward` | `adScene`, `requestId`, `targetSceneId?`, `targetLevel?`, `consumeImmediately?` | `requestId` 幂等；分场景每日上限与冷却校验；支持补体力、补道具（`consumeImmediately: true` 时仅计配额不加仓库库存，用于局内无库存直用）、复活、无尽刷新、**永久解锁星域/指定后续关卡** |
+
+---
+
+## 3.1 微信激励视频广告位与客户端接入规范
+
+| 微信广告位名称 | 广告位 ID | 映射 `AdScene` | 每日上限 / 冷却（`config.js`） |
+| :--- | :--- | :--- | :--- |
+| **场景关卡解锁** | `adunit-3be6bdc69c8e2027` | `unlock_scene`、`unlock_level`、`endless_refresh` | `unlock_scene`: 2 次 / 60s；`unlock_level`: 5 次 / 30s；`endless_refresh`: 5 次 / 30s |
+| **体力** | `adunit-4614673339354da7` | `stamina_refill` | 5 次 / 120s（恢复 +15 体力） |
+| **道具** | `adunit-88b3fcbc93021185` | `prop_undo`、`prop_shuffle`、`prop_extra_slot`、`prop_magnet`、`revive_clear` | 道具各 5 次 / 30s；`revive_clear`: 10 次 / 15s |
+
+客户端约束（`assets/scripts/core/AdService.ts` + `GameState.ts`）：
+- **环境自适应**：检测到 `wx.createRewardedVideoAd` 时走真实激励视频；浏览器预览环境自动降级为 mock（文案显示「免费领」）。
+- **单例复用与防重入**：按 `adUnitId` 缓存复用 `RewardedVideoAd` 实例（最多 3 个），`onClose`/`onError` 仅绑定一次并通过 `activeSession` 路由回调，防止重复发奖或连点重入。
+- **音频联动与失败重试**：播放前暂停 BGM（不改变玩家开关偏好），关闭或失败后恢复；`show()` 失败时自动 `load().then(() => show())` 重试一次，无合适广告（`1004`）等错误明确提示且绝不发奖。
+- **前置配额校验**：拉起广告前由 `GameState.checkAdQuota(adScene)` 检查 `Asia/Shanghai` 当日剩余次数与冷却秒数，避免看完广告后再被云函数拒绝。
+- **严格完播判断**：仅 `(res && res.isEnded) || res === undefined` 时触发发奖与云端 `ad/reward` 记账。
 
 ---
 

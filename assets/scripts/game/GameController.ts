@@ -1643,7 +1643,7 @@ export class GameController extends Component {
             AudioManager.playClick();
             const prog = gs.getSceneUnlockProgress(this.starMapSelectedId);
             if (!prog.unlocked) {
-                this.showToast(`通关${prog.prevSceneName} ${prog.required} 关解锁（当前 ${prog.cleared}/${prog.required}）`, 2.6);
+                this.showUnlockSceneAdModal(this.starMapSelectedId);
                 return;
             }
             this.showLevelSelect(this.starMapSelectedId);
@@ -2609,7 +2609,7 @@ export class GameController extends Component {
             descLb.verticalAlign = Label.VerticalAlign.TOP;
             descLb.node.setPosition(-24, -18);
 
-            // 右侧领取按钮（走统一 AdService，体验版免费）
+            // 右侧领取按钮（走统一 AdService，拉起前校验云端每日配额与冷却）
             createButton(
                 `Claim_${d.key}`,
                 card,
@@ -2620,15 +2620,34 @@ export class GameController extends Component {
                 Colors.textMain,
                 20,
                 () => {
-                    AdService.showRewardedAd(d.adScene, () => {
-                        const next = GameState.instance.addProp(d.key, 1);
-                        if (this.supplyCountLabels[d.key]) {
-                            this.supplyCountLabels[d.key]!.string = `持有 ${next}`;
+                    const gs = GameState.instance;
+                    const quota = gs.checkAdQuota(d.adScene);
+                    if (!quota.ok) {
+                        this.showToast(quota.message || '暂无法领取');
+                        return;
+                    }
+                    AdService.showRewardedAd(
+                        d.adScene,
+                        () => {
+                            void ApiClient.claimAdReward({
+                                adScene: d.adScene,
+                                requestId: ApiClient.genRequestId('ad_prop'),
+                            }).then(async () => {
+                                await gs.refreshFromServer();
+                                if (this.supplyCountLabels[d.key]) {
+                                    this.supplyCountLabels[d.key]!.string = `持有 ${gs.getPropCount(d.key)}`;
+                                }
+                                AudioManager.playProp();
+                                WechatAdapter.vibrateLight();
+                                this.showToast(`已获得【${d.title}】×1`);
+                            }).catch((err: any) => {
+                                this.showToast(err instanceof ApiError ? err.message : '领取失败');
+                            });
+                        },
+                        (reason) => {
+                            if (reason) this.showToast(reason);
                         }
-                        AudioManager.playProp();
-                        WechatAdapter.vibrateLight();
-                        this.showToast(`体验版免费 · 已获得【${d.title}】×1`);
-                    });
+                    );
                 },
                 d.border,
                 d.skin
@@ -2877,7 +2896,7 @@ export class GameController extends Component {
                 {
                     onBack: () => this.showStarMap(this.selectedSceneId),
                     onEnterLevel: (lv) => this.startCampaignLevel(lv),
-                    onLockedTap: (lv) => this.showToast(`先通关第 ${lv - 1} 关解锁`, 2.0),
+                    onLockedTap: (lv) => this.showUnlockLevelAdModal(lv),
                 }
             );
             return;
@@ -3022,6 +3041,13 @@ export class GameController extends Component {
                 });
             } else {
                 createLabel(`LvLock_${lv}`, cell, '未解锁', 15, '#64748B', false, cellW - 10, 24).node.setPosition(0, -39);
+                const lockBtn = cell.addComponent(Button);
+                lockBtn.transition = Button.Transition.SCALE;
+                lockBtn.zoomScale = 0.94;
+                cell.on(Button.EventType.CLICK, () => {
+                    AudioManager.playClick();
+                    this.showUnlockLevelAdModal(lv);
+                });
             }
         }
 
@@ -3443,29 +3469,41 @@ export class GameController extends Component {
             medCnt > 0 ? 'btn_secondary' : 'btn_disabled'
         ).node.setPosition(0, -18);
 
+        const stamQuota = gs.checkAdQuota('stamina_refill');
         createButton(
             'AdRefillStaminaBtn',
             panel,
-            `${AdService.getActionTag()}恢复 +15 体力`,
+            `${AdService.getActionTag()}恢复 +15 体力（余 ${stamQuota.remaining}/${stamQuota.dailyLimit}）`,
             390,
             68,
             Colors.primary,
             Colors.textMain,
-            22,
+            20,
             () => {
-                AdService.showRewardedAd('prop_undo', () => {
-                    void ApiClient.claimAdReward({
-                        adScene: 'stamina_refill',
-                        requestId: ApiClient.genRequestId('ad_stam'),
-                    }).then(async (res) => {
-                        await gs.refreshFromServer();
-                        this.refreshHomeHUD();
-                        this.showToast(`体力已恢复 +${res.grant?.staminaGained ?? 15}`);
-                        this.showStaminaRefillModal();
-                    }).catch((err: any) => {
-                        this.showToast(err instanceof ApiError ? err.message : '领取失败');
-                    });
-                });
+                const q = gs.checkAdQuota('stamina_refill');
+                if (!q.ok) {
+                    this.showToast(q.message || '今日次数已用完');
+                    return;
+                }
+                AdService.showRewardedAd(
+                    'stamina_refill',
+                    () => {
+                        void ApiClient.claimAdReward({
+                            adScene: 'stamina_refill',
+                            requestId: ApiClient.genRequestId('ad_stam'),
+                        }).then(async (res) => {
+                            await gs.refreshFromServer();
+                            this.refreshHomeHUD();
+                            this.showToast(`体力已恢复 +${res.grant?.staminaGained ?? 15}`);
+                            this.showStaminaRefillModal();
+                        }).catch((err: any) => {
+                            this.showToast(err instanceof ApiError ? err.message : '领取失败');
+                        });
+                    },
+                    (reason) => {
+                        if (reason) this.showToast(reason);
+                    }
+                );
             },
             '#FFD08A',
             'btn_primary',
@@ -3482,6 +3520,154 @@ export class GameController extends Component {
             480,
             28
         ).node.setPosition(0, -182);
+    }
+
+    private showUnlockSceneAdModal(sceneId: SceneId): void {
+        const gs = GameState.instance;
+        const scene = getSceneById(sceneId);
+        const prog = gs.getSceneUnlockProgress(sceneId);
+        const quota = gs.checkAdQuota('unlock_scene');
+        const panel = this.clearAndShowModal(540, 390, `解锁星域 · ${scene.name}`, Colors.secondary);
+
+        createLabel(
+            'UnlockSceneDesc',
+            panel,
+            `常规条件：通关${prog.prevSceneName} ${prog.required} 关\n当前进度：${prog.cleared} / ${prog.required}\n\n亦可观看激励视频提前永久解锁该星域\n（今日剩余 ${quota.remaining}/${quota.dailyLimit} 次）`,
+            19,
+            Colors.textSub,
+            false,
+            460,
+            126,
+            true
+        ).node.setPosition(0, 42);
+
+        createButton(
+            'UnlockSceneAdBtn',
+            panel,
+            `${AdService.getActionTag()}永久解锁`,
+            340,
+            68,
+            Colors.primary,
+            Colors.textMain,
+            22,
+            () => {
+                const q = gs.checkAdQuota('unlock_scene');
+                if (!q.ok) {
+                    this.showToast(q.message || '今日解锁次数已用完');
+                    return;
+                }
+                AdService.showRewardedAd(
+                    'unlock_scene',
+                    () => {
+                        void ApiClient.claimAdReward({
+                            adScene: 'unlock_scene',
+                            targetSceneId: sceneId,
+                            requestId: ApiClient.genRequestId('ad_scene'),
+                        }).then(async () => {
+                            await gs.refreshFromServer();
+                            this.closeModal();
+                            this.showStarMap(sceneId);
+                            this.showToast(`已永久解锁【${scene.name}】！`);
+                        }).catch((err: any) => {
+                            this.showToast(err instanceof ApiError ? err.message : '解锁失败');
+                        });
+                    },
+                    (reason) => {
+                        if (reason) this.showToast(reason);
+                    }
+                );
+            },
+            '#FFD08A',
+            'btn_primary',
+            'play'
+        ).node.setPosition(0, -86);
+
+        createButton(
+            'UnlockSceneCancelBtn',
+            panel,
+            '稍后再说',
+            220,
+            52,
+            Colors.slotEmpty,
+            Colors.textMain,
+            18,
+            () => this.closeModal(),
+            Colors.cardBorder,
+            'btn_disabled'
+        ).node.setPosition(0, -154);
+    }
+
+    private showUnlockLevelAdModal(level: number): void {
+        const gs = GameState.instance;
+        const quota = gs.checkAdQuota('unlock_level');
+        const panel = this.clearAndShowModal(540, 380, `解锁第 ${level} 关`, Colors.secondary);
+
+        createLabel(
+            'UnlockLevelDesc',
+            panel,
+            `常规条件：先通关第 ${Math.max(1, level - 1)} 关\n\n观看激励视频可提前永久解锁第 ${level} 关\n（今日剩余 ${quota.remaining}/${quota.dailyLimit} 次）`,
+            19,
+            Colors.textSub,
+            false,
+            460,
+            116,
+            true
+        ).node.setPosition(0, 44);
+
+        createButton(
+            'UnlockLevelAdBtn',
+            panel,
+            `${AdService.getActionTag()}永久解锁第 ${level} 关`,
+            360,
+            68,
+            Colors.primary,
+            Colors.textMain,
+            21,
+            () => {
+                const q = gs.checkAdQuota('unlock_level');
+                if (!q.ok) {
+                    this.showToast(q.message || '今日解锁次数已用完');
+                    return;
+                }
+                AdService.showRewardedAd(
+                    'unlock_level',
+                    () => {
+                        void ApiClient.claimAdReward({
+                            adScene: 'unlock_level',
+                            targetLevel: level,
+                            requestId: ApiClient.genRequestId('ad_lv'),
+                        }).then(async () => {
+                            await gs.refreshFromServer();
+                            this.closeModal();
+                            this.rebuildLevelSelectUI();
+                            this.showToast(`第 ${level} 关已永久解锁！`);
+                        }).catch((err: any) => {
+                            this.showToast(err instanceof ApiError ? err.message : '解锁失败');
+                        });
+                    },
+                    (reason) => {
+                        if (reason) this.showToast(reason);
+                    }
+                );
+            },
+            '#FFD08A',
+            'btn_primary',
+            'play'
+        ).node.setPosition(0, -82);
+
+        createButton(
+            'UnlockLevelCancelBtn',
+            panel,
+            '稍后再说',
+            220,
+            52,
+            Colors.slotEmpty,
+            Colors.textMain,
+            18,
+            () => this.closeModal(),
+            Colors.cardBorder,
+            'btn_disabled'
+        ).node.setPosition(0, -150);
     }
 
     private showBaseSummaryModal(): void {
@@ -3831,7 +4017,7 @@ export class GameController extends Component {
             this.session!.stuckShown = false;
             AudioManager.playProp();
             WechatAdapter.vibrateLight();
-            const prefix = usedStock ? '消耗库存' : '体验版免费';
+            const prefix = usedStock ? '消耗库存' : (AdService.mockMode ? '免费领取' : '广告奖励');
             const tip = `${prefix} · 已为 ${res.slotIndex + 1}号槽 吸走 ${res.count} 颗晶核`;
             this.setPlayHint(`磁铁生效：已为 ${res.slotIndex + 1}号槽 吸走 ${res.count} 颗晶核`);
             this.showToast(tip);
@@ -3841,7 +4027,29 @@ export class GameController extends Component {
         if (usedStock) {
             exec();
         } else {
-            AdService.showRewardedAd('prop_magnet', exec);
+            const quota = GameState.instance.checkAdQuota('prop_magnet');
+            if (!quota.ok) {
+                this.setMagnetSelectMode(false);
+                this.showToast(quota.message || '今日磁吸广告次数已用完');
+                this.redrawPlayScene();
+                return;
+            }
+            AdService.showRewardedAd(
+                'prop_magnet',
+                () => {
+                    exec();
+                    void ApiClient.claimAdReward({
+                        adScene: 'prop_magnet',
+                        requestId: ApiClient.genRequestId('ad_mag'),
+                        consumeImmediately: true,
+                    }).then(() => GameState.instance.refreshFromServer()).catch(() => {});
+                },
+                (reason) => {
+                    this.setMagnetSelectMode(false);
+                    if (reason) this.showToast(reason);
+                    this.redrawPlayScene();
+                }
+            );
         }
     }
 
@@ -3976,14 +4184,33 @@ export class GameController extends Component {
             this.board.stepStreamDispatch(0.2, this.dockY);
             AudioManager.playProp();
             WechatAdapter.vibrateLight();
-            this.showToast(usedStock ? '消耗库存 · 道具已生效' : '体验版免费 · 道具已生效');
+            this.showToast(usedStock ? '消耗库存 · 道具已生效' : `${AdService.mockMode ? '免费领取' : '广告奖励'} · 道具已生效`);
             this.refreshPropLabels();
             this.redrawPlayScene();
         };
         if (usedStock) {
             exec();
         } else {
-            AdService.showRewardedAd(adSceneMap[prop], exec);
+            const adScene = adSceneMap[prop];
+            const quota = GameState.instance.checkAdQuota(adScene);
+            if (!quota.ok) {
+                this.showToast(quota.message || '今日该道具广告次数已用完');
+                return;
+            }
+            AdService.showRewardedAd(
+                adScene,
+                () => {
+                    exec();
+                    void ApiClient.claimAdReward({
+                        adScene,
+                        requestId: ApiClient.genRequestId(`ad_${prop}`),
+                        consumeImmediately: true,
+                    }).then(() => GameState.instance.refreshFromServer()).catch(() => {});
+                },
+                (reason) => {
+                    if (reason) this.showToast(reason);
+                }
+            );
         }
     }
 
@@ -4512,20 +4739,36 @@ export class GameController extends Component {
             Colors.textMain,
             26,
             () => {
-                AdService.showRewardedAd('revive_clear', () => {
-                    const res = this.board.reviveRollbackOneSlot();
-                    this.session!.usedRevive = true;
-                    this.session!.stuckShown = false;
-                    this.closeModal();
-                    if (res.ok) {
-                        this.setPlayHint(`已复活：已自动回溯 ${res.slotIndex + 1}号槽`);
-                        this.showToast(`体验版免费 · 已回溯 ${res.slotIndex + 1}号槽`);
-                    } else {
-                        this.showToast('体验版免费 · 暂无可回溯槽位');
+                const quota = GameState.instance.checkAdQuota('revive_clear');
+                if (!quota.ok) {
+                    this.showToast(quota.message || '今日复活次数已用完');
+                    return;
+                }
+                AdService.showRewardedAd(
+                    'revive_clear',
+                    () => {
+                        const res = this.board.reviveRollbackOneSlot();
+                        this.session!.usedRevive = true;
+                        this.session!.stuckShown = false;
+                        this.closeModal();
+                        const prefix = AdService.mockMode ? '免费复活' : '广告复活';
+                        if (res.ok) {
+                            this.setPlayHint(`已复活：已自动回溯 ${res.slotIndex + 1}号槽`);
+                            this.showToast(`${prefix} · 已回溯 ${res.slotIndex + 1}号槽`);
+                        } else {
+                            this.showToast(`${prefix} · 暂无可回溯槽位`);
+                        }
+                        this.refreshPropLabels();
+                        this.redrawPlayScene();
+                        void ApiClient.claimAdReward({
+                            adScene: 'revive_clear',
+                            requestId: ApiClient.genRequestId('ad_rev'),
+                        }).then(() => GameState.instance.refreshFromServer()).catch(() => {});
+                    },
+                    (reason) => {
+                        if (reason) this.showToast(reason);
                     }
-                    this.refreshPropLabels();
-                    this.redrawPlayScene();
-                });
+                );
             },
             '#FFD08A',
             'btn_primary',

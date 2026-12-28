@@ -9,7 +9,7 @@ import {
 import { getStarMapNode } from '../data/StarMapConfig';
 import { ApiClient } from '../net/ApiClient';
 import { ServerClock } from '../net/ServerClock';
-import { V2_STAMINA_RULES, type ItemType } from '../data/V2Config';
+import { getAdRule, V2_STAMINA_RULES, type AdScene, type ItemType } from '../data/V2Config';
 
 export type GamePhase = 'home' | 'starmap' | 'select' | 'playing' | 'codex' | 'supply' | 'rank';
 
@@ -302,6 +302,52 @@ export class GameState {
 
     public getPityForLevel(level: number, materialId: string): number {
         return this.pityMap.get(`${level}:${materialId}`) ?? 0;
+    }
+
+    /**
+     * 拉起激励视频广告前检查本地同步的每日上限与冷却（权威校验仍由云函数 xhqb-api 执行）。
+     */
+    public checkAdQuota(adScene: AdScene): {
+        ok: boolean;
+        remaining: number;
+        dailyLimit: number;
+        cooldownRemainSec: number;
+        message?: string;
+    } {
+        const rule = getAdRule(adScene);
+        if (!rule) {
+            return { ok: true, remaining: 99, dailyLimit: 99, cooldownRemainSec: 0 };
+        }
+        const nowMs = ServerClock.nowMs();
+        const dayKey = new Date(nowMs + 8 * 3600 * 1000).toISOString().slice(0, 10);
+        const entry = (this.serverState?.adQuotas || []).find(
+            (q) => q.adScene === adScene && q.dayKey === dayKey
+        );
+        const used = entry ? entry.usedCount : 0;
+        const remaining = Math.max(0, rule.dailyLimit - used);
+        if (remaining <= 0) {
+            return {
+                ok: false,
+                remaining: 0,
+                dailyLimit: rule.dailyLimit,
+                cooldownRemainSec: 0,
+                message: '今日该广告次数已达上限，请明天再来',
+            };
+        }
+        if (entry && entry.lastUsedAt && rule.cooldownSeconds > 0) {
+            const elapsedSec = (nowMs - Date.parse(entry.lastUsedAt)) / 1000;
+            if (elapsedSec < rule.cooldownSeconds) {
+                const remain = Math.max(1, Math.ceil(rule.cooldownSeconds - elapsedSec));
+                return {
+                    ok: false,
+                    remaining,
+                    dailyLimit: rule.dailyLimit,
+                    cooldownRemainSec: remain,
+                    message: `冷却中，请 ${remain} 秒后再试`,
+                };
+            }
+        }
+        return { ok: true, remaining, dailyLimit: rule.dailyLimit, cooldownRemainSec: 0 };
     }
 
     public getTrackedMission(): ServerMissionState | undefined {
