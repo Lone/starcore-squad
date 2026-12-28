@@ -178,11 +178,15 @@ export class TransportBoard {
         }
         this.removedCount = snap.removedCount;
         this.doneWork = snap.doneWork;
-        this.maxSlots = snap.maxSlots;
+        const keepMax = Math.max(this.maxSlots, snap.maxSlots);
+        this.maxSlots = keepMax;
         this.slots = snap.slots.map((s) => {
             if (!s) return null;
             return { ...s, dispatchLeft: s.remaining, cooldown: 0 };
         });
+        while (this.slots.length < this.maxSlots) {
+            this.slots.push(null);
+        }
         this.queues = snap.queues.map((q) => q.map((item) => (item ? { ...item } : null)));
         this.refreshReachableEmpty();
         this.revealFrontMystery();
@@ -249,15 +253,8 @@ export class TransportBoard {
     }
 
     public getSlotWorldPos(slotIndex: number, dockY: number): { x: number; y: number } {
-        const spacing =
-            this.maxSlots <= 3
-                ? 168
-                : this.maxSlots === 4
-                    ? 158
-                    : this.maxSlots === 5
-                        ? 136
-                        : 114;
-        const startX = -((this.maxSlots - 1) * spacing) / 2;
+        const spacing = 114;
+        const startX = -((MAX_DOCK_SLOTS - 1) * spacing) / 2;
         return {
             x: startX + slotIndex * spacing,
             y: dockY,
@@ -1099,23 +1096,48 @@ export class TransportBoard {
     ): void {
         g.clear();
 
-        // 1. 4~5~6 个科幻停机调度槽（全宽居中布局）
-        const slotW =
-            this.maxSlots <= 3
-                ? 146
-                : this.maxSlots === 4
-                    ? 140
-                    : this.maxSlots === 5
-                        ? 122
-                        : 104;
+        // 1. 固定 6 个科幻停机调度槽（全宽居中布局；超出 maxSlots 的槽位展示为锁定态）
+        const slotW = 104;
         const slotH = 76;
-        const dockBotScale = this.maxSlots >= 6 ? 0.78 : this.maxSlots === 5 ? 0.84 : 0.88;
+        const dockBotScale = 0.78;
         const emptyCount = this.slots.filter((s) => s === null).length;
         const lowSlotWarn = emptyCount === 1;
         const pulse = 0.5 + 0.5 * Math.sin(pulsePhase * 7.5);
 
-        for (let i = 0; i < this.maxSlots; i++) {
+        for (let i = 0; i < MAX_DOCK_SLOTS; i++) {
             const pos = this.getSlotWorldPos(i, dockY);
+
+            if (i >= this.maxSlots) {
+                // 锁定槽位：暗色底座 + 顶高光 + 居中锁图标
+                g.fillColor = new Color(10, 16, 36, 200);
+                g.roundRect(pos.x - slotW / 2, pos.y - slotH / 2, slotW, slotH, 16);
+                g.fill();
+
+                g.fillColor = new Color(148, 163, 184, 22);
+                g.roundRect(pos.x - slotW / 2 + 8, pos.y + slotH / 2 - 12, slotW - 16, 6, 3);
+                g.fill();
+
+                g.strokeColor = new Color(100, 116, 152, magnetSelectMode ? 90 : 185);
+                g.lineWidth = 1.8;
+                g.roundRect(pos.x - slotW / 2, pos.y - slotH / 2, slotW, slotH, 16);
+                g.stroke();
+
+                // 矢量锁图标（偏上居中，底部留给「解锁 / 广告解锁」文案）
+                g.strokeColor = new Color(203, 213, 225, 225);
+                g.lineWidth = 2.6;
+                g.arc(pos.x, pos.y + 13, 8, 0, Math.PI, false);
+                g.stroke();
+
+                g.fillColor = new Color(148, 163, 184, 235);
+                g.roundRect(pos.x - 11, pos.y - 3, 22, 16, 4);
+                g.fill();
+
+                g.fillColor = new Color(15, 23, 42, 240);
+                g.circle(pos.x, pos.y + 5, 2.3);
+                g.fill();
+                continue;
+            }
+
             const docked = this.slots[i];
             const isMagnetCandidate = magnetSelectMode && !!docked && docked.dispatchLeft > 0;
 

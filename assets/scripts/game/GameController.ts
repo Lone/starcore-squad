@@ -113,7 +113,6 @@ export class GameController extends Component {
     private warehousePageView: WarehousePageView | null = null;
     private baseBgSf: SpriteFrame | null = null;
     private router = new NavigationRouter();
-    private playHomeBtnNode: Node | null = null;
     private bootOverlayNode: Node | null = null;
     private bootOverlayOpacity: UIOpacity | null = null;
     private bootProgressGfx: Graphics | null = null;
@@ -270,6 +269,7 @@ export class GameController extends Component {
     private playHintTimer = 0;
     private speedBtnLabel!: Label;
     private speedBtnIconGfx!: Graphics;
+    private speedPropNode: Node | null = null;
     private undoBtnNode!: Node;
     private undoBadgeLabel!: Label;
     private magnetActiveRing!: Graphics;
@@ -283,7 +283,7 @@ export class GameController extends Component {
     private queueSubLabels: Label[][] = [];
     private queueDepthLabels: Label[] = [];
     private queueHitButtons: Node[] = [];
-    private propButtons: Record<PropType, { node: Node; badgeLabel: Label }> = {} as any;
+    private propButtons: Partial<Record<PropType, { node: Node; badgeLabel: Label }>> = {};
 
     private board = new TransportBoard();
     private session: PlaySession | null = null;
@@ -3656,77 +3656,34 @@ export class GameController extends Component {
 
         // 顶部操作栏与微信胶囊按钮水平居中对齐，下方精简为「标题 + 一句话修复作用」（去掉进度条）
         const capsuleBarY = this.fullHeight / 2 - this.capsuleCenterFromTop;
-        const titleCenterY = capsuleBarY - 62;
-        const propY = -this.fullHeight / 2 + this.safeBottom + 48;
-        this.queueTopY = propY + 188;
-        this.dockY = this.queueTopY + 90;
+        const titleCenterY = capsuleBarY - 66;
+        // 队列区第 1 排保证在安全区上方可舒适点击；第 2/3 排自然向下延伸至底部安全区
+        this.queueTopY = -this.fullHeight / 2 + Math.max(this.safeBottom + 78, 138);
+        const propY = this.queueTopY + 74;
+        this.dockY = propY + 84;
         const boardTop = titleCenterY - 40;
         const boardBottom = this.dockY + 58;
         this.boardMaxW = 704;
         this.boardMaxH = Math.min(720, Math.max(480, Math.floor(boardTop - boardBottom)));
         this.boardCenterY = Math.round((boardTop + boardBottom) / 2);
 
-        // 顶部左侧（与胶囊对齐）：全局统一返回（回进局前页面）+ 设置 + 倍速 + 条件回首页
+        // 顶部左侧（与胶囊对齐）：仅保留「返回」与「设置」，尺寸统一与全局返回按钮一致（64×64）
         createGlobalBackButton('PlayBackBtn', this.playLayer, () => {
             void this.settleBattleFailedIfNeeded(true).finally(() => this.navigateBack());
-        }, 50).setPosition(-302, capsuleBarY);
+        }, 64).setPosition(-296, capsuleBarY);
         createIconButton(
             'PlaySettingsBtn',
             this.playLayer,
-            54,
-            48,
+            64,
+            64,
             '#0D1736E6',
             'settings',
             Colors.secondary,
-            24,
+            30,
             () => this.showSettingsModal(),
             Colors.secondary,
             'pill_hud'
-        ).node.setPosition(-238, capsuleBarY);
-
-        const speedNode = createUINode('SpeedBtn', this.playLayer, 96, 48);
-        speedNode.setPosition(-153, capsuleBarY);
-        UIKit.attachSkin(speedNode, 'pill_hud', 96, 48, (fb) => {
-            drawRoundRect(fb, 96, 48, 24, '#182852', Colors.warning, 2);
-        });
-        const speedIconNode = createUINode('SpeedIcon', speedNode, 34, 28);
-        speedIconNode.setPosition(-18, 0);
-        this.speedBtnIconGfx = speedIconNode.addComponent(Graphics);
-        drawUIIcon(this.speedBtnIconGfx, 'speed_1', 22, Colors.warning);
-        this.speedBtnLabel = createLabel('SpeedNum', speedNode, '1×', 21, Colors.warning, true, 38, 28);
-        this.speedBtnLabel.node.setPosition(20, 0);
-        UIKit.bindFont(this.speedBtnLabel, 'rajdhani_bold');
-        const speedBtnComp = speedNode.addComponent(Button);
-        speedBtnComp.transition = Button.Transition.SCALE;
-        speedBtnComp.zoomScale = 0.92;
-        speedNode.on(Button.EventType.CLICK, () => {
-            AudioManager.playClick();
-            this.speedMultiplier = this.speedMultiplier === 1 ? 2 : this.speedMultiplier === 2 ? 3 : 1;
-            const iconKey: UIIconType =
-                this.speedMultiplier === 1 ? 'speed_1' : this.speedMultiplier === 2 ? 'speed_2' : 'speed_3';
-            drawUIIcon(this.speedBtnIconGfx, iconKey, 22, Colors.warning);
-            this.speedBtnLabel.string = `${this.speedMultiplier}×`;
-        });
-
-        // 仅当进入对局前并非首页时，展示明确的「回首页」快捷按钮
-        const playHomeBtn = createIconButton(
-            'PlayHomeBtn',
-            this.playLayer,
-            50,
-            48,
-            '#0D1736E6',
-            'home',
-            Colors.secondary,
-            24,
-            () => {
-                void this.settleBattleFailedIfNeeded(true).finally(() => this.navigateHome());
-            },
-            Colors.secondary,
-            'pill_hud'
-        );
-        playHomeBtn.node.setPosition(-68, capsuleBarY);
-        playHomeBtn.node.active = false;
-        this.playHomeBtnNode = playHomeBtn.node;
+        ).node.setPosition(-216, capsuleBarY);
 
         // 关卡标题信息：居中显示在胶囊栏下方（副标题为单行母星修复激励文案）
         this.playTitleLabel = createLabel('PlayTitle', this.playLayer, '第 1 关 · 菱形晶核', 28, Colors.textMain, true, 640, 38);
@@ -3747,18 +3704,18 @@ export class GameController extends Component {
         this.playHintLabel.node.setPosition(0, this.dockY + 50);
         this.playHintLabel.node.active = false;
 
-        // 调度槽容量文字池与磁铁点选热区（最多 MAX_DOCK_SLOTS = 5 槽）
+        // 调度槽容量文字池与点击热区（固定 MAX_DOCK_SLOTS = 6 槽，锁定槽可点击扩容，开放槽用于磁铁选槽）
         for (let i = 0; i < MAX_DOCK_SLOTS; i++) {
             const slotIdx = i;
-            const lb = createLabel(`SlotCap_${i}`, this.playLayer, '', 18, Colors.textMain, true, 92, 24);
+            const lb = createLabel(`SlotCap_${i}`, this.playLayer, '', 18, Colors.textMain, true, 96, 24);
             UIKit.bindFont(lb, 'rajdhani_bold');
             this.slotLabels.push(lb);
 
-            const slotHit = createUINode(`SlotHitBtn_${i}`, this.playLayer, 146, 76);
+            const slotHit = createUINode(`SlotHitBtn_${i}`, this.playLayer, 108, 82);
             const sb = slotHit.addComponent(Button);
             sb.transition = Button.Transition.SCALE;
             sb.zoomScale = 0.94;
-            slotHit.on(Button.EventType.CLICK, () => this.onMagnetSlotPick(slotIdx));
+            slotHit.on(Button.EventType.CLICK, () => this.onSlotClick(slotIdx));
             slotHit.active = false;
             this.slotHitButtons.push(slotHit);
         }
@@ -3791,7 +3748,7 @@ export class GameController extends Component {
             this.queueDepthLabels.push(depthLb);
         }
 
-        // 底部 4 个纯图形道具按钮（看图知意，去掉文字描述，仅右上角展示可用数量角标）
+        // 队列上方 4 个纯图形道具按钮（回溯 / 洗牌 / 加速器 / 磁铁）
         const makePropIconBtn = (
             nodeName: string,
             x: number,
@@ -3800,24 +3757,24 @@ export class GameController extends Component {
             skin: UISkinKey,
             icon: UIIconType,
             onClick: () => void
-        ): { node: Node; badgeLabel: Label; ringGfx: Graphics } => {
-            const node = createUINode(nodeName, this.playLayer, 152, 78);
+        ): { node: Node; badgeLabel: Label; ringGfx: Graphics; iconGfx: Graphics } => {
+            const node = createUINode(nodeName, this.playLayer, 152, 66);
             node.setPosition(x, propY);
-            UIKit.attachSkin(node, skin, 152, 78, (fb) => {
-                drawRoundRect(fb, 152, 78, 22, bgHex, strokeHex, 2.8);
+            UIKit.attachSkin(node, skin, 152, 66, (fb) => {
+                drawRoundRect(fb, 152, 66, 20, bgHex, strokeHex, 2.6);
             });
 
             // 高亮脉冲环（用于磁铁选槽激活提示）
-            const ringGfx = createUINode(`${nodeName}_Ring`, node, 166, 92).addComponent(Graphics);
+            const ringGfx = createUINode(`${nodeName}_Ring`, node, 166, 80).addComponent(Graphics);
             ringGfx.clear();
 
-            const iconNode = createUINode(`${nodeName}_Icon`, node, 68, 60);
+            const iconNode = createUINode(`${nodeName}_Icon`, node, 60, 52);
             iconNode.setPosition(0, 0);
             const ig = iconNode.addComponent(Graphics);
-            drawUIIcon(ig, icon, 52, '#F8FAFC');
+            drawUIIcon(ig, icon, 46, '#F8FAFC');
 
             const badgeNode = createUINode(`${nodeName}_Badge`, node, 38, 24);
-            badgeNode.setPosition(54, 21);
+            badgeNode.setPosition(54, 18);
             drawRoundRect(badgeNode, 38, 24, 12, '#0B132BF5', strokeHex, 1.8);
             const badgeLabel = createLabel(`${nodeName}_Count`, badgeNode, '', 15, '#FEF08A', true, 32, 20);
             UIKit.bindFont(badgeLabel, 'rajdhani_bold');
@@ -3829,7 +3786,7 @@ export class GameController extends Component {
                 AudioManager.playClick();
                 onClick();
             });
-            return { node, badgeLabel, ringGfx };
+            return { node, badgeLabel, ringGfx, iconGfx: ig };
         };
 
         const undoBtn = makePropIconBtn('UndoBtn', -246, Colors.success, '#6EE7B7', 'btn_success', 'undo', () =>
@@ -3838,11 +3795,11 @@ export class GameController extends Component {
         this.undoBtnNode = undoBtn.node;
         this.undoBadgeLabel = undoBtn.badgeLabel;
 
-        // 教学关专属提示条（替代底部道具栏，保持界面清爽聚焦）
+        // 教学关专属提示条（替代道具栏，保持界面清爽聚焦）
         this.tutorialTipLabel = createLabel(
             'TutorialTipLabel',
             this.playLayer,
-            '点击上方任意机器人队伍，随便点都能通关！',
+            '点击下方任意机器人队伍，随便点都能通关！',
             22,
             '#FEF08A',
             true,
@@ -3867,21 +3824,25 @@ export class GameController extends Component {
         plb.node.setPosition(0, 23);
         this.tutorialPointerNode.active = false;
 
-        const propDefs: Array<{ key: PropType; x: number; color: string; stroke: string; skin: UISkinKey; icon: UIIconType }> = [
-            { key: 'shuffle', x: -82, color: Colors.secondary, stroke: '#7DD3FC', skin: 'btn_secondary', icon: 'shuffle' },
-            { key: 'extra_slot', x: 82, color: Colors.purple, stroke: '#E9D5FF', skin: 'btn_purple', icon: 'plus_slot' },
-            { key: 'magnet', x: 246, color: Colors.primary, stroke: '#FFD08A', skin: 'btn_primary', icon: 'magnet' },
-        ];
+        const shuffleBtn = makePropIconBtn('Prop_shuffle', -82, Colors.secondary, '#7DD3FC', 'btn_secondary', 'shuffle', () =>
+            this.onUseProp('shuffle')
+        );
+        this.propButtons.shuffle = { node: shuffleBtn.node, badgeLabel: shuffleBtn.badgeLabel };
 
-        for (const p of propDefs) {
-            const btn = makePropIconBtn(`Prop_${p.key}`, p.x, p.color, p.stroke, p.skin, p.icon, () =>
-                this.onUseProp(p.key)
-            );
-            this.propButtons[p.key] = { node: btn.node, badgeLabel: btn.badgeLabel };
-            if (p.key === 'magnet') {
-                this.magnetActiveRing = btn.ringGfx;
-            }
-        }
+        const speedPropBtn = makePropIconBtn('SpeedPropBtn', 82, Colors.purple, '#E9D5FF', 'btn_purple', 'speed_1', () => {
+            this.speedMultiplier = this.speedMultiplier === 1 ? 2 : this.speedMultiplier === 2 ? 3 : 1;
+            this.refreshSpeedButton();
+        });
+        this.speedPropNode = speedPropBtn.node;
+        this.speedBtnIconGfx = speedPropBtn.iconGfx;
+        this.speedBtnLabel = speedPropBtn.badgeLabel;
+        this.refreshSpeedButton();
+
+        const magnetBtn = makePropIconBtn('Prop_magnet', 246, Colors.primary, '#FFD08A', 'btn_primary', 'magnet', () =>
+            this.onUseProp('magnet')
+        );
+        this.propButtons.magnet = { node: magnetBtn.node, badgeLabel: magnetBtn.badgeLabel };
+        this.magnetActiveRing = magnetBtn.ringGfx;
     }
 
     private async settleBattleFailedIfNeeded(showRefundToast = false): Promise<void> {
@@ -4248,10 +4209,9 @@ export class GameController extends Component {
 
         if (this.session.overclockActive) {
             this.speedMultiplier = 3;
-            if (this.speedBtnLabel) this.speedBtnLabel.string = '3×';
-            if (this.speedBtnIconGfx) drawUIIcon(this.speedBtnIconGfx, 'speed_3', 22, Colors.warning);
             this.showToast('超频模块已激活：3× 极速 · 晶核/掉率 +20%', 2.4);
         }
+        this.refreshSpeedButton();
 
         const playRoute: RouteEntry = {
             page: 'play',
@@ -4264,9 +4224,6 @@ export class GameController extends Component {
             this.router.replace(playRoute);
         } else {
             this.router.push(playRoute);
-        }
-        if (this.playHomeBtnNode && this.playHomeBtnNode.isValid) {
-            this.playHomeBtnNode.active = !isTutorial && this.router.needsQuickHome();
         }
 
         GameState.instance.phase = 'playing';
@@ -4292,11 +4249,12 @@ export class GameController extends Component {
         }
         this.clearPlayHint();
 
-        // 教学关隐藏底部道具栏，聚焦核心搬运体验
+        // 教学关隐藏道具栏，聚焦核心搬运体验
         if (this.undoBtnNode) this.undoBtnNode.active = !isTutorial;
+        if (this.speedPropNode) this.speedPropNode.active = !isTutorial;
         for (const k of Object.keys(this.propButtons) as PropType[]) {
             if (this.propButtons[k]?.node) {
-                this.propButtons[k].node.active = !isTutorial;
+                this.propButtons[k]!.node.active = !isTutorial;
             }
         }
         if (this.tutorialTipLabel) this.tutorialTipLabel.node.active = isTutorial;
@@ -4329,7 +4287,7 @@ export class GameController extends Component {
             if (active) {
                 this.magnetActiveRing.strokeColor = new Color(253, 224, 71, 255);
                 this.magnetActiveRing.lineWidth = 4;
-                this.magnetActiveRing.roundRect(-81, -44, 162, 88, 24);
+                this.magnetActiveRing.roundRect(-81, -38, 162, 76, 22);
                 this.magnetActiveRing.stroke();
             }
         }
@@ -4393,6 +4351,29 @@ export class GameController extends Component {
                 }
             );
         }
+    }
+
+    private refreshSpeedButton(): void {
+        const iconKey: UIIconType =
+            this.speedMultiplier === 1 ? 'speed_1' : this.speedMultiplier === 2 ? 'speed_2' : 'speed_3';
+        if (this.speedBtnIconGfx) {
+            drawUIIcon(this.speedBtnIconGfx, iconKey, 46, '#FDE047');
+        }
+        if (this.speedBtnLabel) {
+            this.speedBtnLabel.string = `${this.speedMultiplier}×`;
+            this.speedBtnLabel.color = new Color().fromHEX(this.speedMultiplier > 1 ? '#FDE047' : '#E2E8F0');
+        }
+    }
+
+    private onSlotClick(slotIdx: number): void {
+        if (!this.session || this.session.finished || this.modalLayer.active) return;
+        if (slotIdx >= this.board.maxSlots) {
+            if (this.session.isTutorial) return;
+            AudioManager.playClick();
+            this.onUseProp('extra_slot');
+            return;
+        }
+        this.onMagnetSlotPick(slotIdx);
     }
 
     private onMagnetSlotPick(slotIdx: number): void {
@@ -4568,16 +4549,7 @@ export class GameController extends Component {
             this.propButtons.shuffle.badgeLabel.string = shufCount > 0 ? `${shufCount}` : '+';
             this.propButtons.shuffle.badgeLabel.color = new Color().fromHEX(shufCount > 0 ? '#7DD3FC' : '#FEF08A');
         }
-        const slotCount = gs.getPropCount('extra_slot');
-        if (this.propButtons.extra_slot) {
-            if (this.board.maxSlots >= MAX_DOCK_SLOTS) {
-                this.propButtons.extra_slot.badgeLabel.string = '满';
-                this.propButtons.extra_slot.badgeLabel.color = new Color().fromHEX('#94A3B8');
-            } else {
-                this.propButtons.extra_slot.badgeLabel.string = slotCount > 0 ? `${slotCount}` : '+';
-                this.propButtons.extra_slot.badgeLabel.color = new Color().fromHEX(slotCount > 0 ? '#E9D5FF' : '#FEF08A');
-            }
-        }
+        this.refreshSpeedButton();
         const magCount = gs.getPropCount('magnet');
         if (this.propButtons.magnet) {
             this.propButtons.magnet.badgeLabel.string = this.magnetSelectMode ? '×' : magCount > 0 ? `${magCount}` : '+';
@@ -4598,29 +4570,42 @@ export class GameController extends Component {
             this.animTime
         );
 
-        const slotW =
-            this.board.maxSlots <= 3
-                ? 146
-                : this.board.maxSlots === 4
-                    ? 140
-                    : this.board.maxSlots === 5
-                        ? 122
-                        : 104;
-        const slotFontSize = this.board.maxSlots >= 6 ? 19 : 22;
+        const slotW = 104;
+        const slotFontSize = 19;
+        const extraStock = GameState.instance.getPropCount('extra_slot');
+        const isTutorial = Boolean(this.session?.isTutorial);
         for (let i = 0; i < this.slotLabels.length; i++) {
             const lb = this.slotLabels[i];
             const hit = this.slotHitButtons[i];
-            const bot = i < this.board.maxSlots ? this.board.slots[i] : null;
+            const pos = this.board.getSlotWorldPos(i, this.dockY);
+
+            if (i >= this.board.maxSlots) {
+                lb.node.active = !isTutorial;
+                lb.fontSize = 14;
+                lb.node.setPosition(pos.x, pos.y - 22);
+                lb.string = extraStock > 0 ? '解锁' : '广告解锁';
+                lb.color = new Color().fromHEX(extraStock > 0 ? '#E9D5FF' : '#FDE047');
+
+                if (hit) {
+                    const tf = hit.getComponent(UITransform);
+                    if (tf) tf.setContentSize(slotW + 4, 82);
+                    hit.setPosition(pos.x, pos.y);
+                    hit.active = !isTutorial;
+                }
+                continue;
+            }
+
+            const bot = this.board.slots[i];
             if (bot) {
-                const pos = this.board.getSlotWorldPos(i, this.dockY);
                 lb.node.active = true;
                 lb.fontSize = slotFontSize;
                 lb.node.setPosition(pos.x, pos.y - 20);
                 lb.string = `×${bot.remaining}`;
+                lb.color = new Color().fromHEX(Colors.textMain);
 
                 if (hit) {
                     const tf = hit.getComponent(UITransform);
-                    if (tf) tf.setContentSize(slotW + 8, 84);
+                    if (tf) tf.setContentSize(slotW + 4, 82);
                     hit.setPosition(pos.x, pos.y);
                     hit.active = this.magnetSelectMode && bot.dispatchLeft > 0;
                 }
@@ -5297,15 +5282,40 @@ export class GameController extends Component {
         }
 
         if (GameState.instance.phase === 'playing' && this.session) {
+            const showQuickHome = !this.session.isTutorial && this.router.needsQuickHome();
+            const btnW = showQuickHome ? 152 : 210;
+            const btnFont = showQuickHome ? 20 : 22;
+            const btnH = showQuickHome ? 62 : 64;
+
+            if (showQuickHome) {
+                createButton(
+                    'SettingsHomeBtn',
+                    panel,
+                    '返回首页',
+                    btnW,
+                    btnH,
+                    '#0D1736E6',
+                    Colors.textMain,
+                    btnFont,
+                    () => {
+                        this.closeModal();
+                        void this.settleBattleFailedIfNeeded(true).finally(() => this.navigateHome());
+                    },
+                    Colors.secondary,
+                    'btn_secondary',
+                    'home'
+                ).node.setPosition(-168, -172);
+            }
+
             createButton(
                 'SettingsRestartBtn',
                 panel,
                 '重开本关',
-                210,
-                64,
+                btnW,
+                btnH,
                 '#18305E',
                 Colors.textMain,
-                22,
+                btnFont,
                 () => {
                     if (!this.session) return;
                     if (this.session.mode === 'endless') {
@@ -5317,22 +5327,22 @@ export class GameController extends Component {
                 Colors.secondary,
                 'btn_secondary',
                 'replay'
-            ).node.setPosition(-120, -172);
+            ).node.setPosition(showQuickHome ? 0 : -120, -172);
 
             createButton(
                 'SettingsResumeBtn',
                 panel,
                 '继续游戏',
-                210,
-                64,
+                btnW,
+                btnH,
                 Colors.primary,
                 Colors.textMain,
-                22,
+                btnFont,
                 () => this.closeModal(),
                 '#FFD08A',
                 'btn_primary',
                 'play'
-            ).node.setPosition(120, -172);
+            ).node.setPosition(showQuickHome ? 168 : 120, -172);
         } else {
             createButton(
                 'SettingsDoneBtn',
