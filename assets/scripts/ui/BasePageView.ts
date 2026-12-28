@@ -166,19 +166,19 @@ export class BasePageView {
         }).node.setPosition(-this.fullWidth / 2 + 56, this.capsuleBarY);
 
         // 右上角（避让胶囊下方）精简资源条
-        const resBarY = this.capsuleBarY - 66;
-        const resBar = createUINode('BaseResBar', this.root, 672, 46);
+        const resBarY = this.capsuleBarY - 68;
+        const resBar = createUINode('BaseResBar', this.root, 672, 52);
         resBar.setPosition(0, resBarY);
-        drawRoundRect(resBar, 672, 46, 14, '#0E1B3EE6', '#38BDF8', 1.6);
+        drawRoundRect(resBar, 672, 52, 14, '#0E1B3EE6', '#38BDF8', 1.6);
         const staminaTxt = `⚡ ${gs.getLiveStamina()} / ${gs.staminaMax}`;
         const coresTxt = `晶核 ${gs.cores}`;
-        const sLbl = createLabel('BaseResStam', resBar, staminaTxt, 19, '#FDE047', true, 260, 30);
+        const sLbl = createLabel('BaseResStam', resBar, staminaTxt, 22, '#FDE047', true, 260, 34);
         sLbl.node.setPosition(-160, 0);
-        const cLbl = createLabel('BaseResCore', resBar, coresTxt, 19, '#E0F2FE', true, 260, 30);
+        const cLbl = createLabel('BaseResCore', resBar, coresTxt, 22, '#E0F2FE', true, 260, 34);
         cLbl.node.setPosition(160, 0);
 
         // 页内 2 子标签
-        const tabY = resBarY - 58;
+        const tabY = resBarY - 62;
         const readyCraftCount = (gs.getBuildingState('research_lab')?.readyCraftCount || 0)
             + (gs.getBuildingState('supply_workshop')?.readyCraftCount || 0);
         const tabDefs: Array<{ key: BaseSubTab; label: string }> = [
@@ -192,10 +192,10 @@ export class BasePageView {
                 this.root,
                 t.label,
                 326,
-                52,
+                56,
                 active ? '#1E3A8A' : '#0F1C3D',
                 active ? '#FEF08A' : Colors.textSub,
-                20,
+                22,
                 () => {
                     if (this.activeTab !== t.key) {
                         this.activeTab = t.key;
@@ -249,7 +249,7 @@ export class BasePageView {
         const capped = Boolean(coreState?.pendingYield?.capped);
         const canClaim = pendingCores > 0 || pendingPacks > 0;
 
-        const yieldH = 112;
+        const yieldH = 124;
         const yieldCard = createUINode('EnergyYieldCard', content, cardW, yieldH);
         yieldCard.setPosition(0, yCursor - yieldH / 2);
         drawRoundRect(yieldCard, cardW, yieldH, 18, '#12244CF2', canClaim ? '#FDE047' : '#38BDF8', canClaim ? 2.4 : 1.6);
@@ -258,37 +258,37 @@ export class BasePageView {
             'YieldTitle',
             yieldCard,
             `中央能源核心 · 离线产出${capped ? '（已达 12h 上限）' : ''}`,
-            18,
+            21,
             '#FDE047',
             true,
-            430,
-            26
+            440,
+            30
         );
         yTitle.horizontalAlign = Label.HorizontalAlign.LEFT;
-        yTitle.node.setPosition(-96, 24);
+        yTitle.node.setPosition(-92, 26);
 
         const ySub = createLabel(
             'YieldSub',
             yieldCard,
             `待领取：${pendingCores} 晶核  ·  ${pendingPacks} 小型能量包`,
-            20,
+            23,
             Colors.textMain,
             true,
-            430,
-            32
+            440,
+            34
         );
         ySub.horizontalAlign = Label.HorizontalAlign.LEFT;
-        ySub.node.setPosition(-96, -16);
+        ySub.node.setPosition(-92, -18);
 
         createButton(
             'ClaimEnergyYieldBtn',
             yieldCard,
             canClaim ? '领取产出' : '暂未积累',
-            154,
-            56,
+            160,
+            60,
             canClaim ? Colors.warning : Colors.slotEmpty,
             canClaim ? '#1E1B18' : Colors.textSub,
-            19,
+            21,
             () => {
                 if (!canClaim || this.busy) {
                     if (!canClaim) this.callbacks.onShowToast('能源核心正在积蓄中，稍后再来领取');
@@ -319,7 +319,7 @@ export class BasePageView {
             const isMax = lv >= def.maxLevel;
             const nextCfg = def.levels.find((l) => l.level === lv + 1);
             const matCosts = nextCfg?.upgradeMaterials || [];
-            const cardH = matCosts.length > 0 && !isMax ? 196 : 156;
+            const cardH = matCosts.length > 0 && !isMax ? 228 : 180;
 
             const card = createUINode(`BaseBld_${def.id}`, content, cardW, cardH);
             card.setPosition(0, yCursor - cardH / 2);
@@ -329,53 +329,53 @@ export class BasePageView {
                 `BldTitle_${def.id}`,
                 card,
                 `${def.name}  Lv.${lv}/${def.maxLevel}`,
-                21,
+                24,
                 locked ? Colors.textSub : Colors.textMain,
                 true,
-                420,
-                30
+                436,
+                34
             );
             title.horizontalAlign = Label.HorizontalAlign.LEFT;
-            title.node.setPosition(-102, cardH / 2 - 28);
+            title.node.setPosition(-96, cardH / 2 - 30);
 
             const desc = createLabel(
                 `BldDesc_${def.id}`,
                 card,
                 locked ? def.unlockDescription : def.description,
-                15,
+                18,
                 '#BAE6FD',
                 false,
-                440,
-                40,
+                444,
+                50,
                 true
             );
             desc.horizontalAlign = Label.HorizontalAlign.LEFT;
-            desc.node.setPosition(-92, cardH / 2 - 66);
+            desc.node.setPosition(-92, cardH / 2 - 78);
 
             // 下一级属性预告
             const curCfg = def.levels.find((l) => l.level === lv);
             const bonusText = this.formatBuildingEffect(def.id, curCfg, nextCfg);
             if (bonusText) {
-                const effLbl = createLabel(`BldEff_${def.id}`, card, bonusText, 14, '#6EE7B7', true, 440, 24);
+                const effLbl = createLabel(`BldEff_${def.id}`, card, bonusText, 17, '#6EE7B7', true, 444, 28);
                 effLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
-                effLbl.node.setPosition(-92, cardH / 2 - 102);
+                effLbl.node.setPosition(-92, cardH / 2 - 122);
             }
 
             // 材料需求芯片（点击缺口可直达对应掉落关卡）
             if (!isMax && matCosts.length > 0) {
-                let chipX = -310;
-                const chipY = -cardH / 2 + 32;
+                let chipX = -312;
+                const chipY = -cardH / 2 + 36;
                 for (const mc of matCosts) {
                     const matDef = getMaterialDef(mc.itemId);
                     const owned = gs.getMaterialCount(mc.itemId);
                     const enough = owned >= mc.quantity;
-                    const chipW = 204;
-                    const chip = createUINode(`MatChip_${def.id}_${mc.itemId}`, card, chipW, 38);
+                    const chipW = 212;
+                    const chip = createUINode(`MatChip_${def.id}_${mc.itemId}`, card, chipW, 44);
                     chip.setPosition(chipX + chipW / 2, chipY);
                     drawRoundRect(
                         chip,
                         chipW,
-                        38,
+                        44,
                         10,
                         '#09132CF2',
                         enough ? '#34D399' : '#FB7185',
@@ -386,11 +386,11 @@ export class BasePageView {
                         `MatTxt_${mc.itemId}`,
                         chip,
                         `${mName} ${owned}/${mc.quantity}`,
-                        13,
+                        16,
                         enough ? '#6EE7B7' : '#FDA4AF',
                         true,
                         chipW - 14,
-                        24
+                        28
                     );
                     const btn = chip.addComponent(Button);
                     btn.transition = Button.Transition.SCALE;
@@ -416,11 +416,11 @@ export class BasePageView {
                 `BldUpg_${def.id}`,
                 card,
                 btnTxt,
-                148,
-                68,
+                152,
+                74,
                 canUpg ? Colors.primary : Colors.slotEmpty,
                 Colors.textMain,
-                16,
+                19,
                 () => {
                     if (!canUpg || this.busy) {
                         this.callbacks.onShowToast(isMax ? '已达到最高等级' : def.unlockDescription);
@@ -446,22 +446,22 @@ export class BasePageView {
         }
 
         // 3) 4 栋预留建筑预览区
-        const headerLbl = createLabel('ReservedHeader', content, '—— 远期规划建筑 ——', 15, Colors.textSub, true, 400, 26);
-        headerLbl.node.setPosition(0, yCursor - 18);
-        yCursor -= 40;
+        const headerLbl = createLabel('ReservedHeader', content, '—— 远期规划建筑 ——', 18, Colors.textSub, true, 440, 30);
+        headerLbl.node.setPosition(0, yCursor - 20);
+        yCursor -= 44;
 
         for (let i = 0; i < RESERVED_BUILDINGS.length; i += 2) {
             for (let j = 0; j < 2; j++) {
                 const info = RESERVED_BUILDINGS[i + j];
                 if (!info) continue;
                 const rx = (j === 0 ? -1 : 1) * 168;
-                const rCard = createUINode(`ResBld_${i + j}`, content, 322, 82);
-                rCard.setPosition(rx, yCursor - 41);
-                drawRoundRect(rCard, 322, 82, 14, '#0B1633CC', '#334155', 1.2);
-                createLabel(`ResTitle_${i + j}`, rCard, info.name, 16, '#94A3B8', true, 290, 24).node.setPosition(0, 14);
-                createLabel(`ResDesc_${i + j}`, rCard, info.desc, 12, '#64748B', false, 296, 32, true).node.setPosition(0, -16);
+                const rCard = createUINode(`ResBld_${i + j}`, content, 322, 98);
+                rCard.setPosition(rx, yCursor - 49);
+                drawRoundRect(rCard, 322, 98, 14, '#0B1633CC', '#334155', 1.2);
+                createLabel(`ResTitle_${i + j}`, rCard, info.name, 19, '#94A3B8', true, 290, 28).node.setPosition(0, 20);
+                createLabel(`ResDesc_${i + j}`, rCard, info.desc, 15, '#64748B', false, 296, 40, true).node.setPosition(0, -18);
             }
-            yCursor -= 94;
+            yCursor -= 110;
         }
 
         const totalH = Math.max(viewH, Math.abs(yCursor) + 24);
@@ -504,23 +504,23 @@ export class BasePageView {
             }
         }
 
-        const qTitle = createLabel('CraftQueueTitle', content, `生产队列（${queueEntries.length}）`, 18, '#FDE047', true, 640, 28);
+        const qTitle = createLabel('CraftQueueTitle', content, `生产队列（${queueEntries.length}）`, 21, '#FDE047', true, 640, 32);
         qTitle.horizontalAlign = Label.HorizontalAlign.LEFT;
-        qTitle.node.setPosition(0, yCursor - 14);
-        yCursor -= 34;
+        qTitle.node.setPosition(0, yCursor - 16);
+        yCursor -= 38;
 
         if (queueEntries.length === 0) {
-            const emptyCard = createUINode('CraftQueueEmpty', content, cardW, 74);
-            emptyCard.setPosition(0, yCursor - 37);
-            drawRoundRect(emptyCard, cardW, 74, 14, '#0D1938DD', '#334155', 1.2);
-            createLabel('EmptyTxt', emptyCard, '当前暂无进行中的制造任务，从下方选择配方开始生产。', 15, Colors.textSub, false, 620, 32);
-            yCursor -= 88;
+            const emptyCard = createUINode('CraftQueueEmpty', content, cardW, 84);
+            emptyCard.setPosition(0, yCursor - 42);
+            drawRoundRect(emptyCard, cardW, 84, 14, '#0D1938DD', '#334155', 1.2);
+            createLabel('EmptyTxt', emptyCard, '当前暂无进行中的制造任务，从下方选择配方开始生产。', 18, Colors.textSub, false, 620, 44, true);
+            yCursor -= 98;
         } else {
             for (const item of queueEntries) {
                 const finishMs = Date.parse(item.entry.finishAt);
                 const remSec = Math.max(0, Math.ceil((finishMs - nowMs) / 1000));
                 const ready = remSec <= 0;
-                const rowH = 92;
+                const rowH = 108;
                 const card = createUINode(`QEntry_${item.entry.id}`, content, cardW, rowH);
                 card.setPosition(0, yCursor - rowH / 2);
                 drawRoundRect(card, cardW, rowH, 16, '#12244CF2', ready ? '#6EE7B7' : '#38BDF8', ready ? 2.2 : 1.5);
@@ -530,37 +530,37 @@ export class BasePageView {
                     `QOut_${item.entry.id}`,
                     card,
                     `[${item.buildingName}] ${outName} ×${item.entry.output.quantity}`,
-                    18,
+                    21,
                     Colors.textMain,
                     true,
-                    420,
-                    26
+                    430,
+                    30
                 );
                 tLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
-                tLbl.node.setPosition(-102, 16);
+                tLbl.node.setPosition(-96, 18);
 
                 const cdLbl = createLabel(
                     `QCd_${item.entry.id}`,
                     card,
                     ready ? '已完成，可免费领取' : `剩余 ${ServerClock.formatCountdown(remSec)}`,
-                    15,
+                    18,
                     ready ? '#6EE7B7' : '#93C5FD',
                     true,
-                    420,
-                    24
+                    430,
+                    28
                 );
                 cdLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
-                cdLbl.node.setPosition(-102, -16);
+                cdLbl.node.setPosition(-96, -20);
 
                 const btn = createButton(
                     `QClaim_${item.entry.id}`,
                     card,
                     ready ? '免费领取' : '晶核加速',
-                    150,
-                    50,
+                    152,
+                    56,
                     ready ? Colors.success : Colors.warning,
                     ready ? Colors.textMain : '#1E1B18',
-                    17,
+                    19,
                     () => {
                         if (this.busy) return;
                         this.busy = true;
@@ -604,15 +604,15 @@ export class BasePageView {
                 `CraftSec_${sec.id}`,
                 content,
                 `${sec.title}（建筑 Lv.${bLv}）`,
-                18,
+                21,
                 '#38BDF8',
                 true,
                 640,
-                28
+                32
             );
             sLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
-            sLbl.node.setPosition(0, yCursor - 14);
-            yCursor -= 34;
+            sLbl.node.setPosition(0, yCursor - 16);
+            yCursor -= 38;
 
             const recipes = getRecipesByBuilding(sec.id);
             for (const r of recipes) {
@@ -622,25 +622,25 @@ export class BasePageView {
                 const outMat = r.output.itemType === 'material' ? getMaterialDef(r.output.itemId) : undefined;
                 const accent = outMat ? getQualityColor(outMat.quality) : '#7DD3FC';
 
-                const rowH = 120;
+                const rowH = 140;
                 const card = createUINode(`Recipe_${r.id}`, content, cardW, rowH);
                 card.setPosition(0, yCursor - rowH / 2);
                 drawRoundRect(card, cardW, rowH, 16, '#101E42F0', bLocked ? '#475569' : accent, bLocked ? 1.2 : 1.6);
 
                 const durMin = Math.max(1, Math.round(r.durationSeconds / 60));
-                const limitTag = r.dailyLimit > 0 ? `  · 今日 ${usedToday}/${r.dailyLimit}` : '';
-                const rTitle = createLabel(`RT_${r.id}`, card, `${r.name}（${durMin}分钟${limitTag}）`, 18, bLocked ? Colors.textSub : accent, true, 436, 26);
+                const limitTag = r.dailyLimit > 0 ? ` · 今日 ${usedToday}/${r.dailyLimit}` : '';
+                const rTitle = createLabel(`RT_${r.id}`, card, `${r.name}（${durMin}分钟${limitTag}）`, 20, bLocked ? Colors.textSub : accent, true, 444, 30);
                 rTitle.horizontalAlign = Label.HorizontalAlign.LEFT;
-                rTitle.node.setPosition(-94, 28);
+                rTitle.node.setPosition(-90, 32);
 
                 const costParts = [`${r.costCores} 晶核`];
                 for (const cm of r.costMaterials) {
                     const owned = gs.getMaterialCount(cm.itemId);
                     costParts.push(`${getItemDisplayName(cm.itemType, cm.itemId)} ${owned}/${cm.quantity}`);
                 }
-                const costLbl = createLabel(`RC_${r.id}`, card, `消耗：${costParts.join(' · ')}`, 14, '#CBD5E1', false, 444, 42, true);
+                const costLbl = createLabel(`RC_${r.id}`, card, `消耗：${costParts.join(' · ')}`, 17, '#CBD5E1', false, 444, 52, true);
                 costLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
-                costLbl.node.setPosition(-90, -16);
+                costLbl.node.setPosition(-90, -20);
 
                 const canStart = !bLocked && !limitHit;
                 const btnText = bLocked ? `需 Lv.${r.minBuildingLevel}` : limitHit ? '今日已满' : '开始制造';
@@ -648,11 +648,11 @@ export class BasePageView {
                     `StartCraft_${r.id}`,
                     card,
                     btnText,
-                    146,
-                    52,
+                    150,
+                    58,
                     canStart ? Colors.primary : Colors.slotEmpty,
                     Colors.textMain,
-                    16,
+                    18,
                     () => {
                         if (!canStart || this.busy) {
                             this.callbacks.onShowToast(bLocked ? `请先将${sec.id === 'research_lab' ? '能源研究站' : '战术补给工坊'}升至 Lv.${r.minBuildingLevel}` : '今日制造次数已达上限');

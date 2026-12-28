@@ -99,7 +99,7 @@ export class WarehousePageView {
         }).node.setPosition(-this.fullWidth / 2 + 56, this.capsuleBarY);
 
         // 页内 3 子标签
-        const tabY = this.capsuleBarY - 68;
+        const tabY = this.capsuleBarY - 70;
         const tabs: Array<{ key: WarehouseSubTab; label: string }> = [
             { key: 'materials', label: '战略材料' },
             { key: 'stamina', label: '能量与加速' },
@@ -112,10 +112,10 @@ export class WarehousePageView {
                 this.root,
                 t.label,
                 214,
-                50,
+                56,
                 active ? '#064E3B' : '#0F1C3D',
                 active ? '#6EE7B7' : Colors.textSub,
-                18,
+                21,
                 () => {
                     if (this.activeTab !== t.key) {
                         this.activeTab = t.key;
@@ -141,7 +141,7 @@ export class WarehousePageView {
 
     private buildMaterialsTab(viewTop: number, viewBottom: number): void {
         const gs = GameState.instance;
-        const detailH = 212;
+        const detailH = 246;
         const listBottom = viewBottom + detailH + 14;
         const viewW = 684;
         const viewH = Math.max(280, Math.floor(viewTop - listBottom));
@@ -165,7 +165,7 @@ export class WarehousePageView {
 
         const cols = 3;
         const cardW = 208;
-        const cardH = 128;
+        const cardH = 148;
         const gap = 14;
         V2_MATERIALS.forEach((mat, idx) => {
             const r = Math.floor(idx / cols);
@@ -188,10 +188,10 @@ export class WarehousePageView {
                 selected ? 3.0 : 1.6
             );
 
-            createLabel(`QTag_${mat.id}`, card, getQualityLabel(mat.quality), 13, qCol, true, cardW - 18, 20).node.setPosition(0, 42);
-            createLabel(`Name_${mat.id}`, card, mat.name, 17, Colors.textMain, true, cardW - 16, 26).node.setPosition(0, 14);
-            createLabel(`Qty_${mat.id}`, card, `拥有 ${qty}`, 22, qty > 0 ? '#FEF08A' : '#64748B', true, cardW - 16, 30).node.setPosition(0, -18);
-            createLabel(`Drop_${mat.id}`, card, `第 ${mat.dropLevels.join('/')} 关`, 12, Colors.textSub, false, cardW - 16, 18).node.setPosition(0, -46);
+            createLabel(`QTag_${mat.id}`, card, getQualityLabel(mat.quality), 16, qCol, true, cardW - 16, 24).node.setPosition(0, 50);
+            createLabel(`Name_${mat.id}`, card, mat.name, 20, Colors.textMain, true, cardW - 14, 28).node.setPosition(0, 18);
+            createLabel(`Qty_${mat.id}`, card, `拥有 ${qty}`, 24, qty > 0 ? '#FEF08A' : '#64748B', true, cardW - 14, 32).node.setPosition(0, -18);
+            createLabel(`Drop_${mat.id}`, card, `第 ${mat.dropLevels.join('/')} 关`, 15, Colors.textSub, false, cardW - 14, 22).node.setPosition(0, -52);
 
             const btn = card.addComponent(Button);
             btn.transition = Button.Transition.SCALE;
@@ -223,41 +223,41 @@ export class WarehousePageView {
         detail.setPosition(0, viewBottom + detailH / 2);
         drawRoundRect(detail, 668, detailH, 20, '#102046F8', qCol, 2.2);
 
-        const dTitle = createLabel('DetailTitle', detail, `${getQualityLabel(mat.quality)} · ${mat.name}（持有 ${gs.getMaterialCount(mat.id)}）`, 22, qCol, true, 460, 32);
+        const dTitle = createLabel('DetailTitle', detail, `${getQualityLabel(mat.quality)} · ${mat.name}（持有 ${gs.getMaterialCount(mat.id)}）`, 24, qCol, true, 620, 34);
         dTitle.horizontalAlign = Label.HorizontalAlign.LEFT;
-        dTitle.node.setPosition(-82, 70);
+        dTitle.node.setPosition(0, 84);
 
-        const dDesc = createLabel('DetailDesc', detail, mat.description, 15, Colors.textSub, false, 620, 40, true);
+        const dDesc = createLabel('DetailDesc', detail, mat.description, 18, Colors.textSub, false, 620, 48, true);
         dDesc.horizontalAlign = Label.HorizontalAlign.LEFT;
-        dDesc.node.setPosition(0, 30);
+        dDesc.node.setPosition(0, 34);
 
-        const dSrc = createLabel('DetailSrc', detail, `掉落出处：${sceneNames}（第 ${mat.dropLevels.join(' / ')} 关）`, 15, '#BAE6FD', true, 440, 26);
+        const dSrc = createLabel('DetailSrc', detail, `掉落出处：${sceneNames}（第 ${mat.dropLevels.join('/')} 关）`, 18, '#BAE6FD', true, 456, 30);
         dSrc.horizontalAlign = Label.HorizontalAlign.LEFT;
-        dSrc.node.setPosition(-92, -16);
+        dSrc.node.setPosition(-84, -22);
 
         const dPity = createLabel(
             'DetailPity',
             detail,
-            `第 ${firstLv} 关当前保底：连空 ${missCount} 次 · 下把掉率 ${nextChancePct}%（最多 ${guaranteedIn} 把必出）`,
-            14,
+            `第 ${firstLv} 关保底：连空 ${missCount} 次 · 下把 ${nextChancePct}%（${guaranteedIn} 把内必出）`,
+            16,
             '#6EE7B7',
             true,
             456,
-            34,
+            44,
             true
         );
         dPity.horizontalAlign = Label.HorizontalAlign.LEFT;
-        dPity.node.setPosition(-84, -58);
+        dPity.node.setPosition(-84, -70);
 
         createButton(
             'WhGoFarmBtn',
             detail,
             '前往刷关',
-            156,
-            64,
+            160,
+            68,
             Colors.primary,
             Colors.textMain,
-            19,
+            21,
             () => this.callbacks.onJumpToScene(firstSceneId),
             '#FFD08A',
             'btn_primary'
@@ -289,51 +289,51 @@ export class WarehousePageView {
         const cardW = 660;
         let yCursor = -12;
 
-        // 1) 当前体力状态
+        // 1) 当前能量状态
         const live = gs.getLiveStamina();
         const max = gs.staminaMax;
         const sec = gs.getNextStaminaRegenSec();
-        const statusCard = createUINode('WhStamStatus', content, cardW, 108);
-        statusCard.setPosition(0, yCursor - 54);
-        drawRoundRect(statusCard, cardW, 108, 18, '#12244CF5', '#FDE047', 2);
-        createLabel('StamLive', statusCard, `⚡ 当前能量 ${live} / ${max}`, 26, '#FDE047', true, 560, 38).node.setPosition(0, 16);
+        const statusCard = createUINode('WhStamStatus', content, cardW, 118);
+        statusCard.setPosition(0, yCursor - 59);
+        drawRoundRect(statusCard, cardW, 118, 18, '#12244CF5', '#FDE047', 2);
+        createLabel('StamLive', statusCard, `⚡ 当前能量 ${live} / ${max}`, 28, '#FDE047', true, 560, 40).node.setPosition(0, 20);
         createLabel(
             'StamRegen',
             statusCard,
             sec > 0 ? `下次自然恢复 +1：${ServerClock.formatCountdown(sec)}` : '当前能量已充沛，可随时挑战星域关卡',
-            16,
+            18,
             '#BAE6FD',
             false,
             580,
-            26
+            28
         ).node.setPosition(0, -24);
-        yCursor -= 122;
+        yCursor -= 132;
 
-        // 2) 体力包
+        // 2) 能量包
         const packIds: StaminaPackId[] = ['stamina_pack_small', 'stamina_pack_medium'];
         for (const pid of packIds) {
             const def = V2_STAMINA_PACKS[pid];
             const cnt = gs.getStaminaPackCount(pid);
-            const card = createUINode(`WhPack_${pid}`, content, cardW, 114);
-            card.setPosition(0, yCursor - 57);
-            drawRoundRect(card, cardW, 114, 16, '#101E42F0', cnt > 0 ? '#34D399' : Colors.cardBorder, 1.8);
+            const card = createUINode(`WhPack_${pid}`, content, cardW, 130);
+            card.setPosition(0, yCursor - 65);
+            drawRoundRect(card, cardW, 130, 16, '#101E42F0', cnt > 0 ? '#34D399' : Colors.cardBorder, 1.8);
 
-            const tLbl = createLabel(`PT_${pid}`, card, `${def.name}（持有 ${cnt}）`, 20, Colors.textMain, true, 420, 28);
+            const tLbl = createLabel(`PT_${pid}`, card, `${def.name}（持有 ${cnt}）`, 22, Colors.textMain, true, 434, 32);
             tLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
-            tLbl.node.setPosition(-102, 20);
-            const dLbl = createLabel(`PD_${pid}`, card, def.description, 15, Colors.textSub, false, 430, 34, true);
+            tLbl.node.setPosition(-96, 24);
+            const dLbl = createLabel(`PD_${pid}`, card, def.description, 18, Colors.textSub, false, 436, 44, true);
             dLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
-            dLbl.node.setPosition(-96, -18);
+            dLbl.node.setPosition(-94, -20);
 
             createButton(
                 `UsePack_${pid}`,
                 card,
                 cnt > 0 ? `使用 +${def.staminaAmount}` : '暂无库存',
-                154,
-                56,
+                156,
+                60,
                 cnt > 0 ? Colors.success : Colors.slotEmpty,
                 Colors.textMain,
-                18,
+                20,
                 () => {
                     if (cnt <= 0 || this.busy) {
                         if (cnt <= 0) this.callbacks.onShowToast('可通过能源核心离线产出或任务获取');
@@ -356,26 +356,26 @@ export class WarehousePageView {
             yCursor -= 126;
         }
 
-        // 3) 激励视频恢复 +15 体力
+        // 3) 激励视频恢复 +15 能量
         const quota = gs.checkAdQuota('stamina_refill');
-        const adCard = createUINode('WhAdStamina', content, cardW, 114);
-        adCard.setPosition(0, yCursor - 57);
-        drawRoundRect(adCard, cardW, 114, 16, '#1B2550F2', '#F59E0B', 2);
-        const at = createLabel('AdStamT', adCard, `紧急能量补给（今日余 ${quota.remaining}/${quota.dailyLimit}）`, 20, '#FDE047', true, 420, 28);
+        const adCard = createUINode('WhAdStamina', content, cardW, 130);
+        adCard.setPosition(0, yCursor - 65);
+        drawRoundRect(adCard, cardW, 130, 16, '#1B2550F2', '#F59E0B', 2);
+        const at = createLabel('AdStamT', adCard, `紧急能量补给（今日余 ${quota.remaining}/${quota.dailyLimit}）`, 22, '#FDE047', true, 434, 32);
         at.horizontalAlign = Label.HorizontalAlign.LEFT;
-        at.node.setPosition(-102, 20);
-        const ad = createLabel('AdStamD', adCard, '完整观看激励视频后立即恢复 15 点能量。', 15, Colors.textSub, false, 430, 34, true);
+        at.node.setPosition(-96, 24);
+        const ad = createLabel('AdStamD', adCard, '完整观看激励视频后立即恢复 15 点能量。', 18, Colors.textSub, false, 436, 44, true);
         ad.horizontalAlign = Label.HorizontalAlign.LEFT;
-        ad.node.setPosition(-96, -18);
+        ad.node.setPosition(-94, -20);
         createButton(
             'WhAdStamBtn',
             adCard,
             `${AdService.getActionTag()} +15`,
-            154,
-            56,
+            156,
+            60,
             Colors.primary,
             Colors.textMain,
-            19,
+            21,
             () => {
                 const q = gs.checkAdQuota('stamina_refill');
                 if (!q.ok) {
@@ -412,16 +412,16 @@ export class WarehousePageView {
         for (const bid of boosterIds) {
             const def = V2_BOOSTERS[bid];
             const cnt = gs.getBoosterCount(bid);
-            const card = createUINode(`WhBooster_${bid}`, content, cardW, 102);
-            card.setPosition(0, yCursor - 51);
-            drawRoundRect(card, cardW, 102, 16, '#0E1C3DED', '#38BDF8', 1.4);
-            const bt = createLabel(`BT_${bid}`, card, `${def.name}（持有 ${cnt}）`, 19, '#7DD3FC', true, 590, 26);
+            const card = createUINode(`WhBooster_${bid}`, content, cardW, 118);
+            card.setPosition(0, yCursor - 59);
+            drawRoundRect(card, cardW, 118, 16, '#0E1C3DED', '#38BDF8', 1.4);
+            const bt = createLabel(`BT_${bid}`, card, `${def.name}（持有 ${cnt}）`, 22, '#7DD3FC', true, 600, 30);
             bt.horizontalAlign = Label.HorizontalAlign.LEFT;
-            bt.node.setPosition(-16, 18);
-            const bd = createLabel(`BD_${bid}`, card, def.description, 14, Colors.textSub, false, 610, 38, true);
+            bt.node.setPosition(-10, 22);
+            const bd = createLabel(`BD_${bid}`, card, def.description, 17, Colors.textSub, false, 610, 48, true);
             bd.horizontalAlign = Label.HorizontalAlign.LEFT;
-            bd.node.setPosition(-6, -18);
-            yCursor -= 114;
+            bd.node.setPosition(-5, -20);
+            yCursor -= 130;
         }
 
         content.getComponent(UITransform)!.setContentSize(viewW, Math.max(viewH, Math.abs(yCursor) + 20));
@@ -467,27 +467,27 @@ export class WarehousePageView {
         for (const d of propDefs) {
             const cnt = gs.getPropCount(d.key);
             const quota = gs.checkAdQuota(d.adScene);
-            const card = createUINode(`WhProp_${d.key}`, content, cardW, 118);
-            card.setPosition(0, yCursor - 59);
-            drawRoundRect(card, cardW, 118, 16, '#101E42F0', d.color, 1.8);
+            const card = createUINode(`WhProp_${d.key}`, content, cardW, 134);
+            card.setPosition(0, yCursor - 67);
+            drawRoundRect(card, cardW, 134, 16, '#101E42F0', d.color, 1.8);
 
-            const pt = createLabel(`PTitle_${d.key}`, card, `${d.title}（持有 ${cnt} · 今日余 ${quota.remaining}/${quota.dailyLimit}）`, 19, d.color, true, 434, 28);
+            const pt = createLabel(`PTitle_${d.key}`, card, `${d.title}（持有 ${cnt} · 余 ${quota.remaining}/${quota.dailyLimit}）`, 21, d.color, true, 444, 30);
             pt.horizontalAlign = Label.HorizontalAlign.LEFT;
-            pt.node.setPosition(-96, 20);
+            pt.node.setPosition(-92, 24);
 
-            const pd = createLabel(`PDesc_${d.key}`, card, d.desc, 15, Colors.textSub, false, 436, 36, true);
+            const pd = createLabel(`PDesc_${d.key}`, card, d.desc, 18, Colors.textSub, false, 444, 46, true);
             pd.horizontalAlign = Label.HorizontalAlign.LEFT;
-            pd.node.setPosition(-94, -18);
+            pd.node.setPosition(-92, -20);
 
             createButton(
                 `WhClaim_${d.key}`,
                 card,
                 `${AdService.getActionTag()} +1`,
-                148,
-                56,
+                152,
+                60,
                 Colors.primary,
                 Colors.textMain,
-                19,
+                21,
                 () => {
                     const q = gs.checkAdQuota(d.adScene);
                     if (!q.ok) {
@@ -520,28 +520,28 @@ export class WarehousePageView {
                 'btn_primary'
             ).node.setPosition(232, 0);
 
-            yCursor -= 130;
+            yCursor -= 146;
         }
 
         // 探险图鉴入口卡
-        const codexCard = createUINode('WhCodexEntry', content, cardW, 114);
-        codexCard.setPosition(0, yCursor - 57);
-        drawRoundRect(codexCard, cardW, 114, 18, '#0D2736F4', '#6EE7B7', 2.2);
-        const ct = createLabel('CodexT', codexCard, '探险图鉴与玩法百科', 21, '#6EE7B7', true, 420, 30);
+        const codexCard = createUINode('WhCodexEntry', content, cardW, 128);
+        codexCard.setPosition(0, yCursor - 64);
+        drawRoundRect(codexCard, cardW, 128, 18, '#0D2736F4', '#6EE7B7', 2.2);
+        const ct = createLabel('CodexT', codexCard, '探险图鉴与玩法百科', 23, '#6EE7B7', true, 436, 32);
         ct.horizontalAlign = Label.HorizontalAlign.LEFT;
-        ct.node.setPosition(-102, 18);
-        const cd = createLabel('CodexD', codexCard, '查看晶核、机器人机制、关卡规则与已探索档案。', 15, Colors.textSub, false, 430, 34, true);
+        ct.node.setPosition(-94, 22);
+        const cd = createLabel('CodexD', codexCard, '查看晶核、机器人机制、关卡规则与已探索档案。', 18, Colors.textSub, false, 440, 44, true);
         cd.horizontalAlign = Label.HorizontalAlign.LEFT;
-        cd.node.setPosition(-96, -18);
+        cd.node.setPosition(-92, -20);
         createButton(
             'OpenCodexFromWhBtn',
             codexCard,
             '打开图鉴',
-            148,
-            56,
+            152,
+            60,
             Colors.success,
             Colors.textMain,
-            19,
+            21,
             () => this.callbacks.onOpenCodex(),
             '#6EE7B7',
             'btn_success'

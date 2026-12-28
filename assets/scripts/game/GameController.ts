@@ -821,8 +821,8 @@ export class GameController extends Component {
         const topRightEdge = this.fullWidth / 2 - this.capsuleRightMargin - 10;
         const availTopW = Math.max(300, topRightEdge - topLeftEdge);
 
-        const avatarSize = 60;
-        const topGap = availTopW < 380 ? 14 : 18;
+        const avatarSize = 78;
+        const topGap = availTopW < 380 ? 12 : 16;
         this.homeAvatarSize = avatarSize;
         this.homeAvatarCenterX = topLeftEdge + avatarSize / 2;
         this.homeAvatarCenterY = capsuleBarY;
@@ -836,11 +836,11 @@ export class GameController extends Component {
             fg.circle(0, 0, avatarSize / 2);
             fg.fill();
             fg.strokeColor = new Color().fromHEX(Colors.secondary);
-            fg.lineWidth = 2.5;
+            fg.lineWidth = 2.8;
             fg.circle(0, 0, avatarSize / 2 - 1.5);
             fg.stroke();
         });
-        const avatarMaskSize = 52;
+        const avatarMaskSize = 68;
         const avatarMaskNode = createUINode('HomeAvatarMask', avatarBtnNode, avatarMaskSize, avatarMaskSize);
         const avatarMask = avatarMaskNode.addComponent(Mask);
         avatarMask.type = Mask.Type.GRAPHICS_STENCIL;
@@ -856,9 +856,9 @@ export class GameController extends Component {
         afg.circle(0, 0, avatarMaskSize / 2);
         afg.fill();
         afg.fillColor = new Color().fromHEX('#7DD3FC');
-        afg.circle(0, 7, 8.5);
+        afg.circle(0, 9, 11);
         afg.fill();
-        afg.roundRect(-14, -22, 28, 18, 9);
+        afg.roundRect(-18, -28, 36, 24, 12);
         afg.fill();
         this.homeAvatarFallbackNode = avatarFallback;
 
@@ -871,7 +871,7 @@ export class GameController extends Component {
         const avatarRingNode = createUINode('HomeAvatarRing', avatarBtnNode, avatarSize, avatarSize);
         const arg = avatarRingNode.addComponent(Graphics);
         arg.strokeColor = new Color().fromHEX('#38BDF8');
-        arg.lineWidth = 2.2;
+        arg.lineWidth = 2.5;
         arg.circle(0, 0, avatarMaskSize / 2 + 1);
         arg.stroke();
 
@@ -950,78 +950,56 @@ export class GameController extends Component {
 
         this.layoutHomeTopResources();
 
-        // 右侧轻挂件：设置入口（胶囊栏下方）与榜单入口（设置图标正下方）
-        const sideX = this.fullWidth / 2 - 52;
-        const settingsSideNode = createUINode('HomeSettingsBtn', this.homeLayer, 68, 76);
-        settingsSideNode.setPosition(sideX, capsuleBarY - 86);
-        const settingsCircle = createUINode('HomeSettingsCircle', settingsSideNode, 52, 52);
-        settingsCircle.setPosition(0, 10);
-        UIKit.attachSkin(settingsCircle, 'home_btn_round', 52, 52, (fb) => {
-            const fg = fb.addComponent(Graphics);
-            fg.fillColor = new Color(13, 23, 54, 230);
-            fg.circle(0, 0, 26);
-            fg.fill();
-            fg.strokeColor = new Color().fromHEX(Colors.secondary);
-            fg.lineWidth = 2;
-            fg.circle(0, 0, 24.5);
-            fg.stroke();
-        });
-        this.bindHomeIcon(settingsCircle, 'HomeSettingsIcon', 'icon_settings', 28, 'settings', Colors.secondary);
-        createLabel('HomeSettingsLbl', settingsSideNode, '设置', 14, '#E0F2FE', true, 60, 20).node.setPosition(0, -25);
-        const sBtn = settingsSideNode.addComponent(Button);
-        sBtn.transition = Button.Transition.SCALE;
-        sBtn.zoomScale = 0.92;
-        settingsSideNode.on(Button.EventType.CLICK, () => {
-            AudioManager.playClick();
+        // 右侧垂直居中轻挂件栏（设置 / 榜单 / 故事，放大图标与按钮）
+        const sideX = this.fullWidth / 2 - 54;
+        const sideCenterY = 10;
+        const sidePitch = 108;
+        const buildSideBtn = (
+            name: string,
+            yPos: number,
+            iconKey: string,
+            fallbackIcon: UIIconType,
+            iconColor: string,
+            labelText: string,
+            onClick: () => void
+        ): void => {
+            const btnWrap = createUINode(name, this.homeLayer, 84, 96);
+            btnWrap.setPosition(sideX, yPos);
+            const circle = createUINode(`${name}Circle`, btnWrap, 68, 68);
+            circle.setPosition(0, 12);
+            UIKit.attachSkin(circle, 'home_btn_round', 68, 68, (fb) => {
+                const fg = fb.addComponent(Graphics);
+                fg.fillColor = new Color(13, 23, 54, 236);
+                fg.circle(0, 0, 34);
+                fg.fill();
+                fg.strokeColor = new Color().fromHEX(Colors.secondary);
+                fg.lineWidth = 2.4;
+                fg.circle(0, 0, 32.5);
+                fg.stroke();
+            });
+            this.bindHomeIcon(circle, `${name}Icon`, iconKey, 38, fallbackIcon, iconColor);
+            const lbl = createLabel(`${name}Lbl`, btnWrap, labelText, 18, '#E0F2FE', true, 76, 24);
+            lbl.enableShadow = true;
+            lbl.shadowColor = new Color(6, 14, 34, 235);
+            lbl.shadowOffset = new Vec2(0, -1.5);
+            lbl.shadowBlur = 3;
+            lbl.node.setPosition(0, -34);
+            const b = btnWrap.addComponent(Button);
+            b.transition = Button.Transition.SCALE;
+            b.zoomScale = 0.92;
+            btnWrap.on(Button.EventType.CLICK, () => {
+                AudioManager.playClick();
+                onClick();
+            });
+        };
+
+        buildSideBtn('HomeSettingsBtn', sideCenterY + sidePitch, 'icon_settings', 'settings', Colors.secondary, '设置', () => {
             this.showSettingsModal();
         });
-
-        const rankBadgeNode = createUINode('HomeRankSideBtn', this.homeLayer, 68, 76);
-        rankBadgeNode.setPosition(sideX, capsuleBarY - 172);
-        const rankCircle = createUINode('HomeRankCircle', rankBadgeNode, 52, 52);
-        rankCircle.setPosition(0, 10);
-        UIKit.attachSkin(rankCircle, 'home_btn_round', 52, 52, (fb) => {
-            const fg = fb.addComponent(Graphics);
-            fg.fillColor = new Color(13, 23, 54, 230);
-            fg.circle(0, 0, 26);
-            fg.fill();
-            fg.strokeColor = new Color().fromHEX(Colors.secondary);
-            fg.lineWidth = 2;
-            fg.circle(0, 0, 24.5);
-            fg.stroke();
-        });
-        this.bindHomeIcon(rankCircle, 'HomeRankIcon', 'icon_rank', 28, 'trophy', '#FDE047');
-        createLabel('HomeRankLbl', rankBadgeNode, '榜单', 14, '#E0F2FE', true, 60, 20).node.setPosition(0, -25);
-        const rSideBtn = rankBadgeNode.addComponent(Button);
-        rSideBtn.transition = Button.Transition.SCALE;
-        rSideBtn.zoomScale = 0.92;
-        rankBadgeNode.on(Button.EventType.CLICK, () => {
-            AudioManager.playClick();
+        buildSideBtn('HomeRankSideBtn', sideCenterY, 'icon_rank', 'trophy', '#FDE047', '榜单', () => {
             this.showRank();
         });
-
-        // 右侧轻挂件：背景故事入口（置于榜单图标正下方）
-        const storyBadgeNode = createUINode('HomeStorySideBtn', this.homeLayer, 68, 76);
-        storyBadgeNode.setPosition(sideX, capsuleBarY - 258);
-        const storyCircle = createUINode('HomeStoryCircle', storyBadgeNode, 52, 52);
-        storyCircle.setPosition(0, 10);
-        UIKit.attachSkin(storyCircle, 'home_btn_round', 52, 52, (fb) => {
-            const fg = fb.addComponent(Graphics);
-            fg.fillColor = new Color(13, 23, 54, 230);
-            fg.circle(0, 0, 26);
-            fg.fill();
-            fg.strokeColor = new Color().fromHEX(Colors.secondary);
-            fg.lineWidth = 2;
-            fg.circle(0, 0, 24.5);
-            fg.stroke();
-        });
-        this.bindHomeIcon(storyCircle, 'HomeStoryIcon', 'icon_codex', 28, 'book', '#7DD3FC');
-        createLabel('HomeStoryLbl', storyBadgeNode, '故事', 14, '#E0F2FE', true, 60, 20).node.setPosition(0, -25);
-        const stSideBtn = storyBadgeNode.addComponent(Button);
-        stSideBtn.transition = Button.Transition.SCALE;
-        stSideBtn.zoomScale = 0.92;
-        storyBadgeNode.on(Button.EventType.CLICK, () => {
-            AudioManager.playClick();
+        buildSideBtn('HomeStorySideBtn', sideCenterY - sidePitch, 'icon_codex', 'book', '#7DD3FC', '故事', () => {
             this.showStoryModal();
         });
 
@@ -1345,7 +1323,7 @@ export class GameController extends Component {
                 if (def.redDotKey === 'base') this.homeBaseRedDot = dot;
                 if (def.redDotKey === 'mission') this.homeMissionRedDot = dot;
             }
-            createLabel(`${def.name}_Label`, cell, def.label, 20, Colors.textMain, true, colW - 16, 26).node.setPosition(0, -25);
+            createLabel(`${def.name}_Label`, cell, def.label, 22, Colors.textMain, true, colW - 12, 28).node.setPosition(0, -25);
             if (def.activeBar) {
                 const barNode = createUINode(`${def.name}_Accent`, cell, 64, 10);
                 barNode.setPosition(0, -45);
