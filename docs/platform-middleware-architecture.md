@@ -141,3 +141,9 @@ flowchart LR
 3. 在 `PlatformConfig.ts` 的 `PLATFORM_CONFIGS.bytedance` 填入抖音 `appId`、`serviceBaseUrl` 与 3 个激励视频广告位 ID。
 4. 抖音服务端按第 3.2 节契约实现 `/auth/login` 与 `/rpc`（业务状态机可直接复用 `xhqb-api/engine.js` 与 `config.js`）。
 5. 按需在 `build-templates/bytedance/` 添加构建模板与分享素材，并在 `assets/bundles/*.meta` 补充 `bytedance-mini-game` 分包配置，人工审查专属功能显隐。
+
+---
+
+## 6. 交互响应与结算顺序
+
+通关弹窗、对局回退与重开的「乐观 UI + 后台串行结算 + 顺序闸门」方案见 [ui-responsive-settle-tech-design.md](./ui-responsive-settle-tech-design.md)。核心约束：`battle/finish` 仍为服务端权威结算且必须由 `sessionId` 关联，仅把网络等待移出 UI 关键路径；下一局 `battle/start` 前经 `BattleSettleGate.waitPending()` 保证上一局结算先落地。
