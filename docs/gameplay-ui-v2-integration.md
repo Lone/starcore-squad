@@ -11,9 +11,10 @@
 1. **全关卡统一背景**：所有关卡共用 `assets/bundles/gameplay/bg_gameplay_day.jpg`（`720×1280`，`121 KB`），不再随星域切换（旧 `bg_ore / bg_cyber / bg_lab / bg_fortress` 暂留供非局内页使用）。
 2. **顶部导航区不动**：保留现有 `PlayBackBtn`、`PlaySettingsBtn`、`PlayTitle`、`PlaySub` 及其位置与交互。
 3. **棋盘与回收舰合图**：使用 `board_ship_composite.png`（`700×620`），内部保留严格 `1:1` 正方形空白深蓝区域（`x=50, y=26, 515×515`，零烘焙网格线），网格线由 `TransportBoard.drawBoardOverlay()` 按关卡 `rows × cols` 动态绘制。
-4. **双层可染色 2D 精灵**：
-   - 晶核：`crystal_tile_base.png`（按 `cell.colorHex` 染色）+ `crystal_tile_specular.png`（纯白高光不染色）；
+4. **双层可染色 2D 精灵（V2.2 晶核可读性升级）**：
+   - 晶核：`crystal_tile_base.png` 重绘为饱满切面八角宝石（`78.1%` 不透明填充、中性高亮度灰白切面 `mean RGB ≈ 220.5`，无偏蓝底色）；`crystal_tile_specular.png` 重绘为克制的纯白左上高光边 + 单颗小星点（`3.7%` 占比），所有晶核/携带晶核 `Sprite` 强制关闭 `trim` 防止高光错位拉伸，`gemSize = 0.94 × cellSize`；
    - 机器人：`robot_body_base.png`（白机身/黑面罩/蓝眼/灰履带，**永不染色**）+ `robot_armor_mask.png`（局部肩/胸/头顶装甲白模遮罩，按 `colorHex` 染色），兼容全部 200 关动态色板。
+   - **高饱和亮色盘与格数优化**：`ResourceLevels.ts` 弃用原暗沉 `ZONE_COLOR_POOL`，改用 11 色高亮宝石色盘 `VIVID_GEM_PALETTE`，对前景暗色/撞色执行 `sanitizePaletteColors` 清洗，背景分区同步替换为高亮远色（前 25 关 `bgZones = 2`、后续与无尽 `bgZones = 3`）；网格递进调整为 `12×12（1~25关）→ 14×14（26~75关）→ 16×16（76~140关）→ 18×18（141~200关）`，无尽 `16×16 / 18×18`。
 5. **棋盘上方横排 5 个道具按钮**：`回溯 (undo)`、`洗牌 (shuffle)`、`扩槽 (extra_slot)`、`磁铁 (magnet)`、`加速 (speed 1×/2×/3×)`，横排居中于棋盘上方（单键约 `129×66`，间距 `10`），左图标右中文标题、右上角橙色角标，教学关同位置替换为 `TutorialTipLabel`。
 6. **停机槽位无标题、满屏宽、动态调格宽、移除黄色连线**：去掉“六个槽位”标题，6 格等分铺满 `panelW = min(fullWidth - 32, 760)`；**移除槽位间黄色连线**（保留队列连锁徽章及底层联合派遣/共同离场逻辑）。
 7. **底部悬浮纵深队列（V2.1）**：去掉深蓝外框与深蓝列卡，4 列直接悬浮在 `bg_gameplay_day.jpg` 明亮的浅银白地面上（仅保留极轻薄的浅白磨砂跑道衬底），底部适度下探进安全区（`bottomPad = Math.max(12, Math.round(safeBottom * 0.4))`）。每列采用 4 层现版双层机器人精灵纵向递缩排列（大屏 `[86, 62, 48, 38]`，小屏 `[80, 58, 45, 36]`），每个机器人背后配实色圆形光盘（按明度自适应描边与角标文字色：深色系配亮白边+白字，浅色系配深海军蓝边+深字，盲盒保持黑金 `?`）；相邻列同排连锁双机绘制金色能量链与双环锁扣；超过 4 个时底部显示深色胶囊 `+N`。
@@ -48,8 +49,8 @@
 |---|---:|---|---|---|
 | `bg_gameplay_day.jpg` | `720×1280` | — | 否 | 全关卡统一纯净底图 |
 | `ui/board_ship_composite.png` | `700×620` | — | 否 | 棋盘金属框（`515×515` 无内线）+ 底槽 + 右下回收舰 |
-| `ui/crystal_tile_base.png` | `128×128` | — | 是 | 2D 菱形晶核灰白明暗底图 |
-| `ui/crystal_tile_specular.png` | `128×128` | — | 否 | 晶核纯白高光叠加层 |
+| `ui/crystal_tile_base.png` | `128×128` | — | 是 | 饱满八角切面晶核灰白底图（`78.1%` 填充，中性亮灰） |
+| `ui/crystal_tile_specular.png` | `128×128` | — | 否 | 晶核左上细锐高光边 + 单颗小星点（`3.7%`，`trim=false`） |
 | `ui/robot_body_base.png` | `256×256` | — | 否 | 白色机身/面罩/蓝眼/灰履带 |
 | `ui/robot_armor_mask.png` | `256×256` | — | 是 | 局部肩/胸/头顶装甲遮罩 |
 | `ui/blind_box_cube.png` | `256×256` | — | 否 | 金黄发光 `?` 盲盒方块 |
@@ -83,7 +84,7 @@
 - **修改** `assets/scripts/game/TransportBoard.ts`：
   - 新增 `DispatchedBotEvent`、`DispatchResult`；`dispatchFromQueue(colIdx, landingDelay)` 返回派发事件、实际前移列与揭晓盲盒列，并支持为新落槽机器人设置 `initialCooldown = landingDelay`；
   - 新增 `setCustomLayout(slotXs, queueXs, deliveryTarget, troughY)`，支持 `getSlotWorldPos` / `getQueueItemWorldPos` 读取真实动态屏宽坐标；
-  - `loadStage` 调整 `outerPad = 2`、上限 `cellSize = 84`，让 `8×8` 等关卡撑满全屏宽正方内框；
+  - `loadStage` 调整 `outerPad = 2`、上限 `cellSize = 84`，让 `12×12 ~ 18×18` 关卡撑满全屏宽正方内框；
   - `buildPassablePath` 支持回程经 `customTroughY` 底部灰槽驶向 `deliveryTarget`（回收舰发光舱门）后消失并扣减 `docked.remaining`；
   - 新增 `drawBoardOverlay(gridGfx, fxGfx)` 仅绘制动态网格细线、冰封霜层与磁铁光束；
   - 移除兜底 `drawDockAndQueues` 中的槽位内黄色连线。

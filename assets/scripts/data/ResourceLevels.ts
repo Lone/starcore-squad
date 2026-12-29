@@ -50,15 +50,18 @@ interface StageTune {
     difficultyLabel: string;
 }
 
-const ZONE_COLOR_POOL = [
-    '#1E3A8A',
-    '#3B1D6E',
-    '#115E59',
-    '#4C1D95',
-    '#1E3A5F',
-    '#701A75',
-    '#0F4C81',
-    '#14532D',
+const VIVID_GEM_PALETTE = [
+    '#F43F5E', // 珊瑚红
+    '#F97316', // 琥珀橙
+    '#FACC15', // 柠檬金
+    '#84CC16', // 荧光嫩绿
+    '#10B981', // 翡翠绿
+    '#38BDF8', // 极光天蓝
+    '#6366F1', // 星辰靛蓝
+    '#D946EF', // 霓虹紫红
+    '#F8FAFC', // 冰霜白
+    '#F472B6', // 樱花粉（备选）
+    '#2DD4BF', // 薄荷青（备选）
 ];
 
 function createRng(seed: number): () => number {
@@ -81,6 +84,11 @@ function rgbDist(a: [number, number, number], b: [number, number, number]): numb
     return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 }
 
+function hexLuminance(hex: string): number {
+    const [r, g, b] = hexToRgb(hex);
+    return (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+}
+
 function clampNum(v: number, min: number, max: number): number {
     return Math.max(min, Math.min(max, v));
 }
@@ -98,13 +106,13 @@ function getCampaignTune(levelNumber: number): StageTune {
     const wave = lv === 1 ? -0.05 : waveTable[pos];
     const isBoss = pos === 10;
 
-    const gridSize = lv <= 25 ? 16 : lv <= 75 ? 18 : lv <= 140 ? 20 : 22;
+    const gridSize = lv <= 25 ? 12 : lv <= 75 ? 14 : lv <= 140 ? 16 : 18;
     const initialSlots = lv <= 50 ? 4 : 5;
 
-    const baseMinCap = Math.round(6 + 2 * t + (isBoss ? -1 : 0));
-    const baseMaxCap = Math.round(16 + 12 * t + (isBoss ? -2 : pos === 1 ? 2 : 0));
-    const minCap = clampNum(baseMinCap, 5, 10);
-    const maxCap = clampNum(baseMaxCap, minCap + 8, 30);
+    const baseMinCap = Math.round(5 + 2 * t + (isBoss ? -1 : 0));
+    const baseMaxCap = Math.round(12 + 12 * t + (isBoss ? -2 : pos === 1 ? 2 : 0));
+    const minCap = clampNum(baseMinCap, 4, 9);
+    const maxCap = clampNum(baseMaxCap, minCap + 6, 26);
 
     const mysteryRatio = lv <= 2 ? 0 : Number(clampNum(0.10 + 0.26 * t + wave * 0.45, 0.08, 0.38).toFixed(2));
     const iceRatio = lv <= 5 ? 0 : Number(clampNum(0.05 + 0.15 * t + wave * 0.35, 0.04, 0.22).toFixed(2));
@@ -150,7 +158,7 @@ function getCampaignTune(levelNumber: number): StageTune {
         initialSlots,
         minCap,
         maxCap,
-        bgZones: 4,
+        bgZones: lv <= 25 ? 2 : 3,
         burialStrength,
         crossMergeProb,
         targetRandomWinMax,
@@ -164,52 +172,127 @@ function getCampaignTune(levelNumber: number): StageTune {
 function getEndlessTune(wave: number): StageTune {
     const high = wave >= 4;
     return {
-        gridSize: high ? 24 : 22,
+        gridSize: high ? 18 : 16,
         initialSlots: 5,
-        minCap: 8,
-        maxCap: 28,
-        bgZones: 4,
+        minCap: 6,
+        maxCap: 24,
+        bgZones: 3,
         burialStrength: 0.95,
         crossMergeProb: 0.70,
         targetRandomWinMax: 0.05,
         mysteryRatio: 0.35,
         iceRatio: 0.18,
         linkedPairs: high ? 3 : 2,
-        difficultyLabel: high ? '裂隙 24×24' : '无尽 22×22',
+        difficultyLabel: high ? '裂隙 18×18' : '无尽 16×16',
     };
 }
 
-function pickDistinctZoneColors(
-    baseHex: string,
-    fgHexes: string[],
-    count: number
-): string[] {
-    const picked: string[] = [baseHex];
-    const pickedRgbs: Array<[number, number, number]> = [hexToRgb(baseHex)];
+/**
+ * 清洗前景颜色：剔除过暗/撞色，将其贴合到最近且色差充足的高亮宝石色盘中，
+ * 确保任意关卡无发黑、无难以区分的相近色。
+ */
+function sanitizePaletteColors(rawHexes: string[], bgCid: number): string[] {
+    const result = rawHexes.slice();
+    const acceptedRgbs: Array<[number, number, number]> = [];
+
+    for (let i = 0; i < rawHexes.length; i++) {
+        if (i === bgCid) continue;
+        const raw = rawHexes[i];
+        const rawRgb = hexToRgb(raw);
+        const isBright = hexLuminance(raw) >= 0.38;
+        const farEnough = acceptedRgbs.every((prev) => rgbDist(rawRgb, prev) >= 72);
+
+        if (isBright && farEnough) {
+            result[i] = raw;
+            acceptedRgbs.push(rawRgb);
+            continue;
+        }
+
+        // 优先在色差 >= 72 的候选色中挑选最接近原色相的高亮色
+        let bestHex = '';
+        let bestHueDist = Infinity;
+        for (const cand of VIVID_GEM_PALETTE) {
+            const cRgb = hexToRgb(cand);
+            if (!acceptedRgbs.every((prev) => rgbDist(cRgb, prev) >= 72)) continue;
+            const d = rgbDist(cRgb, rawRgb);
+            if (d < bestHueDist) {
+                bestHueDist = d;
+                bestHex = cand;
+            }
+        }
+
+        // 若全部候选色均无法满足 72 距离，则选择与已用色最小距离最大的色
+        if (!bestHex) {
+            let bestMinDist = -1;
+            for (const cand of VIVID_GEM_PALETTE) {
+                const cRgb = hexToRgb(cand);
+                const minDist =
+                    acceptedRgbs.length === 0
+                        ? Infinity
+                        : Math.min(...acceptedRgbs.map((prev) => rgbDist(cRgb, prev)));
+                if (minDist > bestMinDist) {
+                    bestMinDist = minDist;
+                    bestHex = cand;
+                }
+            }
+        }
+
+        const picked = bestHex || VIVID_GEM_PALETTE[i % VIVID_GEM_PALETTE.length];
+        result[i] = picked;
+        acceptedRgbs.push(hexToRgb(picked));
+    }
+
+    return result;
+}
+
+function pickDistinctZoneColors(fgHexes: string[], count: number): string[] {
+    const picked: string[] = [];
+    const pickedRgbs: Array<[number, number, number]> = [];
     const fgRgbs = fgHexes.map(hexToRgb);
 
     for (const [minFg, minZone] of [
-        [62, 42],
-        [45, 32],
-        [24, 18],
+        [90, 90],
+        [72, 72],
+        [55, 55],
     ]) {
-        for (const cand of ZONE_COLOR_POOL) {
-            if (picked.length >= count) return picked;
-            if (picked.includes(cand)) continue;
-            const cRgb = hexToRgb(cand);
-            const okFg = fgRgbs.every((fg) => rgbDist(cRgb, fg) >= minFg);
-            const okZone = pickedRgbs.every((z) => rgbDist(cRgb, z) >= minZone);
-            if (okFg && okZone) {
-                picked.push(cand);
-                pickedRgbs.push(cRgb);
+        while (picked.length < count) {
+            let bestHex = '';
+            let bestScore = -1;
+            for (const cand of VIVID_GEM_PALETTE) {
+                if (picked.includes(cand)) continue;
+                const cRgb = hexToRgb(cand);
+                const dFg = fgRgbs.length === 0 ? 999 : Math.min(...fgRgbs.map((fg) => rgbDist(cRgb, fg)));
+                const dZone = pickedRgbs.length === 0 ? 999 : Math.min(...pickedRgbs.map((z) => rgbDist(cRgb, z)));
+                if (dFg < minFg || dZone < minZone) continue;
+                const score = Math.min(dFg, dZone);
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestHex = cand;
+                }
             }
+            if (!bestHex) break;
+            picked.push(bestHex);
+            pickedRgbs.push(hexToRgb(bestHex));
         }
+        if (picked.length >= count) return picked;
     }
 
-    // 极端情况下兜底补齐
-    for (const cand of ZONE_COLOR_POOL) {
-        if (picked.length >= count) break;
-        if (!picked.includes(cand)) picked.push(cand);
+    // 兜底：选尚未使用的、与所有已有色最小距离最大的颜色
+    while (picked.length < count) {
+        const allRgbs = [...fgRgbs, ...pickedRgbs];
+        let bestHex = VIVID_GEM_PALETTE[picked.length % VIVID_GEM_PALETTE.length];
+        let bestScore = -1;
+        for (const cand of VIVID_GEM_PALETTE) {
+            if (picked.includes(cand)) continue;
+            const cRgb = hexToRgb(cand);
+            const score = allRgbs.length === 0 ? 999 : Math.min(...allRgbs.map((prev) => rgbDist(cRgb, prev)));
+            if (score > bestScore) {
+                bestScore = score;
+                bestHex = cand;
+            }
+        }
+        picked.push(bestHex);
+        pickedRgbs.push(hexToRgb(bestHex));
     }
     return picked;
 }
@@ -251,6 +334,8 @@ function samplePatternWithZones(
         gridColorIds.push(rowArr);
     }
 
+    let finalPalette = sanitizePaletteColors(paletteHex, -1);
+
     if (bgZones >= 2) {
         // 统计外圈主导背景色
         const perimCount = new Map<number, number>();
@@ -279,13 +364,15 @@ function samplePatternWithZones(
             }
         }
 
-        if (bgCid >= 0 && totalBg / (targetSize * targetSize) >= 0.28) {
-            const fgHexes = paletteHex.filter((_, idx) => idx !== bgCid);
-            const zoneColors = pickDistinctZoneColors(paletteHex[bgCid], fgHexes, bgZones);
+        if (bgCid >= 0 && totalBg / (targetSize * targetSize) >= 0.20) {
+            finalPalette = sanitizePaletteColors(paletteHex, bgCid);
+            const fgHexes = finalPalette.filter((_, idx) => idx !== bgCid);
+            const zoneColors = pickDistinctZoneColors(fgHexes, bgZones);
+            finalPalette[bgCid] = zoneColors[0];
             const zoneIds: number[] = [bgCid];
             for (let z = 1; z < zoneColors.length; z++) {
-                zoneIds.push(paletteHex.length);
-                paletteHex.push(zoneColors[z]);
+                zoneIds.push(finalPalette.length);
+                finalPalette.push(zoneColors[z]);
             }
 
             const mid = targetSize / 2;
@@ -295,7 +382,9 @@ function samplePatternWithZones(
                     // 阶梯斜向分界，视觉更科幻立体
                     const shift = (r % 2 === 0 ? 0.5 : -0.5);
                     let zoneIdx = 0;
-                    if (bgZones === 3) {
+                    if (bgZones === 2) {
+                        zoneIdx = c + shift < mid ? 0 : 1;
+                    } else if (bgZones === 3) {
                         if (r < mid - 1) {
                             zoneIdx = 0;
                         } else {
@@ -312,7 +401,7 @@ function samplePatternWithZones(
         }
     }
 
-    return { rows: targetSize, cols: targetSize, paletteHex, gridColorIds };
+    return { rows: targetSize, cols: targetSize, paletteHex: finalPalette, gridColorIds };
 }
 
 function computeReachableEmptyFlat(hp: Uint8Array, rows: number, cols: number): Uint8Array {

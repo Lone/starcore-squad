@@ -801,12 +801,14 @@ export class GameplayVisualView {
         const cBaseNode = createUINode(`${name}_CarryBase`, carryRoot, carrySz, carrySz);
         const carryBase = cBaseNode.addComponent(Sprite);
         carryBase.sizeMode = Sprite.SizeMode.CUSTOM;
+        carryBase.trim = false;
         const cb = this.frames.get('crystal_tile_base');
         if (cb) carryBase.spriteFrame = cb;
 
         const cSpecNode = createUINode(`${name}_CarrySpec`, carryRoot, carrySz, carrySz);
         const carrySpec = cSpecNode.addComponent(Sprite);
         carrySpec.sizeMode = Sprite.SizeMode.CUSTOM;
+        carrySpec.trim = false;
         const cs = this.frames.get('crystal_tile_specular');
         if (cs) carrySpec.spriteFrame = cs;
 
@@ -850,7 +852,7 @@ export class GameplayVisualView {
             const ringGfx = ringNode.addComponent(Graphics);
 
             const glowNode = createUINode(`SlotV2Glow_${i}`, root, Math.round(slotW * 0.86), 34);
-            glowNode.setPosition(0, -18);
+            glowNode.setPosition(0, -12);
             const glowSprite = glowNode.addComponent(Sprite);
             glowSprite.sizeMode = Sprite.SizeMode.CUSTOM;
             glowNode.active = false;
@@ -1042,10 +1044,12 @@ export class GameplayVisualView {
             const baseNode = createUINode(`CrystalBase_${idx}`, root, 40, 40);
             const baseSprite = baseNode.addComponent(Sprite);
             baseSprite.sizeMode = Sprite.SizeMode.CUSTOM;
+            baseSprite.trim = false;
             if (cb) baseSprite.spriteFrame = cb;
             const specNode = createUINode(`CrystalSpec_${idx}`, root, 40, 40);
             const specSprite = specNode.addComponent(Sprite);
             specSprite.sizeMode = Sprite.SizeMode.CUSTOM;
+            specSprite.trim = false;
             if (cs) specSprite.spriteFrame = cs;
             root.active = false;
             this.crystalPool.push({
@@ -1083,7 +1087,7 @@ export class GameplayVisualView {
 
         // 2. Pooled 2-layer tintable crystal tiles
         this.ensureCrystalPool(board.cells.length);
-        const gemSize = Math.max(12, Math.round(board.cellSize * 0.90));
+        const gemSize = Math.max(12, Math.round(board.cellSize * 0.94));
         for (let i = 0; i < this.crystalPool.length; i++) {
             const node = this.crystalPool[i];
             if (i >= board.cells.length) {
@@ -1171,7 +1175,7 @@ export class GameplayVisualView {
 
                 sv.glowSprite.node.active = true;
                 sv.glowSprite.color = new Color(slotCol.r, slotCol.g, slotCol.b, 255);
-                sv.glowSprite.node.setScale(1.12, 1.12, 1);
+                sv.glowSprite.node.setScale(1.0, 1.0, 1);
                 sv.robot.root.active = true;
                 sv.robot.armorSprite.color = slotCol;
 
