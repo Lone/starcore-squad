@@ -5,6 +5,7 @@ import {
     Mask,
     Node,
     ScrollView,
+    SpriteFrame,
     UITransform,
     Vec2,
 } from 'cc';
@@ -12,7 +13,7 @@ import { GameState, ServerMissionState } from '../core/GameState';
 import { getItemDisplayName } from '../data/V2Config';
 import { ApiClient, ApiError } from '../net/ApiClient';
 import { Colors } from './Theme';
-import { createButton, createGlobalPageHeader, createLabel, createUINode, drawRoundRect } from './UIHelper';
+import { attachCommonPageBackground, createButton, createGlobalPageHeader, createLabel, createUINode, drawRoundRect } from './UIHelper';
 
 export type MissionSubTab = 'construction' | 'daily';
 
@@ -36,6 +37,7 @@ export class MissionPageView {
     private fullHeight: number;
     private capsuleBarY: number;
     private safeBottom: number;
+    private bgSf: SpriteFrame | null;
     private callbacks: MissionPageCallbacks;
 
     private activeTab: MissionSubTab = 'construction';
@@ -47,6 +49,7 @@ export class MissionPageView {
         fullHeight: number,
         capsuleBarY: number,
         safeBottom: number,
+        bgSf: SpriteFrame | null,
         callbacks: MissionPageCallbacks,
         initialTab: MissionSubTab = 'construction'
     ) {
@@ -55,9 +58,18 @@ export class MissionPageView {
         this.fullHeight = fullHeight;
         this.capsuleBarY = capsuleBarY;
         this.safeBottom = safeBottom;
+        this.bgSf = bgSf;
         this.callbacks = callbacks;
         this.activeTab = initialTab;
         this.rebuild();
+    }
+
+    public setBackgroundSpriteFrame(sf: SpriteFrame | null): void {
+        if (!sf) return;
+        this.bgSf = sf;
+        if (this.root.isValid && this.root.active) {
+            this.rebuild();
+        }
     }
 
     public setActiveTab(tab: MissionSubTab): void {
@@ -75,9 +87,8 @@ export class MissionPageView {
         this.root.removeAllChildren();
         const gs = GameState.instance;
 
-        // 深空背景
-        const bg = createUINode('MissionBg', this.root, this.fullWidth, this.fullHeight);
-        drawRoundRect(bg, this.fullWidth, this.fullHeight, 0, '#0B1633');
+        // 统一全局通用背景 + 柔和半透明暗遮罩
+        attachCommonPageBackground(this.root, this.fullWidth, this.fullHeight, this.bgSf, 156, 'MissionBg');
 
         // 统一顶部返回头
         createGlobalPageHeader('MissionPageHeader', this.root, '任务委托', () => this.callbacks.onBack(), {

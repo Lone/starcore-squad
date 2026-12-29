@@ -4,6 +4,7 @@ import {
     Mask,
     Node,
     ScrollView,
+    SpriteFrame,
     UITransform,
     Vec2,
 } from 'cc';
@@ -23,7 +24,7 @@ import { ApiClient, ApiError } from '../net/ApiClient';
 import { ServerClock } from '../net/ServerClock';
 import { Platform } from '../platform/Platform';
 import { Colors } from './Theme';
-import { createButton, createGlobalPageHeader, createLabel, createUINode, drawRoundRect } from './UIHelper';
+import { attachCommonPageBackground, createButton, createGlobalPageHeader, createLabel, createUINode, drawRoundRect } from './UIHelper';
 
 export type WarehouseSubTab = 'materials' | 'stamina' | 'props';
 
@@ -48,6 +49,7 @@ export class WarehousePageView {
     private fullHeight: number;
     private capsuleBarY: number;
     private safeBottom: number;
+    private bgSf: SpriteFrame | null;
     private callbacks: WarehousePageCallbacks;
 
     private activeTab: WarehouseSubTab = 'materials';
@@ -60,6 +62,7 @@ export class WarehousePageView {
         fullHeight: number,
         capsuleBarY: number,
         safeBottom: number,
+        bgSf: SpriteFrame | null,
         callbacks: WarehousePageCallbacks,
         initialTab: WarehouseSubTab = 'materials',
         initialMaterialId?: string
@@ -69,12 +72,21 @@ export class WarehousePageView {
         this.fullHeight = fullHeight;
         this.capsuleBarY = capsuleBarY;
         this.safeBottom = safeBottom;
+        this.bgSf = bgSf;
         this.callbacks = callbacks;
         this.activeTab = initialTab;
         if (initialMaterialId) {
             this.selectedMaterialId = initialMaterialId;
         }
         this.rebuild();
+    }
+
+    public setBackgroundSpriteFrame(sf: SpriteFrame | null): void {
+        if (!sf) return;
+        this.bgSf = sf;
+        if (this.root.isValid && this.root.active) {
+            this.rebuild();
+        }
     }
 
     public setActiveTab(tab: WarehouseSubTab): void {
@@ -91,8 +103,7 @@ export class WarehousePageView {
         if (!this.root.isValid) return;
         this.root.removeAllChildren();
 
-        const bg = createUINode('WarehouseBg', this.root, this.fullWidth, this.fullHeight);
-        drawRoundRect(bg, this.fullWidth, this.fullHeight, 0, '#0B1633');
+        attachCommonPageBackground(this.root, this.fullWidth, this.fullHeight, this.bgSf, 156, 'WarehouseBg');
 
         createGlobalPageHeader('WarehousePageHeader', this.root, '战略仓库', () => this.callbacks.onBack(), {
             onHome: this.callbacks.onHome,

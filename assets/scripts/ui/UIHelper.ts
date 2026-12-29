@@ -5,11 +5,13 @@ import {
     Label,
     Layers,
     Node,
+    Sprite,
+    SpriteFrame,
     UITransform,
     Vec2,
 } from 'cc';
 import { AudioManager } from '../core/AudioManager';
-import { Colors, FONT_FAMILY } from './Theme';
+import { Colors, DESIGN_HEIGHT, DESIGN_WIDTH, FONT_FAMILY } from './Theme';
 import { drawUIIcon, UIIconType } from './UIIcons';
 import { UIKit, UISkinKey } from './UIKit';
 
@@ -45,6 +47,50 @@ export function drawRoundRect(
         g.stroke();
     }
     return g;
+}
+
+/**
+ * 统一附加全局通用背景（bg_common.jpg）与柔和半透明暗遮罩，供所有非专属背景页面及新建页面直接调用。
+ * 严格隔离 Sprite 与 Graphics 于两个独立子节点，兼容 Cocos Creator 3.8 渲染规范。
+ */
+export function attachCommonPageBackground(
+    parent: Node,
+    fullWidth: number,
+    fullHeight: number,
+    bgSf: SpriteFrame | null,
+    overlayAlpha = 148,
+    namePrefix = 'CommonBg'
+): { bgSprite: Sprite; overlayGfx: Graphics } {
+    const bgScale = Math.max(fullWidth / DESIGN_WIDTH, fullHeight / DESIGN_HEIGHT);
+    const bgNode = createUINode(
+        `${namePrefix}_Img`,
+        parent,
+        Math.ceil(DESIGN_WIDTH * bgScale),
+        Math.ceil(DESIGN_HEIGHT * bgScale)
+    );
+    const bgSprite = bgNode.addComponent(Sprite);
+    bgSprite.sizeMode = Sprite.SizeMode.CUSTOM;
+
+    const overlayNode = createUINode(`${namePrefix}_Overlay`, parent, fullWidth, fullHeight);
+    const overlayGfx = overlayNode.addComponent(Graphics);
+    overlayGfx.clear();
+
+    if (bgSf) {
+        bgSprite.spriteFrame = bgSf;
+        bgSprite.node.active = true;
+        if (overlayAlpha > 0) {
+            overlayGfx.fillColor = new Color(8, 16, 36, Math.max(0, Math.min(255, Math.round(overlayAlpha))));
+            overlayGfx.rect(-fullWidth / 2, -fullHeight / 2, fullWidth, fullHeight);
+            overlayGfx.fill();
+        }
+    } else {
+        bgSprite.node.active = false;
+        overlayGfx.fillColor = new Color().fromHEX('#0B1633');
+        overlayGfx.rect(-fullWidth / 2, -fullHeight / 2, fullWidth, fullHeight);
+        overlayGfx.fill();
+    }
+
+    return { bgSprite, overlayGfx };
 }
 
 export function createLabel(

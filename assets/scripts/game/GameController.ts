@@ -63,7 +63,7 @@ import { DEFAULT_COMMUNITY_CONTENT, SHARE_IMAGES } from '../platform/PlatformCon
 import { Colors, DESIGN_HEIGHT, DESIGN_WIDTH, UITokens } from '../ui/Theme';
 import { getWorldMapConfig } from '../data/WorldMapConfig';
 import { ParallaxController } from '../ui/ParallaxController';
-import { createButton, createGlobalBackButton, createGlobalPageHeader, createIconButton, createLabel, createUINode, drawRoundRect } from '../ui/UIHelper';
+import { attachCommonPageBackground, createButton, createGlobalBackButton, createGlobalPageHeader, createIconButton, createLabel, createUINode, drawRoundRect } from '../ui/UIHelper';
 import { WorldMapView } from '../ui/WorldMapView';
 import { BasePageView, BaseSubTab } from '../ui/BasePageView';
 import { MissionPageView, MissionSubTab } from '../ui/MissionPageView';
@@ -101,7 +101,6 @@ export class GameController extends Component {
     private missionLayer!: Node;
     private warehouseLayer!: Node;
     private codexLayer!: Node;
-    private supplyLayer!: Node;
     private rankLayer!: Node;
     private playLayer!: Node;
     private modalLayer!: Node;
@@ -120,8 +119,8 @@ export class GameController extends Component {
     private bootFadingOut = false;
 
     // 资源缓存
-    private bgFrames: Record<string, SpriteFrame> = {};
     private homeBgSf: SpriteFrame | null = null;
+    private commonBgSf: SpriteFrame | null = null;
     private homeIconFrames: Record<string, SpriteFrame> = {};
     private homeIconBindings: Array<{ key: string; sprite: Sprite; fallback: Node }> = [];
     private mascotSf: SpriteFrame | null = null;
@@ -247,21 +246,17 @@ export class GameController extends Component {
     private starMapEnterGlowOpacity: UIOpacity | null = null;
     private starMapEnterFxGfx: Graphics | null = null;
 
-    // 选关 / 图鉴 / 补给 / 榜单页状态
+    // 选关 / 图鉴 / 榜单页状态
     private selectedSceneId: SceneId = 'star_mine';
     private worldMapView: WorldMapView | null = null;
-    private selectBgSprite!: Sprite;
-    private selectBgOverlay!: Graphics;
     private selectContentNode!: Node;
     private rankTab: 'level' | 'stars' | 'endless' = 'level';
     private rankAvatarSf: SpriteFrame | null = null;
     private rankAvatarUrlLoaded = '';
-    private supplyCountLabels: Partial<Record<InventoryPropKey, Label>> = {};
 
     // 局内元素
     private playBgSprite!: Sprite;
     private playBgGraphics!: Graphics;
-    private gameplayBgSf: SpriteFrame | null = null;
     private gameplayView: GameplayVisualView | null = null;
     private boardGraphics!: Graphics;
     private dockQueueGraphics!: Graphics;
@@ -340,8 +335,6 @@ export class GameController extends Component {
         this.warehouseLayer.active = false;
         this.codexLayer = createUINode('CodexLayer', this.rootNode, this.fullWidth, this.fullHeight);
         this.codexLayer.active = false;
-        this.supplyLayer = createUINode('SupplyLayer', this.rootNode, this.fullWidth, this.fullHeight);
-        this.supplyLayer.active = false;
         this.rankLayer = createUINode('RankLayer', this.rootNode, this.fullWidth, this.fullHeight);
         this.rankLayer.active = false;
         this.buildPlayLayer();
@@ -567,12 +560,12 @@ export class GameController extends Component {
         // 阶段一：仅加载首页必需资源（带 4 秒兜底超时，防止弱网/异常阻塞启动）
         const phase1 = (async () => {
             await BundleLoader.loadBundle('lobby').catch(() => null);
-            const [mascot, titleLogo, homeBg, baseBg, bgGameplayDay, ...restIcons] = await Promise.all([
+            const [mascot, titleLogo, homeBg, baseBg, commonBg, ...restIcons] = await Promise.all([
                 BundleLoader.loadSpriteFrame('lobby', 'mascot_robot'),
                 BundleLoader.loadSpriteFrame('lobby', 'title_logo'),
                 BundleLoader.loadSpriteFrame('lobby', 'bg_home'),
                 BundleLoader.loadSpriteFrame('lobby', 'bg_base'),
-                needsTutorial ? BundleLoader.loadSpriteFrame('gameplay', 'bg_gameplay_day') : Promise.resolve(null),
+                BundleLoader.loadSpriteFrame('lobby', 'bg_common'),
                 ...homeIconKeys.map((k) => BundleLoader.loadSpriteFrame('lobby', `ui/icons/${k}`)),
                 UIKit.loadSubset(homeSkinKeys, true),
             ]);
@@ -612,7 +605,7 @@ export class GameController extends Component {
             }
             if (homeBg) this.homeBgSf = homeBg;
             if (baseBg) this.baseBgSf = baseBg;
-            if (bgGameplayDay) this.gameplayBgSf = bgGameplayDay;
+            if (commonBg) this.commonBgSf = commonBg;
             this.applyHomeBackground();
         })();
 
@@ -643,14 +636,10 @@ export class GameController extends Component {
         await BundleLoader.preloadAll();
 
         const planetKeys = STAR_MAP_NODES.map((n) => n.planetAssetKey);
-        const [starMapBg, iconLock, bgGameplayDay, bgOre, bgCyber, bgLab, bgFortress, ...planetFrames] = await Promise.all([
+        const [starMapBg, iconLock, commonBg, ...planetFrames] = await Promise.all([
             BundleLoader.loadSpriteFrame('lobby', 'starmap/bg_starmap'),
             BundleLoader.loadSpriteFrame('lobby', 'ui/icons/icon_lock'),
-            BundleLoader.loadSpriteFrame('gameplay', 'bg_gameplay_day'),
-            BundleLoader.loadSpriteFrame('gameplay', 'bg_ore'),
-            BundleLoader.loadSpriteFrame('gameplay', 'bg_cyber'),
-            BundleLoader.loadSpriteFrame('gameplay', 'bg_lab'),
-            BundleLoader.loadSpriteFrame('gameplay', 'bg_fortress'),
+            this.commonBgSf ? Promise.resolve(this.commonBgSf) : BundleLoader.loadSpriteFrame('lobby', 'bg_common'),
             ...planetKeys.map((k) => BundleLoader.loadSpriteFrame('lobby', `starmap/${k}`)),
             UIKit.loadAll(),
             this.gameplayView ? this.gameplayView.loadAssets() : Promise.resolve(false),
@@ -662,18 +651,14 @@ export class GameController extends Component {
             if (sf) this.starMapPlanetFrames[k] = sf;
         });
         if (starMapBg) this.starMapBgSf = starMapBg;
-        if (bgGameplayDay) this.gameplayBgSf = bgGameplayDay;
-        if (bgOre) this.bgFrames['bg_ore'] = bgOre;
-        if (bgCyber) this.bgFrames['bg_cyber'] = bgCyber;
-        if (bgLab) this.bgFrames['bg_lab'] = bgLab;
-        if (bgFortress) this.bgFrames['bg_fortress'] = bgFortress;
+        if (commonBg) {
+            this.commonBgSf = commonBg;
+            this.missionPageView?.setBackgroundSpriteFrame(commonBg);
+            this.warehousePageView?.setBackgroundSpriteFrame(commonBg);
+        }
 
         if (GameState.instance.phase === 'starmap') {
             this.rebuildStarMapUI();
-        }
-        if (GameState.instance.phase === 'select' && this.selectBgSprite && this.selectBgSprite.isValid) {
-            const sc = getSceneById(this.selectedSceneId);
-            this.applySceneBackground(this.selectBgSprite, this.selectBgOverlay, sc.id, sc.tintAlpha);
         }
         if (this.session) {
             this.applyGameplayUnifiedBg();
@@ -685,7 +670,7 @@ export class GameController extends Component {
 
     private applyHomeBackground(): void {
         if (!this.homeBgOverlay || !this.homeBgOverlay.isValid) return;
-        const sf = this.homeBgSf || this.bgFrames['bg_ore'];
+        const sf = this.homeBgSf;
         const g = this.homeBgOverlay;
         g.clear();
         const hw = this.fullWidth / 2;
@@ -790,8 +775,8 @@ export class GameController extends Component {
         if (!this.playBgGraphics || !this.playBgGraphics.isValid) return;
         const g = this.playBgGraphics;
         g.clear();
-        if (this.gameplayBgSf && this.playBgSprite && this.playBgSprite.isValid) {
-            this.playBgSprite.spriteFrame = this.gameplayBgSf;
+        if (this.commonBgSf && this.playBgSprite && this.playBgSprite.isValid) {
+            this.playBgSprite.spriteFrame = this.commonBgSf;
             this.playBgSprite.node.active = true;
             // 仅在顶部导航文字区叠加极轻暗渐变，确保晴空背景通透同时白字可读
             const hw = this.fullWidth / 2;
@@ -806,26 +791,6 @@ export class GameController extends Component {
             g.fillColor = new Color().fromHEX(Colors.bg);
             g.rect(-this.fullWidth / 2, -this.fullHeight / 2, this.fullWidth, this.fullHeight);
             g.fill();
-        }
-    }
-
-    private applySceneBackground(sprite: Sprite | null, overlay: Graphics | null, sceneId: SceneId, alpha: number): void {
-        const scene = getSceneById(sceneId);
-        const sf = this.bgFrames[scene.bgAssetKey] || this.bgFrames['bg_ore'];
-        if (overlay && overlay.isValid) {
-            overlay.clear();
-            if (sf && sprite && sprite.isValid) {
-                sprite.spriteFrame = sf;
-                sprite.node.active = true;
-                const tint = new Color().fromHEX(scene.bgHex);
-                tint.a = alpha;
-                overlay.fillColor = tint;
-            } else {
-                if (sprite && sprite.isValid) sprite.node.active = false;
-                overlay.fillColor = new Color().fromHEX(scene.bgHex);
-            }
-            overlay.rect(-this.fullWidth / 2, -this.fullHeight / 2, this.fullWidth, this.fullHeight);
-            overlay.fill();
         }
     }
 
@@ -1472,7 +1437,6 @@ export class GameController extends Component {
         this.missionLayer.active = false;
         this.warehouseLayer.active = false;
         this.codexLayer.active = false;
-        this.supplyLayer.active = false;
         this.rankLayer.active = false;
         this.playLayer.active = false;
     }
@@ -1524,9 +1488,6 @@ export class GameController extends Component {
                 break;
             case 'codex':
                 this.renderCodex();
-                break;
-            case 'supply':
-                this.renderSupply();
                 break;
             case 'rank':
                 if (entry.tab) this.rankTab = entry.tab;
@@ -1603,6 +1564,7 @@ export class GameController extends Component {
             this.fullHeight,
             capsuleBarY,
             safeBottom,
+            this.commonBgSf,
             {
                 onBack: () => this.navigateBack(),
                 onHome: this.getQuickHomeHandler(),
@@ -1613,6 +1575,14 @@ export class GameController extends Component {
             },
             initialTab
         );
+        if (!this.commonBgSf) {
+            void BundleLoader.loadSpriteFrame('lobby', 'bg_common').then((sf) => {
+                if (sf) {
+                    this.commonBgSf = sf;
+                    this.missionPageView?.setBackgroundSpriteFrame(sf);
+                }
+            });
+        }
     }
 
     private showWarehouse(initialTab: WarehouseSubTab = 'materials'): void {
@@ -1634,6 +1604,7 @@ export class GameController extends Component {
             this.fullHeight,
             capsuleBarY,
             safeBottom,
+            this.commonBgSf,
             {
                 onBack: () => this.navigateBack(),
                 onHome: this.getQuickHomeHandler(),
@@ -1647,6 +1618,14 @@ export class GameController extends Component {
             initialTab,
             selectedMaterialId
         );
+        if (!this.commonBgSf) {
+            void BundleLoader.loadSpriteFrame('lobby', 'bg_common').then((sf) => {
+                if (sf) {
+                    this.commonBgSf = sf;
+                    this.warehousePageView?.setBackgroundSpriteFrame(sf);
+                }
+            });
+        }
     }
 
     private showHome(): void {
@@ -2630,13 +2609,7 @@ export class GameController extends Component {
     // =========================================================================
 
     private buildSubPageHeader(layer: Node, title: string, accentHex: string): number {
-        const bgScale = Math.max(this.fullWidth / DESIGN_WIDTH, this.fullHeight / DESIGN_HEIGHT);
-        const bgImg = createUINode('SubBgImg', layer, Math.ceil(DESIGN_WIDTH * bgScale), Math.ceil(DESIGN_HEIGHT * bgScale));
-        const sp = bgImg.addComponent(Sprite);
-        sp.sizeMode = Sprite.SizeMode.CUSTOM;
-        const overlayNode = createUINode('SubBgOverlay', layer, this.fullWidth, this.fullHeight);
-        const ov = overlayNode.addComponent(Graphics);
-        this.applySceneBackground(sp, ov, 'star_mine', 165);
+        attachCommonPageBackground(layer, this.fullWidth, this.fullHeight, this.commonBgSf, 158, 'SubBg');
 
         const capsuleBarY = this.fullHeight / 2 - this.capsuleCenterFromTop;
         createGlobalPageHeader('SubPageHeader', layer, title, () => this.navigateBack(), {
@@ -2999,182 +2972,6 @@ export class GameController extends Component {
     }
 
     // =========================================================================
-    // 2C. 道具补给页（SupplyLayer：道具图文 + 库存 + 广告免费领）
-    // =========================================================================
-
-    private showSupply(): void {
-        this.navigateTo({ page: 'supply' });
-    }
-
-    private renderSupply(): void {
-        GameState.instance.phase = 'supply';
-        this.hideAllLayers();
-        this.supplyLayer.active = true;
-        this.closeModal();
-        this.rebuildSupplyUI();
-    }
-
-    private rebuildSupplyUI(): void {
-        this.supplyLayer.removeAllChildren();
-        this.supplyCountLabels = {};
-        const contentTop = this.buildSubPageHeader(this.supplyLayer, '道具补给', '#FFD08A');
-
-        const tip = createLabel(
-            'SupplyTip',
-            this.supplyLayer,
-            '领取的道具将存入背包，局内优先消耗库存使用',
-            19,
-            Colors.textSub,
-            false,
-            620,
-            34
-        );
-        tip.node.setPosition(0, contentTop - 10);
-
-        const defs: Array<{
-            key: InventoryPropKey;
-            adScene: 'prop_undo' | 'prop_shuffle' | 'prop_extra_slot' | 'prop_magnet';
-            title: string;
-            desc: string;
-            icon: UIIconType;
-            bg: string;
-            border: string;
-            skin: UISkinKey;
-        }> = [
-            {
-                key: 'undo',
-                adScene: 'prop_undo',
-                title: '战术回溯',
-                desc: '撤回上一步派出的机器人，恢复槽位与队列状态（每关自带 2 次）。',
-                icon: 'undo',
-                bg: '#114A40',
-                border: '#6EE7B7',
-                skin: 'btn_success',
-            },
-            {
-                key: 'shuffle',
-                adScene: 'prop_shuffle',
-                title: '队列洗牌',
-                desc: '重新打乱所有队列颜色顺序，并优先前置当前可回收的颜色。',
-                icon: 'shuffle',
-                bg: '#15366E',
-                border: Colors.secondary,
-                skin: 'btn_secondary',
-            },
-            {
-                key: 'extra_slot',
-                adScene: 'prop_extra_slot',
-                title: '槽位扩容',
-                desc: '本局临时增加 1 个停机调度槽位（最高可扩展至 6 槽）。',
-                icon: 'plus_slot',
-                bg: '#3B1F6E',
-                border: '#E9D5FF',
-                skin: 'btn_purple',
-            },
-            {
-                key: 'magnet',
-                adScene: 'prop_magnet',
-                title: '星核磁铁',
-                desc: '点选单个停机槽位，直接隔空吸满该队所需的全部同色晶核。',
-                icon: 'magnet',
-                bg: '#6B3410',
-                border: '#FFD08A',
-                skin: 'btn_primary',
-            },
-        ];
-
-        const cardH = 148;
-        const gap = 18;
-        let y = contentTop - 118;
-        for (const d of defs) {
-            const card = createUINode(`Supply_${d.key}`, this.supplyLayer, 652, cardH);
-            card.setPosition(0, y);
-            drawRoundRect(card, 652, cardH, 22, '#0E1938F4', d.border, 2.4);
-
-            // 左侧大号道具图标座（与局内底部完全同一套视觉）
-            const iconBg = createUINode('IconBg', card, 100, 100);
-            iconBg.setPosition(-248, 0);
-            UIKit.attachSkin(iconBg, d.skin, 100, 100, (fb) => {
-                drawRoundRect(fb, 100, 100, 22, d.bg, d.border, 2.5);
-            });
-            const ig = createUINode('IconGfx', iconBg, 76, 76).addComponent(Graphics);
-            drawUIIcon(ig, d.icon, 56, '#F8FAFC');
-
-            // 名称与库存角标
-            const nameLb = createLabel('Name', card, d.title, 25, Colors.textMain, true, 220, 34);
-            nameLb.horizontalAlign = Label.HorizontalAlign.LEFT;
-            nameLb.node.setPosition(-72, 34);
-
-            const cntPill = createUINode('CountPill', card, 108, 30);
-            cntPill.setPosition(62, 34);
-            drawRoundRect(cntPill, 108, 30, 15, '#081026FF', d.border, 1.4);
-            const cntLb = createLabel(
-                'CountText',
-                cntPill,
-                `持有 ${GameState.instance.getPropCount(d.key)}`,
-                16,
-                d.border,
-                true,
-                98,
-                24
-            );
-            this.supplyCountLabels[d.key] = cntLb;
-
-            const descLb = createLabel('Desc', card, d.desc, 17, Colors.textSub, false, 316, 60, true);
-            descLb.lineHeight = 24;
-            descLb.horizontalAlign = Label.HorizontalAlign.LEFT;
-            descLb.verticalAlign = Label.VerticalAlign.TOP;
-            descLb.node.setPosition(-24, -18);
-
-            // 右侧领取按钮（走统一 AdService，拉起前校验云端每日配额与冷却）
-            createButton(
-                `Claim_${d.key}`,
-                card,
-                `${AdService.getActionTag()}\n+1`,
-                148,
-                84,
-                d.bg,
-                Colors.textMain,
-                20,
-                () => {
-                    const gs = GameState.instance;
-                    const quota = gs.checkAdQuota(d.adScene);
-                    if (!quota.ok) {
-                        this.showToast(quota.message || '暂无法领取');
-                        return;
-                    }
-                    AdService.showRewardedAd(
-                        d.adScene,
-                        () => {
-                            void ApiClient.claimAdReward({
-                                adScene: d.adScene,
-                                requestId: ApiClient.genRequestId('ad_prop'),
-                            }).then(async () => {
-                                await gs.refreshFromServer();
-                                if (this.supplyCountLabels[d.key]) {
-                                    this.supplyCountLabels[d.key]!.string = `持有 ${gs.getPropCount(d.key)}`;
-                                }
-                                AudioManager.playProp();
-                                Platform.feedback.vibrate('light');
-                                this.showToast(`已获得【${d.title}】×1`);
-                            }).catch((err: any) => {
-                                this.showToast(err instanceof ApiError ? err.message : '领取失败');
-                            });
-                        },
-                        (reason) => {
-                            if (reason) this.showToast(reason);
-                        }
-                    );
-                },
-                d.border,
-                d.skin
-            ).node.setPosition(230, 0);
-
-            y -= cardH + gap;
-        }
-    }
-
-    // =========================================================================
     // 2D. 好友榜单页（RankLayer：一期单机本地展示 + 微信开放 API 头像/昵称/云同步）
     // =========================================================================
 
@@ -3459,13 +3256,7 @@ export class GameController extends Component {
         const gs = GameState.instance;
         const scene = getSceneById(this.selectedSceneId);
 
-        const bgScale = Math.max(this.fullWidth / DESIGN_WIDTH, this.fullHeight / DESIGN_HEIGHT);
-        const bgImg = createUINode('SelectBgImg', this.selectLayer, Math.ceil(DESIGN_WIDTH * bgScale), Math.ceil(DESIGN_HEIGHT * bgScale));
-        this.selectBgSprite = bgImg.addComponent(Sprite);
-        this.selectBgSprite.sizeMode = Sprite.SizeMode.CUSTOM;
-        const overlayNode = createUINode('SelectBgOverlay', this.selectLayer, this.fullWidth, this.fullHeight);
-        this.selectBgOverlay = overlayNode.addComponent(Graphics);
-        this.applySceneBackground(this.selectBgSprite, this.selectBgOverlay, scene.id, scene.tintAlpha);
+        attachCommonPageBackground(this.selectLayer, this.fullWidth, this.fullHeight, this.commonBgSf, 152, 'SelectBg');
 
         // 与微信右上角胶囊按钮水平居中对齐的顶栏 Y 坐标
         const capsuleBarY = this.fullHeight / 2 - this.capsuleCenterFromTop;
@@ -4391,10 +4182,10 @@ export class GameController extends Component {
         this.playLayer.active = true;
 
         this.applyGameplayUnifiedBg();
-        if (!this.gameplayBgSf) {
-            void BundleLoader.loadSpriteFrame('gameplay', 'bg_gameplay_day').then((sf) => {
+        if (!this.commonBgSf) {
+            void BundleLoader.loadSpriteFrame('lobby', 'bg_common').then((sf) => {
                 if (sf) {
-                    this.gameplayBgSf = sf;
+                    this.commonBgSf = sf;
                     if (GameState.instance.phase === 'playing') this.applyGameplayUnifiedBg();
                 }
             });

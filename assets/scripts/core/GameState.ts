@@ -20,7 +20,6 @@ export type GamePhase =
     | 'warehouse'
     | 'playing'
     | 'codex'
-    | 'supply'
     | 'rank';
 
 export type InventoryPropKey = 'undo' | 'shuffle' | 'extra_slot' | 'magnet';

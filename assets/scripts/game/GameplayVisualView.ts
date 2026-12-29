@@ -28,13 +28,8 @@ export type GameplayUIKey =
     | 'slot_cell_bg'
     | 'slot_glow_ring'
     | 'icon_slot_lock'
-    | 'queue_card_normal'
-    | 'queue_card_active'
-    | 'icon_chain_badge'
     | 'badge_count_circle'
     | 'badge_count_rim'
-    | 'queue_dot_color'
-    | 'queue_dot_mystery'
     | 'prop_btn_bg'
     | 'prop_badge_orange'
     | 'icon_prop_undo'
@@ -54,13 +49,8 @@ const GAMEPLAY_UI_KEYS: GameplayUIKey[] = [
     'slot_cell_bg',
     'slot_glow_ring',
     'icon_slot_lock',
-    'queue_card_normal',
-    'queue_card_active',
-    'icon_chain_badge',
     'badge_count_circle',
     'badge_count_rim',
-    'queue_dot_color',
-    'queue_dot_mystery',
     'prop_btn_bg',
     'prop_badge_orange',
     'icon_prop_undo',
@@ -73,8 +63,6 @@ const GAMEPLAY_UI_KEYS: GameplayUIKey[] = [
 const SLICED_INSETS: Partial<Record<GameplayUIKey, [number, number, number, number]>> = {
     panel_glass_blue: [32, 32, 32, 32],
     slot_cell_bg: [24, 24, 24, 24],
-    queue_card_normal: [24, 24, 24, 24],
-    queue_card_active: [24, 24, 24, 24],
     prop_btn_bg: [24, 24, 24, 24],
 };
 
@@ -611,7 +599,7 @@ export class GameplayVisualView {
                 this.frames.set(key, sf);
                 loadedCount += 1;
             }
-            this.ready = loadedCount >= 20 && this.frames.has('board_ship_composite') && this.frames.has('robot_body_base');
+            this.ready = loadedCount >= 17 && this.frames.has('board_ship_composite') && this.frames.has('robot_body_base');
             if (this.ready) {
                 this.applyStaticFrames();
             }

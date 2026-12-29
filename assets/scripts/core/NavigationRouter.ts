@@ -16,7 +16,6 @@ export type RouteEntry =
     | { page: 'mission'; tab?: 'construction' | 'daily' }
     | { page: 'warehouse'; tab?: 'materials' | 'stamina' | 'props'; selectedMaterialId?: string }
     | { page: 'codex' }
-    | { page: 'supply' }
     | { page: 'rank'; tab?: 'level' | 'stars' | 'endless' }
     | { page: 'play'; mode: 'campaign' | 'endless'; levelOrWave: number; isTutorial?: boolean };
 

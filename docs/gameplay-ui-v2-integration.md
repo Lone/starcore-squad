@@ -8,7 +8,11 @@
 
 基于正式视觉稿及三批拆图产物，在不篡改核心搬运/寻路/连锁/盲盒玩法的前提下完成局内视觉升级：
 
-1. **全关卡统一背景**：所有关卡共用 `assets/bundles/gameplay/bg_gameplay_day.jpg`（`720×1280`，`121 KB`），不再随星域切换（旧 `bg_ore / bg_cyber / bg_lab / bg_fortress` 暂留供非局内页使用）。
+1. **全局统一背景（2026-12-29 收口）**：原 `gameplay/bg_gameplay_day.jpg` 迁至首屏加载分包 **`assets/bundles/lobby/bg_common.jpg`**（`720×1280`，`121.2 KB`，保留 UUID），通过 `UIHelper.attachCommonPageBackground()` 统一服务对局页（`PlayLayer`，顶部极轻渐变保持晴空通透）、任务页（`MissionLayer`）、仓库页（`WarehouseLayer`）、图鉴页（`CodexLayer`）、榜单页（`RankLayer`）、第 5~10 星域兜底选关页（`SelectLayer`）及后续新建页面。仅首页（`bg_home.jpg`）、星际基地（`bg_base.jpg`）、星域探索（`bg_starmap.jpg`）和前 4 大星域大地图保留专属背景。
+2. **废弃页面与图片清理（释放 ~411 KB）**：
+   - 删除无入口死页 `SupplyLayer`（`showSupply / renderSupply / rebuildSupplyUI` 及 `GameState / NavigationRouter` 中的 `'supply'` 路由）；
+   - 删除 4 张旧版星域背景：`bg_ore.jpg`、`bg_cyber.jpg`、`bg_lab.jpg`、`bg_fortress.jpg`（及 `GameTypes.bgAssetKey` / `bgFrames` / `applySceneBackground`）；
+   - 删除 5 张 V2.1 改版后不再使用的旧队列贴图：`queue_card_normal.png`、`queue_card_active.png`、`icon_chain_badge.png`、`queue_dot_color.png`、`queue_dot_mystery.png`。
 2. **顶部导航区不动**：保留现有 `PlayBackBtn`、`PlaySettingsBtn`、`PlayTitle`、`PlaySub` 及其位置与交互。
 3. **棋盘与回收舰合图**：使用 `board_ship_composite.png`（`700×620`），内部保留严格 `1:1` 正方形空白深蓝区域（`x=50, y=26, 515×515`，零烘焙网格线），网格线由 `TransportBoard.drawBoardOverlay()` 按关卡 `rows × cols` 动态绘制。
 4. **双层可染色 2D 精灵（V2.2 晶核可读性升级）**：
@@ -27,7 +31,7 @@
 
 遵循 `UIKit.ts` 约定，绝不在同一 Cocos 3.8 `Node` 上混挂 `Sprite` 与 `Graphics`：
 
-1. `PlayBgImage`（`Sprite`，统一 `bg_gameplay_day.jpg`）
+1. `PlayBgImage`（`Sprite`，统一 `lobby/bg_common.jpg`）
 2. `PlayThemeBg`（`Graphics`，仅顶部导航区极轻暗渐变，保证晴空背景通透）
 3. `PlayBackBtn / PlaySettingsBtn / PlayTitle / PlaySub`（保留现有节点）
 4. `BoardShipComposite`（`Sprite`，`board_ship_composite.png`）
@@ -43,30 +47,25 @@
 
 ---
 
-## 3. 素材清单（`assets/bundles/gameplay/`，共 25 个运行时文件）
+## 3. 素材清单（统一背景 `lobby/bg_common.jpg` + `gameplay/ui/` 19 个运行时 PNG）
 
 | 路径 | 尺寸 | 9-slice (`L, R, T, B`) | 染色 | 用途 |
 |---|---:|---|---|---|
-| `bg_gameplay_day.jpg` | `720×1280` | — | 否 | 全关卡统一纯净底图 |
+| `lobby/bg_common.jpg` | `720×1280` | — | 否 | 全局统一通用背景（首屏预加载，零延迟） |
 | `ui/board_ship_composite.png` | `700×620` | — | 否 | 棋盘金属框（`515×515` 无内线）+ 底槽 + 右下回收舰 |
 | `ui/crystal_tile_base.png` | `128×128` | — | 是 | 饱满八角切面晶核灰白底图（`78.1%` 填充，中性亮灰） |
 | `ui/crystal_tile_specular.png` | `128×128` | — | 否 | 晶核左上细锐高光边 + 单颗小星点（`3.7%`，`trim=false`） |
 | `ui/robot_body_base.png` | `256×256` | — | 否 | 白色机身/面罩/蓝眼/灰履带 |
 | `ui/robot_armor_mask.png` | `256×256` | — | 是 | 局部肩/胸/头顶装甲遮罩 |
 | `ui/blind_box_cube.png` | `256×256` | — | 否 | 金黄发光 `?` 盲盒方块 |
-| `ui/panel_glass_blue.png` | `160×160` | `32, 32, 32, 32` | 否 | 槽位与队列共用外框 |
+| `ui/panel_glass_blue.png` | `160×160` | `32, 32, 32, 32` | 否 | 6 槽位外框 |
 | `ui/slot_cell_bg.png` | `128×128` | `24, 24, 24, 24` | 否 | 单个停机槽位凹槽底框 |
 | `ui/slot_glow_ring.png` | `160×64` | — | 是 | 槽位底部全息椭圆发光环 |
 | `ui/icon_slot_lock.png` | `96×96` | — | 否 | 锁定槽位银灰挂锁 |
-| `ui/queue_card_normal.png` | `128×128` | `24, 24, 24, 24` | 否 | 队列常规列卡 |
-| `ui/queue_card_active.png` | `128×128` | `24, 24, 24, 24` | 否 | 队列金色高亮列卡 |
-| `ui/icon_chain_badge.png` | `64×64` | — | 否 | 队列右上角金色连锁徽章 |
 | `ui/badge_count_circle.png` | `64×64` | — | 是 | 搬运数量圆底球体填充 |
 | `ui/badge_count_rim.png` | `64×64` | — | 否 | 数量圆底白边与外阴影 |
-| `ui/queue_dot_color.png` | `48×48` | — | 是 | 横排预览光泽圆点 |
-| `ui/queue_dot_mystery.png` | `48×48` | — | 否 | 横排盲盒 `?` 圆点（无数字） |
-| `ui/prop_btn_bg.png` | `128×128` | `24, 24, 24, 24` | 否 | 右侧道具磨砂蓝按钮底 |
-| `ui/prop_badge_orange.png` | `48×48` | — | 否 | 右侧道具橙色角标底 |
+| `ui/prop_btn_bg.png` | `128×128` | `24, 24, 24, 24` | 否 | 上方道具磨砂蓝按钮底 |
+| `ui/prop_badge_orange.png` | `48×48` | — | 否 | 上方道具橙色角标底 |
 | `ui/icon_prop_undo.png` | `96×96` | — | 否 | 回溯时钟图标 |
 | `ui/icon_prop_shuffle.png` | `96×96` | — | 否 | 洗牌 3D 白骰子图标 |
 | `ui/icon_prop_expand.png` | `96×96` | — | 否 | 扩槽翠绿 `+` 方块图标 |

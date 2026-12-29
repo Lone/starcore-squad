@@ -22,7 +22,6 @@ export interface SceneDefinition {
     accentHex: string;
     bgHex: string;
     tintAlpha: number;
-    bgAssetKey: string; // gameplay 分包中的背景贴图名
 }
 
 export const SCENES: SceneDefinition[] = [
@@ -36,7 +35,6 @@ export const SCENES: SceneDefinition[] = [
         accentHex: '#F59E0B',
         bgHex: '#0F1836',
         tintAlpha: 120,
-        bgAssetKey: 'bg_ore',
     },
     {
         id: 'cyber_city',
@@ -48,7 +46,6 @@ export const SCENES: SceneDefinition[] = [
         accentHex: '#C084FC',
         bgHex: '#191038',
         tintAlpha: 155,
-        bgAssetKey: 'bg_cyber',
     },
     {
         id: 'deep_lab',
@@ -60,7 +57,6 @@ export const SCENES: SceneDefinition[] = [
         accentHex: '#38BDF8',
         bgHex: '#0A1E2E',
         tintAlpha: 155,
-        bgAssetKey: 'bg_lab',
     },
     {
         id: 'star_fortress',
@@ -72,7 +68,6 @@ export const SCENES: SceneDefinition[] = [
         accentHex: '#FB7185',
         bgHex: '#260F1E',
         tintAlpha: 150,
-        bgAssetKey: 'bg_fortress',
     },
     {
         id: 'luminous_nebula',
@@ -84,7 +79,6 @@ export const SCENES: SceneDefinition[] = [
         accentHex: '#F472B6',
         bgHex: '#241133',
         tintAlpha: 150,
-        bgAssetKey: 'bg_cyber',
     },
     {
         id: 'binary_corridor',
@@ -96,7 +90,6 @@ export const SCENES: SceneDefinition[] = [
         accentHex: '#FB923C',
         bgHex: '#27150E',
         tintAlpha: 145,
-        bgAssetKey: 'bg_ore',
     },
     {
         id: 'pulsar_abyss',
@@ -108,7 +101,6 @@ export const SCENES: SceneDefinition[] = [
         accentHex: '#22D3EE',
         bgHex: '#091A2E',
         tintAlpha: 155,
-        bgAssetKey: 'bg_lab',
     },
     {
         id: 'lost_ruins',
@@ -120,7 +112,6 @@ export const SCENES: SceneDefinition[] = [
         accentHex: '#34D399',
         bgHex: '#0B2120',
         tintAlpha: 150,
-        bgAssetKey: 'bg_lab',
     },
     {
         id: 'event_horizon',
@@ -132,7 +123,6 @@ export const SCENES: SceneDefinition[] = [
         accentHex: '#A78BFA',
         bgHex: '#130D24',
         tintAlpha: 160,
-        bgAssetKey: 'bg_fortress',
     },
     {
         id: 'genesis_singularity',
@@ -144,7 +134,6 @@ export const SCENES: SceneDefinition[] = [
         accentHex: '#FDE047',
         bgHex: '#141B38',
         tintAlpha: 135,
-        bgAssetKey: 'bg_cyber',
     },
 ];
 
