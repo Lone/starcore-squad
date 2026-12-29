@@ -21,7 +21,7 @@ import {
 } from '../data/V2Config';
 import { ApiClient, ApiError } from '../net/ApiClient';
 import { ServerClock } from '../net/ServerClock';
-import { WechatAdapter } from '../platform/WechatAdapter';
+import { Platform } from '../platform/Platform';
 import { Colors } from './Theme';
 import { createButton, createGlobalPageHeader, createLabel, createUINode, drawRoundRect } from './UIHelper';
 
@@ -504,7 +504,7 @@ export class WarehousePageView {
                                 await gs.refreshFromServer();
                                 this.callbacks.onStateChanged();
                                 AudioManager.playProp();
-                                WechatAdapter.vibrateLight();
+                                Platform.feedback.vibrate('light');
                                 this.callbacks.onShowToast(`已获得【${d.title}】×1`);
                                 this.rebuild();
                             }).catch((err: any) => {

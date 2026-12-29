@@ -28,12 +28,13 @@ flowchart LR
   - `cloudDbStore.js`：微信云数据库事务适配器
   - `test/engine.test.js`：零依赖 `node:test` 全流程单元测试
 - **开放数据域**：`build-templates/wechatgame/openDataContext/index.js`
-- **客户端适配**：
-  - `assets/scripts/platform/WechatAdapter.ts`：云开发初始化、云函数调用、开放数据域消息与 `sharedCanvas` 访问、`wx.setUserCloudStorage` 上报
-  - `assets/scripts/net/ApiClient.ts`：统一动作客户端（微信环境走 `xhqb-api`，浏览器预览自动切 `LocalCloudMock`）
-  - `assets/scripts/net/LocalCloudMock.ts`：仅用于浏览器预览的本地同构状态引擎（持久化在 `xhqb_preview_cloud_mock_v2`）
+- **客户端适配（已升级为多平台中间层与服务适配层，详见 [platform-middleware-architecture.md](./platform-middleware-architecture.md)）**：
+  - `assets/scripts/platform/`：`Platform` 门面、`WechatPlatformAdapter`（云开发初始化、云函数调用、开放数据域消息与 `sharedCanvas`、`wx.setUserCloudStorage`、激励视频、分享与游戏圈、传感器等）与 `WebPlatformAdapter`
+  - `assets/scripts/net/ServiceAdapterFactory.ts` + `adapters/`：服务适配层（微信环境自动选 `WechatCloudServiceAdapter`，非云开发平台选 `HttpServiceAdapter`，预览环境选 `LocalMockServiceAdapter`）
+  - `assets/scripts/net/ApiClient.ts`：统一业务动作层（通过服务适配层转发请求）
+  - `assets/scripts/net/LocalCloudMock.ts`：仅用于浏览器预览的本地同构状态引擎（通过 `Platform.storage` 持久化在 `xhqb_preview_cloud_mock_v2`）
   - `assets/scripts/core/GameState.ts`：客户端权威状态同步仓
-  - `assets/scripts/game/GameController.ts`：好友榜 `sharedCanvas` 渲染/滑动/维度切换 + 胜利上报
+  - `assets/scripts/game/GameController.ts`：通过 `Platform.caps` 控制微信专属能力显隐；好友榜 `sharedCanvas` 渲染/滑动/维度切换 + 胜利上报
 
 ---
 

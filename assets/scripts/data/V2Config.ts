@@ -1,4 +1,4 @@
-import { SceneId } from './GameTypes';
+import type { SceneId } from './GameTypes';
 
 export const GAME_NAME = '星河奇兵';
 export const CURRENCY_NAME = '晶核';

@@ -1,5 +1,5 @@
-import { AudioClip, AudioSource, Node, sys } from 'cc';
-import { WechatAdapter } from '../platform/WechatAdapter';
+import { AudioClip, AudioSource, Node } from 'cc';
+import { Platform } from '../platform/Platform';
 import { BundleLoader } from './BundleLoader';
 
 export type SfxKey = 'click' | 'dispatch' | 'pickup' | 'prop' | 'victory' | 'fail';
@@ -10,7 +10,7 @@ const SFX_SETTING_KEY = 'starcore_sfx_enabled_v1';
 const VIBRATE_SETTING_KEY = 'starcore_vibrate_enabled_v1';
 
 /**
- * 统一音频与震动管理器（从 audio 微信分包加载，支持 BGM / 音效 / 震动 独立开关持久化）
+ * 统一音频与震动管理器（从 audio 分包加载，支持 BGM / 音效 / 震动 独立开关持久化）
  */
 class AudioManagerImpl {
     private bgmSource: AudioSource | null = null;
@@ -25,23 +25,23 @@ class AudioManagerImpl {
 
     public init(hostNode: Node): void {
         try {
-            const legacy = sys.localStorage.getItem(LEGACY_AUDIO_KEY);
+            const legacy = Platform.storage.getItem(LEGACY_AUDIO_KEY);
             const fallbackOn = legacy !== '0';
 
-            const bgmRaw = sys.localStorage.getItem(BGM_SETTING_KEY);
+            const bgmRaw = Platform.storage.getItem(BGM_SETTING_KEY);
             this.bgmEnabled = bgmRaw === null ? fallbackOn : bgmRaw !== '0';
 
-            const sfxRaw = sys.localStorage.getItem(SFX_SETTING_KEY);
+            const sfxRaw = Platform.storage.getItem(SFX_SETTING_KEY);
             this.sfxEnabled = sfxRaw === null ? fallbackOn : sfxRaw !== '0';
 
-            const vibRaw = sys.localStorage.getItem(VIBRATE_SETTING_KEY);
+            const vibRaw = Platform.storage.getItem(VIBRATE_SETTING_KEY);
             this.vibrateEnabled = vibRaw === null ? true : vibRaw !== '0';
         } catch {
             this.bgmEnabled = true;
             this.sfxEnabled = true;
             this.vibrateEnabled = true;
         }
-        WechatAdapter.setVibrateEnabled(this.vibrateEnabled);
+        Platform.feedback.setVibrateEnabled(this.vibrateEnabled);
 
         const bgmNode = new Node('AudioBgm');
         hostNode.addChild(bgmNode);
@@ -92,7 +92,7 @@ class AudioManagerImpl {
     public toggleBgm(): boolean {
         this.bgmEnabled = !this.bgmEnabled;
         try {
-            sys.localStorage.setItem(BGM_SETTING_KEY, this.bgmEnabled ? '1' : '0');
+            Platform.storage.setItem(BGM_SETTING_KEY, this.bgmEnabled ? '1' : '0');
         } catch {
             // 忽略
         }
@@ -114,7 +114,7 @@ class AudioManagerImpl {
     public toggleSfx(): boolean {
         this.sfxEnabled = !this.sfxEnabled;
         try {
-            sys.localStorage.setItem(SFX_SETTING_KEY, this.sfxEnabled ? '1' : '0');
+            Platform.storage.setItem(SFX_SETTING_KEY, this.sfxEnabled ? '1' : '0');
         } catch {
             // 忽略
         }
@@ -127,14 +127,14 @@ class AudioManagerImpl {
 
     public toggleVibrate(): boolean {
         this.vibrateEnabled = !this.vibrateEnabled;
-        WechatAdapter.setVibrateEnabled(this.vibrateEnabled);
+        Platform.feedback.setVibrateEnabled(this.vibrateEnabled);
         try {
-            sys.localStorage.setItem(VIBRATE_SETTING_KEY, this.vibrateEnabled ? '1' : '0');
+            Platform.storage.setItem(VIBRATE_SETTING_KEY, this.vibrateEnabled ? '1' : '0');
         } catch {
             // 忽略
         }
         if (this.vibrateEnabled) {
-            WechatAdapter.vibrateLight();
+            Platform.feedback.vibrate('light');
         }
         return this.vibrateEnabled;
     }

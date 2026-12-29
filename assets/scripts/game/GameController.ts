@@ -58,12 +58,8 @@ import {
 import { getCampaignLevel, PixelArtLevelDef } from '../data/PixelArtLibrary';
 import { generateCampaignStage, generateEndlessStage, generateTutorialStage } from '../data/ResourceLevels';
 import { getStarMapNode, STAR_MAP_NODES } from '../data/StarMapConfig';
-import {
-    GAME_CLUB_CONTENT,
-    SHARE_IMAGE_FAIL,
-    SHARE_IMAGE_WIN,
-    WechatAdapter,
-} from '../platform/WechatAdapter';
+import { Platform } from '../platform/Platform';
+import { DEFAULT_COMMUNITY_CONTENT, SHARE_IMAGES } from '../platform/PlatformConfig';
 import { Colors, DESIGN_HEIGHT, DESIGN_WIDTH, UITokens } from '../ui/Theme';
 import { getWorldMapConfig } from '../data/WorldMapConfig';
 import { ParallaxController } from '../ui/ParallaxController';
@@ -311,8 +307,8 @@ export class GameController extends Component {
         this.fullWidth = Math.max(DESIGN_WIDTH, Math.ceil(vis.width));
         this.fullHeight = Math.max(DESIGN_HEIGHT, Math.ceil(vis.height));
 
-        WechatAdapter.enableShareMenu();
-        const insets = WechatAdapter.getSafeAreaInsets(this.fullHeight);
+        Platform.share.enableShareMenu();
+        const insets = Platform.system.getSafeAreaInsets(this.fullWidth, this.fullHeight);
         this.safeTop = insets.top;
         this.safeBottom = insets.bottom;
         this.capsuleCenterFromTop = insets.capsuleCenterFromTop;
@@ -352,7 +348,7 @@ export class GameController extends Component {
         this.buildToastLayer();
 
         // 监听切回前台静默刷新服务端状态（体力、离线产出、红点）
-        this.appShowUnsub = WechatAdapter.onAppShow(() => {
+        this.appShowUnsub = Platform.system.onShow(() => {
             if (!GameState.instance.onlineReady) return;
             void GameState.instance.refreshFromServer().then(() => {
                 if (GameState.instance.phase === 'home') {
@@ -409,7 +405,7 @@ export class GameController extends Component {
 
         let attachedSync = false;
         try {
-            const cachedImg = (globalThis as any).__firstScreenLogoImg;
+            const cachedImg = Platform.system.getFirstScreenLogo();
             if (cachedImg && cachedImg.width > 0 && cachedImg.height > 0) {
                 const imgAsset = new ImageAsset(cachedImg);
                 const tex = new Texture2D();
@@ -445,8 +441,9 @@ export class GameController extends Component {
         this.bootOverlayNode = layer;
         this.bootOverlayOpacity = layer.addComponent(UIOpacity);
         this.bootOverlayOpacity.opacity = 255;
-        this.bootProgress = WechatAdapter.isWechat ? 0.88 : 0.35;
-        this.bootTargetProgress = WechatAdapter.isWechat ? 0.96 : 0.88;
+        const bootRange = Platform.system.getBootProgressRange();
+        this.bootProgress = bootRange.initial;
+        this.bootTargetProgress = bootRange.target;
         this.bootFadingOut = false;
         this.drawBootProgress(this.bootProgress);
     }
@@ -516,7 +513,7 @@ export class GameController extends Component {
                 }).catch(() => {
                     // 使用本地镜像配置兜底
                 });
-                void WechatAdapter.fetchWechatUserProfile(false).then((prof) => {
+                void Platform.auth.fetchUserProfile(false).then((prof) => {
                     if (prof) {
                         GameState.instance.setUserProfile(prof.nickName, prof.avatarUrl);
                         this.refreshHomeAvatar();
@@ -913,8 +910,8 @@ export class GameController extends Component {
         avatarBtnNode.on(Button.EventType.CLICK, () => {
             AudioManager.playClick();
             const gs = GameState.instance;
-            if (!gs.save.userProfile?.avatarUrl && WechatAdapter.isWechat) {
-                void WechatAdapter.fetchWechatUserProfile(true).then((res) => {
+            if (!gs.save.userProfile?.avatarUrl && Platform.caps.interactiveProfileAuth) {
+                void Platform.auth.fetchUserProfile(true).then((res) => {
                     if (res) {
                         gs.setUserProfile(res.nickName, res.avatarUrl);
                         this.refreshHomeAvatar();
@@ -1025,15 +1022,24 @@ export class GameController extends Component {
             });
         };
 
-        buildSideBtn('HomeSettingsBtn', sideCenterY + sidePitch, 'icon_settings', 'settings', Colors.secondary, '设置', () => {
-            this.showSettingsModal();
-        });
-        buildSideBtn('HomeRankSideBtn', sideCenterY, 'icon_rank', 'trophy', '#FDE047', '榜单', () => {
-            this.showRank();
-        });
-        buildSideBtn('HomeStorySideBtn', sideCenterY - sidePitch, 'icon_codex', 'book', '#7DD3FC', '故事', () => {
-            this.showStoryModal();
-        });
+        if (Platform.caps.friendRank !== 'none') {
+            buildSideBtn('HomeSettingsBtn', sideCenterY + sidePitch, 'icon_settings', 'settings', Colors.secondary, '设置', () => {
+                this.showSettingsModal();
+            });
+            buildSideBtn('HomeRankSideBtn', sideCenterY, 'icon_rank', 'trophy', '#FDE047', '榜单', () => {
+                this.showRank();
+            });
+            buildSideBtn('HomeStorySideBtn', sideCenterY - sidePitch, 'icon_codex', 'book', '#7DD3FC', '故事', () => {
+                this.showStoryModal();
+            });
+        } else {
+            buildSideBtn('HomeSettingsBtn', sideCenterY + Math.round(sidePitch * 0.52), 'icon_settings', 'settings', Colors.secondary, '设置', () => {
+                this.showSettingsModal();
+            });
+            buildSideBtn('HomeStorySideBtn', sideCenterY - Math.round(sidePitch * 0.52), 'icon_codex', 'book', '#7DD3FC', '故事', () => {
+                this.showStoryModal();
+            });
+        }
 
         // 计算垂直布局（兼容 9:16、20:9 长屏与较矮屏）
         const topSafe = Math.max(UITokens.safeArea.topMin, this.safeTop);
@@ -1385,8 +1391,8 @@ export class GameController extends Component {
     }
 
     private disposeRankSharedCanvas(): void {
-        if (WechatAdapter.getOpenDataContext()) {
-            WechatAdapter.postOpenDataMessage({ type: 'clear' });
+        if (Platform.rank.getOpenDataContext()) {
+            Platform.rank.postOpenDataMessage({ type: 'clear' });
         }
         if (this.rankSharedSf) {
             this.rankSharedSf.destroy();
@@ -1399,7 +1405,7 @@ export class GameController extends Component {
     }
 
     private uploadRankSharedCanvas(): void {
-        const sc = WechatAdapter.getSharedCanvas();
+        const sc = Platform.rank.getSharedCanvas();
         if (!sc || !this.rankSharedTex || !this.rankSharedTex.isValid) return;
         try {
             this.rankSharedTex.reset({
@@ -1418,7 +1424,7 @@ export class GameController extends Component {
             this.appShowUnsub();
             this.appShowUnsub = null;
         }
-        WechatAdapter.destroyUserInfoButton();
+        Platform.auth.unmountProfileAuthTrigger();
         this.disposeBootLogoAssets();
         this.disposeRankSharedCanvas();
         this.starMapParallax.stop();
@@ -1432,7 +1438,7 @@ export class GameController extends Component {
     }
 
     private hideAllLayers(): void {
-        WechatAdapter.destroyUserInfoButton();
+        Platform.auth.unmountProfileAuthTrigger();
         this.disposeRankSharedCanvas();
         this.starMapParallax.stop();
         this.disposeWorldMapView();
@@ -1638,31 +1644,30 @@ export class GameController extends Component {
         const gs = GameState.instance;
         const needAuthBtn = gs.phase === 'home'
             && !this.modalLayer.active
-            && WechatAdapter.isWechat
+            && Platform.caps.nativeAuthOverlay
             && !gs.save.userProfile?.avatarUrl;
         if (!needAuthBtn) {
-            WechatAdapter.destroyUserInfoButton();
+            Platform.auth.unmountProfileAuthTrigger();
             return;
         }
-        const rect = WechatAdapter.designRectToScreenRect(
-            this.homeAvatarCenterX,
-            this.homeAvatarCenterY,
-            this.homeAvatarSize,
-            this.homeAvatarSize,
-            this.fullWidth,
-            this.fullHeight
-        );
-        WechatAdapter.mountUserInfoButton(
-            rect,
+        Platform.auth.mountProfileAuthTrigger(
+            {
+                centerX: this.homeAvatarCenterX,
+                centerY: this.homeAvatarCenterY,
+                width: this.homeAvatarSize,
+                height: this.homeAvatarSize,
+                fullWidth: this.fullWidth,
+                fullHeight: this.fullHeight,
+            },
             (prof) => {
                 gs.setUserProfile(prof.nickName, prof.avatarUrl);
                 this.refreshHomeAvatar();
-                WechatAdapter.syncCloudRankData(
-                    gs.save.maxClearedLevel,
-                    gs.getTotalStars(),
-                    gs.cores,
-                    gs.save.endlessBestWave
-                );
+                Platform.rank.syncScore({
+                    maxLevel: gs.save.maxClearedLevel,
+                    totalStars: gs.getTotalStars(),
+                    totalCores: gs.cores,
+                    bestWave: gs.save.endlessBestWave,
+                });
                 this.showToast(`已同步头像：${prof.nickName}`);
             },
             () => {
@@ -1673,11 +1678,11 @@ export class GameController extends Component {
 
     private async checkHomeUserAuthAndAvatar(): Promise<void> {
         this.refreshHomeAvatar();
-        if (!WechatAdapter.isWechat) return;
-        const auth = await WechatAdapter.checkUserInfoAuth();
+        if (!Platform.caps.nativeAuthOverlay) return;
+        const auth = await Platform.auth.checkProfileAuth();
         if (auth.authorized && auth.profile && (auth.profile.avatarUrl || auth.profile.nickName)) {
             GameState.instance.setUserProfile(auth.profile.nickName, auth.profile.avatarUrl);
-            WechatAdapter.destroyUserInfoButton();
+            Platform.auth.unmountProfileAuthTrigger();
             this.refreshHomeAvatar();
         } else {
             this.syncHomeUserInfoButton();
@@ -3127,7 +3132,7 @@ export class GameController extends Component {
                                     this.supplyCountLabels[d.key]!.string = `持有 ${gs.getPropCount(d.key)}`;
                                 }
                                 AudioManager.playProp();
-                                WechatAdapter.vibrateLight();
+                                Platform.feedback.vibrate('light');
                                 this.showToast(`已获得【${d.title}】×1`);
                             }).catch((err: any) => {
                                 this.showToast(err instanceof ApiError ? err.message : '领取失败');
@@ -3160,18 +3165,18 @@ export class GameController extends Component {
         this.rankLayer.active = true;
         this.closeModal();
         const gs = GameState.instance;
-        WechatAdapter.syncCloudRankData(
-            gs.save.maxClearedLevel,
-            gs.getTotalStars(),
-            gs.cores,
-            gs.save.endlessBestWave
-        );
+        Platform.rank.syncScore({
+            maxLevel: gs.save.maxClearedLevel,
+            totalStars: gs.getTotalStars(),
+            totalCores: gs.cores,
+            bestWave: gs.save.endlessBestWave,
+        });
         this.rebuildRankUI(true);
     }
 
     private tryLoadRankAvatar(avatarUrl: string, targetSprite: Sprite, fallbackNode: Node): void {
         if (!avatarUrl) return;
-        const normalizedUrl = avatarUrl.replace(/^http:\/\/(wx|thirdwx)\.qlogo\.cn\//i, 'https://$1.qlogo.cn/');
+        const normalizedUrl = Platform.auth.normalizeAvatarUrl(avatarUrl);
         if (this.rankAvatarSf && this.rankAvatarUrlLoaded === normalizedUrl) {
             targetSprite.spriteFrame = this.rankAvatarSf;
             targetSprite.node.active = true;
@@ -3190,7 +3195,7 @@ export class GameController extends Component {
             targetSprite.node.active = true;
             if (fallbackNode.isValid) fallbackNode.active = false;
         };
-        const handled = WechatAdapter.loadRemoteImage(normalizedUrl, (img) => {
+        const handled = Platform.auth.loadRemoteImage(normalizedUrl, (img) => {
             try {
                 applyImageAsset(new ImageAsset(img));
             } catch {
@@ -3259,7 +3264,9 @@ export class GameController extends Component {
                     ? gs.save.endlessBestWave
                     : gs.save.maxClearedLevel;
 
-        const sharedCanvas = WechatAdapter.getSharedCanvas();
+        const sharedCanvas = Platform.caps.friendRank === 'open_data'
+            ? Platform.rank.getSharedCanvas()
+            : null;
         if (sharedCanvas) {
             const viewW = 632;
             const viewH = listH - 24;
@@ -3288,11 +3295,11 @@ export class GameController extends Component {
                 const deltaY = curY - this.rankTouchLastY;
                 this.rankTouchLastY = curY;
                 if (Math.abs(deltaY) > 0.5) {
-                    WechatAdapter.postOpenDataMessage({ type: 'scroll', deltaY: deltaY * 1.15 });
+                    Platform.rank.postOpenDataMessage({ type: 'scroll', deltaY: deltaY * 1.15 });
                 }
             });
 
-            WechatAdapter.postOpenDataMessage({
+            Platform.rank.postOpenDataMessage({
                 type: 'renderRank',
                 tab: this.rankTab,
                 width: viewW,
@@ -3322,7 +3329,7 @@ export class GameController extends Component {
             createLabel(
                 'PreviewRankHint',
                 rankPanel,
-                '已接入微信开放数据域好友榜（wx.getFriendCloudStorage）\n请在微信开发者工具或真机预览查看真实好友排名！',
+                '当前为本地预览模式\n在支持好友榜的小游戏真机环境可查看好友排名',
                 18,
                 Colors.textSub,
                 false,
@@ -3337,6 +3344,7 @@ export class GameController extends Component {
         const selfBar = createUINode('RankSelfBar', this.rankLayer, 656, 72);
         selfBar.setPosition(0, selfBarY);
         drawRoundRect(selfBar, 656, 72, 18, '#14244DF5', '#38BDF8', 2);
+        const canSyncProfile = Platform.caps.interactiveProfileAuth;
         const selfLbl = createLabel(
             'RankSelfTxt',
             selfBar,
@@ -3344,45 +3352,43 @@ export class GameController extends Component {
             19,
             '#E0F2FE',
             true,
-            420,
+            canSyncProfile ? 420 : 600,
             32
         );
-        selfLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
-        selfLbl.node.setPosition(-96, 0);
+        selfLbl.horizontalAlign = canSyncProfile ? Label.HorizontalAlign.LEFT : Label.HorizontalAlign.CENTER;
+        selfLbl.node.setPosition(canSyncProfile ? -96 : 0, 0);
 
-        createButton(
-            'AuthProfileBtn',
-            selfBar,
-            '同步昵称',
-            156,
-            48,
-            Colors.primary,
-            Colors.textMain,
-            18,
-            () => {
-                if (!WechatAdapter.isWechat) {
-                    this.showToast('预览环境使用默认队长形象');
-                    return;
-                }
-                void WechatAdapter.fetchWechatUserProfile(true).then((res) => {
-                    if (res) {
-                        gs.setUserProfile(res.nickName, res.avatarUrl);
-                        WechatAdapter.syncCloudRankData(
-                            gs.save.maxClearedLevel,
-                            gs.getTotalStars(),
-                            gs.cores,
-                            gs.save.endlessBestWave
-                        );
-                        this.showToast(`已同步：${res.nickName}`);
-                        this.rebuildRankUI(true);
-                    } else {
-                        this.showToast('未获取到头像昵称');
-                    }
-                });
-            },
-            '#FFD08A',
-            'btn_primary'
-        ).node.setPosition(230, 0);
+        if (canSyncProfile) {
+            createButton(
+                'AuthProfileBtn',
+                selfBar,
+                '同步昵称',
+                156,
+                48,
+                Colors.primary,
+                Colors.textMain,
+                18,
+                () => {
+                    void Platform.auth.fetchUserProfile(true).then((res) => {
+                        if (res) {
+                            gs.setUserProfile(res.nickName, res.avatarUrl);
+                            Platform.rank.syncScore({
+                                maxLevel: gs.save.maxClearedLevel,
+                                totalStars: gs.getTotalStars(),
+                                totalCores: gs.cores,
+                                bestWave: gs.save.endlessBestWave,
+                            });
+                            this.showToast(`已同步：${res.nickName}`);
+                            this.rebuildRankUI(true);
+                        } else {
+                            this.showToast('未获取到头像昵称');
+                        }
+                    });
+                },
+                '#FFD08A',
+                'btn_primary'
+            ).node.setPosition(230, 0);
+        }
     }
 
     private rebuildLevelSelectUI(): void {
@@ -4386,7 +4392,7 @@ export class GameController extends Component {
             this.session!.usedPropCount += 1;
             this.session!.stuckShown = false;
             AudioManager.playProp();
-            WechatAdapter.vibrateLight();
+            Platform.feedback.vibrate('light');
             const prefix = usedStock ? '消耗库存' : (AdService.mockMode ? '免费领取' : '广告奖励');
             const tip = `${prefix} · 已为 ${res.slotIndex + 1}号槽 吸走 ${res.count} 颗晶核`;
             this.setPlayHint(`磁铁生效：已为 ${res.slotIndex + 1}号槽 吸走 ${res.count} 颗晶核`);
@@ -4473,7 +4479,7 @@ export class GameController extends Component {
             } else {
                 this.board.stepStreamDispatch(0.2, this.dockY);
             }
-            WechatAdapter.vibrateLight();
+            Platform.feedback.vibrate('light');
             this.refreshPropLabels();
             this.redrawPlayScene();
         } else {
@@ -4515,7 +4521,7 @@ export class GameController extends Component {
             this.gameplayView?.clearAnimations();
             this.session.stuckShown = false;
             AudioManager.playProp();
-            WechatAdapter.vibrateLight();
+            Platform.feedback.vibrate('light');
             const avail = this.board.undoRemaining + GameState.instance.getPropCount('undo');
             this.setPlayHint(`已回溯上一步（可用 ${avail} 次）`);
             this.showToast(usedStock ? '消耗库存 · 已回溯上一步' : '已回溯上一步');
@@ -4587,7 +4593,7 @@ export class GameController extends Component {
             this.session!.stuckShown = false;
             this.board.stepStreamDispatch(0.2, this.dockY);
             AudioManager.playProp();
-            WechatAdapter.vibrateLight();
+            Platform.feedback.vibrate('light');
             this.showToast(usedStock ? '消耗库存 · 道具已生效' : `${AdService.mockMode ? '免费领取' : '广告奖励'} · 道具已生效`);
             this.refreshPropLabels();
             this.redrawPlayScene();
@@ -4791,7 +4797,7 @@ export class GameController extends Component {
 
         const ses = this.session;
         AudioManager.playVictory();
-        WechatAdapter.vibrateLight();
+        Platform.feedback.vibrate('light');
 
         const penalty = ses.usedPropCount + (ses.usedRevive ? 1 : 0);
         const stars = penalty === 0 ? 3 : penalty === 1 ? 2 : 1;
@@ -4816,12 +4822,12 @@ export class GameController extends Component {
             }
             await GameState.instance.refreshFromServer().catch(() => {});
             const gs = GameState.instance;
-            WechatAdapter.syncCloudRankData(
-                gs.save.maxClearedLevel,
-                gs.getTotalStars(),
-                gs.cores,
-                gs.save.endlessBestWave
-            );
+            Platform.rank.syncScore({
+                maxLevel: gs.save.maxClearedLevel,
+                totalStars: gs.getTotalStars(),
+                totalCores: gs.cores,
+                bestWave: gs.save.endlessBestWave,
+            });
 
             if (ses.isTutorial) {
                 gs.completeTutorial();
@@ -4860,17 +4866,25 @@ export class GameController extends Component {
                     this.startEndlessWave(ses.levelOrWave + 1);
                 }, '#FFD08A', 'btn_primary', 'play').node.setPosition(0, -102);
 
-                createButton('WinEndlessShareBtn', panel, '分享战绩', 204, 60, Colors.success, Colors.textMain, 22, () => {
-                    this.onShareClick('win');
-                }, '#6EE7B7', 'btn_success', 'share').node.setPosition(-112, -186);
+                if (Platform.caps.share) {
+                    createButton('WinEndlessShareBtn', panel, '分享战绩', 204, 60, Colors.success, Colors.textMain, 22, () => {
+                        this.onShareClick('win');
+                    }, '#6EE7B7', 'btn_success', 'share').node.setPosition(-112, -186);
 
-                createButton('BackHomeBtn', panel, '返回首页', 204, 60, Colors.slotEmpty, Colors.textMain, 22, () => {
-                    this.showHome();
-                }, Colors.cardBorder, 'btn_disabled', 'home').node.setPosition(112, -186);
+                    createButton('BackHomeBtn', panel, '返回首页', 204, 60, Colors.slotEmpty, Colors.textMain, 22, () => {
+                        this.showHome();
+                    }, Colors.cardBorder, 'btn_disabled', 'home').node.setPosition(112, -186);
+                } else {
+                    createButton('BackHomeBtn', panel, '返回首页', 240, 60, Colors.slotEmpty, Colors.textMain, 22, () => {
+                        this.showHome();
+                    }, Colors.cardBorder, 'btn_disabled', 'home').node.setPosition(0, -186);
+                }
 
-                this.createUnderlinedLinkButton('WinEndlessGameClubBtn', panel, '晒到游戏圈', 200, 40, () => {
-                    this.onGameClubClick('win');
-                }).setPosition(0, -256);
+                if (Platform.caps.communityPost) {
+                    this.createUnderlinedLinkButton('WinEndlessGameClubBtn', panel, Platform.caps.communityPostLabel, 200, 40, () => {
+                        this.onGameClubClick('win');
+                    }).setPosition(0, -256);
+                }
                 return;
             }
 
@@ -4947,17 +4961,25 @@ export class GameController extends Component {
                 }, '#E9D5FF', 'btn_purple', 'infinity').node.setPosition(0, -142);
             }
 
-            createButton('WinShareBtn', panel, '分享战绩', 204, 58, Colors.success, Colors.textMain, 21, () => {
-                this.onShareClick('win');
-            }, '#6EE7B7', 'btn_success', 'share').node.setPosition(-112, -222);
+            if (Platform.caps.share) {
+                createButton('WinShareBtn', panel, '分享战绩', 204, 58, Colors.success, Colors.textMain, 21, () => {
+                    this.onShareClick('win');
+                }, '#6EE7B7', 'btn_success', 'share').node.setPosition(-112, -222);
 
-            createButton('WinHomeBtn', panel, '返回首页', 204, 58, Colors.slotEmpty, Colors.textMain, 21, () => {
-                this.showHome();
-            }, Colors.cardBorder, 'btn_disabled', 'home').node.setPosition(112, -222);
+                createButton('WinHomeBtn', panel, '返回首页', 204, 58, Colors.slotEmpty, Colors.textMain, 21, () => {
+                    this.showHome();
+                }, Colors.cardBorder, 'btn_disabled', 'home').node.setPosition(112, -222);
+            } else {
+                createButton('WinHomeBtn', panel, '返回首页', 240, 58, Colors.slotEmpty, Colors.textMain, 21, () => {
+                    this.showHome();
+                }, Colors.cardBorder, 'btn_disabled', 'home').node.setPosition(0, -222);
+            }
 
-            this.createUnderlinedLinkButton('WinGameClubBtn', panel, '晒到游戏圈', 200, 40, () => {
-                this.onGameClubClick('win');
-            }).setPosition(0, -290);
+            if (Platform.caps.communityPost) {
+                this.createUnderlinedLinkButton('WinGameClubBtn', panel, Platform.caps.communityPostLabel, 200, 40, () => {
+                    this.onGameClubClick('win');
+                }).setPosition(0, -290);
+            }
         };
 
         void finalize();
@@ -5083,16 +5105,12 @@ export class GameController extends Component {
         const ses = this.session;
         const isWin = kind === 'win';
         const title = this.buildShareTitle(kind);
-        const imageUrl = isWin ? SHARE_IMAGE_WIN : SHARE_IMAGE_FAIL;
+        const imageUrl = isWin ? SHARE_IMAGES.win : SHARE_IMAGES.fail;
         const query = `mode=${ses.mode}&lv=${ses.levelOrWave}&from=${kind}`;
 
-        const invoked = WechatAdapter.shareAppMessage({ title, imageUrl, query });
-        if (invoked) {
-            this.showToast('已唤起微信分享');
-        } else if (WechatAdapter.isWechat) {
-            this.showToast('唤起分享失败，请重试');
-        } else {
-            this.showToast(isWin ? '已生成战绩分享卡（预览）' : '已生成求助分享卡（预览）');
+        const res = Platform.share.shareMessage({ kind, title, imageUrl, query });
+        if (res.message) {
+            this.showToast(res.message);
         }
     }
 
@@ -5100,18 +5118,14 @@ export class GameController extends Component {
         if (!this.session) return;
         const isWin = kind === 'win';
         const title = this.buildShareTitle(kind);
-        const imageSrc = isWin ? SHARE_IMAGE_WIN : SHARE_IMAGE_FAIL;
+        const imageSrc = isWin ? SHARE_IMAGES.win : SHARE_IMAGES.fail;
         const imageDestName = isWin ? 'gc_share_win.jpg' : 'gc_share_fail.jpg';
 
-        if (!WechatAdapter.isWechat) {
-            this.showToast(isWin ? '预览环境：已生成游戏圈战绩帖' : '预览环境：已生成游戏圈求助帖');
-            return;
-        }
-        WechatAdapter.shareToGameClub({
+        Platform.share.shareToCommunity({
             imageSrc,
             imageDestName,
             title,
-            content: GAME_CLUB_CONTENT,
+            content: DEFAULT_COMMUNITY_CONTENT,
         }).then((res) => {
             this.showToast(res.message, res.status === 'error' ? 2.8 : 2.2);
         });
@@ -5213,25 +5227,41 @@ export class GameController extends Component {
             'revive'
         ).node.setPosition(0, -8);
 
-        createButton('FailShareBtn', panel, '分享求助', 204, 60, '#18305E', Colors.textMain, 20, () => {
-            this.onShareClick('fail');
-        }, Colors.secondary, 'btn_secondary', 'share').node.setPosition(-112, -108);
+        if (Platform.caps.share) {
+            createButton('FailShareBtn', panel, '分享求助', 204, 60, '#18305E', Colors.textMain, 20, () => {
+                this.onShareClick('fail');
+            }, Colors.secondary, 'btn_secondary', 'share').node.setPosition(-112, -108);
 
-        createButton('GiveUpBtn', panel, '重开本关', 204, 60, Colors.slotEmpty, Colors.textMain, 20, () => {
-            const mode = this.session!.mode;
-            const lv = this.session!.levelOrWave;
-            void this.settleBattleFailedIfNeeded(true).finally(() => {
-                if (mode === 'endless') {
-                    this.startEndlessWave(lv);
-                } else {
-                    this.startCampaignLevel(lv);
-                }
-            });
-        }, Colors.cardBorder, 'btn_disabled', 'replay').node.setPosition(112, -108);
+            createButton('GiveUpBtn', panel, '重开本关', 204, 60, Colors.slotEmpty, Colors.textMain, 20, () => {
+                const mode = this.session!.mode;
+                const lv = this.session!.levelOrWave;
+                void this.settleBattleFailedIfNeeded(true).finally(() => {
+                    if (mode === 'endless') {
+                        this.startEndlessWave(lv);
+                    } else {
+                        this.startCampaignLevel(lv);
+                    }
+                });
+            }, Colors.cardBorder, 'btn_disabled', 'replay').node.setPosition(112, -108);
+        } else {
+            createButton('GiveUpBtn', panel, '重开本关', 240, 60, Colors.slotEmpty, Colors.textMain, 20, () => {
+                const mode = this.session!.mode;
+                const lv = this.session!.levelOrWave;
+                void this.settleBattleFailedIfNeeded(true).finally(() => {
+                    if (mode === 'endless') {
+                        this.startEndlessWave(lv);
+                    } else {
+                        this.startCampaignLevel(lv);
+                    }
+                });
+            }, Colors.cardBorder, 'btn_disabled', 'replay').node.setPosition(0, -108);
+        }
 
-        this.createUnderlinedLinkButton('FailGameClubBtn', panel, '晒到游戏圈', 200, 40, () => {
-            this.onGameClubClick('fail');
-        }).setPosition(0, -182);
+        if (Platform.caps.communityPost) {
+            this.createUnderlinedLinkButton('FailGameClubBtn', panel, Platform.caps.communityPostLabel, 200, 40, () => {
+                this.onGameClubClick('fail');
+            }).setPosition(0, -182);
+        }
     }
 
     // =========================================================================
@@ -5245,7 +5275,7 @@ export class GameController extends Component {
         borderHex = Colors.secondary,
         onClose?: () => void
     ): Node {
-        WechatAdapter.destroyUserInfoButton();
+        Platform.auth.unmountProfileAuthTrigger();
         this.modalLayer.removeAllChildren();
         this.modalLayer.active = true;
 

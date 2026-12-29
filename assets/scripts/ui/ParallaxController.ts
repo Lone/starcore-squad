@@ -1,4 +1,5 @@
-import { TiltSample, WechatAdapter } from '../platform/WechatAdapter';
+import { Platform } from '../platform/Platform';
+import type { TiltSample, TiltSource } from '../platform/PlatformTypes';
 
 export interface ParallaxOptions {
     /** 满行程倾角阈值（加速度分量约 0.42 ≈ ±25°） */
@@ -12,9 +13,7 @@ export interface ParallaxOptions {
 }
 
 /**
- * 通用重力感应 / 鼠标微视差控制器（默认克制高级型参数）。
- * - 微信小游戏真机：自动使用加速度计重力分量（无需授权弹窗，切后台自动暂停）。
- * - PC 浏览器预览：自动降级为鼠标指针位置微视差，方便桌面端直接预览景深效果。
+ * 通用重力感应 / 指针微视差控制器（底层输入统一由 Platform.sensor 提供）。
  */
 export class ParallaxController {
     private readonly maxTiltRange: number;
@@ -23,7 +22,7 @@ export class ParallaxController {
     private readonly deadzone: number;
 
     private active = false;
-    private usingSensor = false;
+    private inputSource: TiltSource = 'none';
     private calibrated = false;
     private warmupTime = 0;
     private baseX = 0;
@@ -36,9 +35,6 @@ export class ParallaxController {
     private curY = 0;
     private hasRealInput = false;
     private idleTime = 0;
-
-    private pointerMoveHandler: ((e: any) => void) | null = null;
-    private pointerLeaveHandler: (() => void) | null = null;
 
     constructor(options?: ParallaxOptions) {
         this.maxTiltRange = options?.maxTiltRange ?? 0.42;
@@ -56,50 +52,15 @@ export class ParallaxController {
         this.targetX = 0;
         this.targetY = 0;
 
-        if (WechatAdapter.startAccelerometer((sample) => this.onTiltSample(sample))) {
-            this.usingSensor = true;
-            return;
-        }
-
-        // 桌面浏览器预览兜底：监听鼠标移动模拟轻微倾斜视差
-        if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
-            this.pointerMoveHandler = (e: any) => {
-                if (!this.active) return;
-                const w = window.innerWidth || 1;
-                const h = window.innerHeight || 1;
-                const nx = ((Number(e?.clientX) || w * 0.5) / w) * 2 - 1;
-                const ny = ((Number(e?.clientY) || h * 0.5) / h) * 2 - 1;
-                this.targetX = Math.max(-1, Math.min(1, nx));
-                // 向上移动鼠标对应手机抬头
-                this.targetY = Math.max(-1, Math.min(1, -ny));
-                this.hasRealInput = true;
-            };
-            this.pointerLeaveHandler = () => {
-                if (!this.active) return;
-                this.targetX = 0;
-                this.targetY = 0;
-            };
-            window.addEventListener('pointermove', this.pointerMoveHandler);
-            window.addEventListener('pointerleave', this.pointerLeaveHandler);
-        }
+        this.inputSource = Platform.sensor.startTiltInput((sample) => this.onTiltSample(sample));
     }
 
     public stop(): void {
         this.active = false;
-        if (this.usingSensor) {
-            WechatAdapter.stopAccelerometer();
-            this.usingSensor = false;
+        if (this.inputSource !== 'none') {
+            Platform.sensor.stopTiltInput();
+            this.inputSource = 'none';
         }
-        if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
-            if (this.pointerMoveHandler) {
-                window.removeEventListener('pointermove', this.pointerMoveHandler);
-            }
-            if (this.pointerLeaveHandler) {
-                window.removeEventListener('pointerleave', this.pointerLeaveHandler);
-            }
-        }
-        this.pointerMoveHandler = null;
-        this.pointerLeaveHandler = null;
         this.targetX = 0;
         this.targetY = 0;
     }
@@ -111,9 +72,14 @@ export class ParallaxController {
 
     private onTiltSample(sample: TiltSample): void {
         if (!this.active) return;
+        this.hasRealInput = true;
+        if (this.inputSource === 'pointer') {
+            this.targetX = Math.max(-1, Math.min(1, sample.x));
+            this.targetY = Math.max(-1, Math.min(1, sample.y));
+            return;
+        }
         this.lastRawX = sample.x;
         this.lastRawY = sample.y;
-        this.hasRealInput = true;
         if (!this.calibrated) {
             this.baseX = sample.x;
             this.baseY = sample.y;
@@ -125,7 +91,7 @@ export class ParallaxController {
         const safeDt = Math.min(0.05, Math.max(0, dt));
         this.idleTime += safeDt;
 
-        if (this.active && this.usingSensor && this.calibrated) {
+        if (this.active && this.inputSource === 'accelerometer' && this.calibrated) {
             this.warmupTime += safeDt;
             const recenterRate = this.warmupTime < 0.3 ? 4.0 : this.recenterLambda;
             const rk = 1 - Math.exp(-recenterRate * safeDt);

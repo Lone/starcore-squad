@@ -1,4 +1,4 @@
-import { sys } from 'cc';
+import { Platform } from '../platform/Platform';
 import { getSceneById, getSceneForLevel, SCENES, TOTAL_CAMPAIGN_LEVELS } from '../data/GameTypes';
 import {
     getLevelDropMaterials,
@@ -93,7 +93,7 @@ class LocalCloudMockImpl {
     private load(now: Date): any {
         if (!this.doc) {
             try {
-                const raw = sys.localStorage.getItem(MOCK_STORAGE_KEY);
+                const raw = Platform.storage.getItem(MOCK_STORAGE_KEY);
                 this.doc = raw ? JSON.parse(raw) : createInitialDoc(now);
             } catch {
                 this.doc = createInitialDoc(now);
@@ -105,7 +105,7 @@ class LocalCloudMockImpl {
 
     private save(): void {
         try {
-            sys.localStorage.setItem(MOCK_STORAGE_KEY, JSON.stringify(this.doc));
+            Platform.storage.setItem(MOCK_STORAGE_KEY, JSON.stringify(this.doc));
         } catch {
             // ignore
         }

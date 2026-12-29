@@ -1,5 +1,5 @@
-import { CLOUD_ENV_ID, WechatAdapter } from '../platform/WechatAdapter';
-import { LocalCloudMock } from './LocalCloudMock';
+import { getServiceAdapter } from './ServiceAdapterFactory';
+import type { ServiceAction, ServiceEnvelope } from './ServiceContract';
 import { ServerClock } from './ServerClock';
 import type { AdScene, StaminaPackId } from '../data/V2Config';
 
@@ -14,13 +14,7 @@ export class ApiError extends Error {
     }
 }
 
-export interface CloudEnvelope<T> {
-    ok: boolean;
-    serverTime?: string;
-    data?: T;
-    code?: string;
-    message?: string;
-}
+export type CloudEnvelope<T> = ServiceEnvelope<T>;
 
 export interface StartBattlePayload {
     mode: 'campaign' | 'endless';
@@ -85,15 +79,21 @@ export interface AdRewardPayload {
 let reqCounter = 0;
 
 /**
- * 统一云端接口层（已全面切换为微信云开发 CloudBase）
- * - 微信小游戏 / 开发者工具环境：调用云函数 xhqb-api（env: ruling-toad-d5g86ydtn93235819）
- * - Cocos 浏览器预览环境：自动路由至 LocalCloudMock（保证编辑器零报错可玩）
+ * 统一服务端业务接口层（通过 ServiceAdapterFactory 自动路由）：
+ * - 微信小游戏环境：WechatCloudServiceAdapter（云函数 xhqb-api）
+ * - 其他小游戏 / 独立后端环境：HttpServiceAdapter（标准 HTTPS RPC 契约）
+ * - 浏览器预览环境：LocalMockServiceAdapter（LocalCloudMock）
  */
 class ApiClientImpl {
     private loginPromise: Promise<any> | null = null;
 
+    public get usingRemoteService(): boolean {
+        return getServiceAdapter().isRemote;
+    }
+
+    /** 兼容旧属性名 */
     public get usingCloudBase(): boolean {
-        return WechatAdapter.isCloudAvailable();
+        return this.usingRemoteService;
     }
 
     public genRequestId(prefix = 'req'): string {
@@ -101,20 +101,16 @@ class ApiClientImpl {
         return `${prefix}_${Date.now().toString(36)}_${reqCounter}_${Math.random().toString(36).slice(2, 7)}`;
     }
 
-    private async invoke<T>(action: string, payload?: Record<string, unknown>): Promise<T> {
-        let env: CloudEnvelope<T>;
-        if (WechatAdapter.isCloudAvailable()) {
-            WechatAdapter.initCloud(CLOUD_ENV_ID);
-            try {
-                env = await WechatAdapter.callCloudFunction<CloudEnvelope<T>>(CLOUD_FUNCTION_NAME, {
-                    action,
-                    payload: payload || {},
-                });
-            } catch (err: any) {
-                throw new ApiError('CLOUD_CALL_FAILED', String(err?.message || '云函数调用失败'));
-            }
-        } else {
-            env = (await LocalCloudMock.dispatch(action, payload || {})) as CloudEnvelope<T>;
+    private async invoke<T>(action: ServiceAction, payload?: Record<string, unknown>): Promise<T> {
+        let env: ServiceEnvelope<T>;
+        const adapter = getServiceAdapter();
+        try {
+            env = await adapter.invoke<T>(action, payload || {});
+        } catch (err: any) {
+            throw new ApiError(
+                adapter.name === 'wechat_cloud' ? 'CLOUD_CALL_FAILED' : 'REQUEST_FAILED',
+                String(err?.message || '服务调用失败')
+            );
         }
 
         if (env && env.serverTime) {
@@ -126,12 +122,10 @@ class ApiClientImpl {
         return env.data as T;
     }
 
-    public async ensureLogin(_forceRelogin = false): Promise<any> {
+    public async ensureLogin(forceRelogin = false): Promise<any> {
         if (this.loginPromise) return this.loginPromise;
         const task = (async () => {
-            if (WechatAdapter.isCloudAvailable()) {
-                WechatAdapter.initCloud(CLOUD_ENV_ID);
-            }
+            await getServiceAdapter().ensureSession(forceRelogin);
             const res = await this.invoke<{ configVersion: string; state: any }>('player/state');
             return res.state;
         })();
