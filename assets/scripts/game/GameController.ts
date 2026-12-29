@@ -2986,26 +2986,28 @@ export class GameController extends Component {
         this.closeModal();
         const gs = GameState.instance;
         this.rebuildRankUI(true);
-        Platform.rank.syncScore(
-            {
-                maxLevel: gs.save.maxClearedLevel,
-                totalStars: gs.getTotalStars(),
-                totalCores: gs.cores,
-                bestWave: gs.save.endlessBestWave,
-            },
-            (ok) => {
-                if (ok && GameState.instance.phase === 'rank' && this.rankSharedViewW > 0 && this.rankSharedViewH > 0) {
-                    Platform.rank.postOpenDataMessage({
-                        type: 'renderRank',
-                        tab: this.rankTab,
-                        width: this.rankSharedViewW,
-                        height: this.rankSharedViewH,
-                        selfNickName: GameState.instance.save.userProfile?.nickName || '',
-                        refresh: true,
-                    });
+        if (Platform.caps.friendRank === 'open_data') {
+            Platform.rank.syncScore(
+                {
+                    maxLevel: gs.save.maxClearedLevel,
+                    totalStars: gs.getTotalStars(),
+                    totalCores: gs.cores,
+                    bestWave: gs.save.endlessBestWave,
+                },
+                (ok) => {
+                    if (ok && GameState.instance.phase === 'rank' && this.rankSharedViewW > 0 && this.rankSharedViewH > 0) {
+                        Platform.rank.postOpenDataMessage({
+                            type: 'renderRank',
+                            tab: this.rankTab,
+                            width: this.rankSharedViewW,
+                            height: this.rankSharedViewH,
+                            selfNickName: GameState.instance.save.userProfile?.nickName || '',
+                            refresh: true,
+                        });
+                    }
                 }
-            }
-        );
+            );
+        }
     }
 
     private tryLoadRankAvatar(avatarUrl: string, targetSprite: Sprite, fallbackNode: Node): void {
@@ -3148,26 +3150,68 @@ export class GameController extends Component {
             this.rankSharedRefreshTimer = 0;
             this.uploadRankSharedCanvas();
         } else {
-            // 浏览器预览环境降级展示本人本地战绩卡
+            // 单机模式（self_only）或浏览器预览环境（preview）：仅展示本人战绩卡（带圆形头像）
+            const isSelfOnly = Platform.caps.friendRank === 'self_only';
+            const displayName = gs.save.userProfile?.nickName || (isSelfOnly ? '星河队长' : '预览队长');
+            const avatarUrl = gs.save.userProfile?.avatarUrl || '';
+
             const card = createUINode('PreviewRankSelfCard', rankPanel, 608, 128);
             card.setPosition(0, 60);
             drawRoundRect(card, 608, 128, 20, '#1B2852FF', '#FDE047', 2.4);
-            const badge = createUINode('PreviewRankBadge', card, 52, 52);
-            badge.setPosition(-254, 0);
-            drawRoundRect(badge, 52, 52, 26, '#F59E0B', '#FEF08A', 2);
-            createLabel('PreviewBadgeNum', badge, '1', 24, '#0F172A', true, 44, 34);
-            const nickLb = createLabel('PreviewNick', card, gs.save.userProfile?.nickName || '预览队长', 24, Colors.textMain, true, 260, 34);
+
+            const badge = createUINode('PreviewRankBadge', card, 48, 48);
+            badge.setPosition(-258, 0);
+            drawRoundRect(badge, 48, 48, 24, '#F59E0B', '#FEF08A', 2);
+            createLabel('PreviewBadgeNum', badge, '1', 22, '#0F172A', true, 40, 32);
+
+            const avSize = 60;
+            const avWrap = createUINode('SelfRankAvatarWrap', card, avSize + 4, avSize + 4);
+            avWrap.setPosition(-186, 0);
+            const avMaskNode = createUINode('SelfRankAvatarMask', avWrap, avSize, avSize);
+            const avMask = avMaskNode.addComponent(Mask);
+            avMask.type = Mask.Type.GRAPHICS_STENCIL;
+            const avMaskGfx = avMaskNode.getComponent(Graphics) || avMaskNode.addComponent(Graphics);
+            avMaskGfx.clear();
+            avMaskGfx.fillColor = Color.WHITE;
+            avMaskGfx.circle(0, 0, avSize / 2);
+            avMaskGfx.fill();
+
+            const avFallback = createUINode('SelfRankAvatarFallback', avMaskNode, avSize, avSize);
+            const afg = avFallback.addComponent(Graphics);
+            afg.fillColor = new Color().fromHEX('#1E3A5F');
+            afg.circle(0, 0, avSize / 2);
+            afg.fill();
+            createLabel('SelfRankAvatarTxt', avFallback, displayName.slice(0, 1) || '星', 24, '#38BDF8', true, 48, 36);
+
+            const avSpriteNode = createUINode('SelfRankAvatarSprite', avMaskNode, avSize, avSize);
+            const avSprite = avSpriteNode.addComponent(Sprite);
+            avSprite.sizeMode = Sprite.SizeMode.CUSTOM;
+            avSpriteNode.active = false;
+            if (avatarUrl) {
+                this.tryLoadRankAvatar(avatarUrl, avSprite, avFallback);
+            }
+
+            const avRing = createUINode('SelfRankAvatarRing', avWrap, avSize + 4, avSize + 4);
+            const arg = avRing.addComponent(Graphics);
+            arg.strokeColor = new Color().fromHEX('#FDE047');
+            arg.lineWidth = 2.2;
+            arg.circle(0, 0, avSize / 2 + 1);
+            arg.stroke();
+
+            const nickLb = createLabel('PreviewNick', card, displayName, 24, Colors.textMain, true, 244, 34);
             nickLb.horizontalAlign = Label.HorizontalAlign.LEFT;
-            nickLb.node.setPosition(-68, 18);
-            const subLb = createLabel('PreviewSub', card, `最高第 ${gs.save.maxClearedLevel} 关 · ${gs.getTotalStars()} ★`, 16, Colors.textSub, false, 260, 24);
+            nickLb.node.setPosition(-18, 18);
+            const subLb = createLabel('PreviewSub', card, `最高第 ${gs.save.maxClearedLevel} 关 · ${gs.getTotalStars()} ★`, 16, Colors.textSub, false, 244, 24);
             subLb.horizontalAlign = Label.HorizontalAlign.LEFT;
-            subLb.node.setPosition(-68, -18);
-            createLabel('PreviewScore', card, fmtScore(myScore), 26, '#FEF08A', true, 170, 36).node.setPosition(200, 0);
+            subLb.node.setPosition(-18, -18);
+            createLabel('PreviewScore', card, fmtScore(myScore), 26, '#FEF08A', true, 168, 36).node.setPosition(200, 0);
 
             createLabel(
                 'PreviewRankHint',
                 rankPanel,
-                '当前为本地预览模式\n在支持好友榜的小游戏真机环境可查看好友排名',
+                isSelfOnly
+                    ? '当前为单机模式 · 仅展示个人历史战绩'
+                    : '当前为本地预览模式\n在支持好友榜的小游戏真机环境可查看好友排名',
                 18,
                 Colors.textSub,
                 false,

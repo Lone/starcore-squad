@@ -126,7 +126,7 @@ export let V2_CONFIG_VERSION = '2.0.0-phase1';
 export let V2_STAMINA_RULES: StaminaRules = {
     baseMax: 30,
     regenSeconds: 360,
-    levelCost: 3,
+    levelCost: 5,
     failRefund: 0,
     freeMaxLevel: 3,
 };
@@ -385,8 +385,13 @@ export function applyRemoteConfigSummary(summary: any): void {
     if (summary.adRules && typeof summary.adRules === 'object') {
         V2_AD_RULES = { ...V2_AD_RULES, ...summary.adRules };
     }
-    if (Array.isArray(summary.recipes) && summary.recipes.length > 0) {
-        V2_CRAFT_RECIPES = summary.recipes.filter((r: CraftRecipeDef) => r && r.id);
+    const remoteRecipes = Array.isArray(summary.craftRecipes)
+        ? summary.craftRecipes
+        : Array.isArray(summary.recipes)
+            ? summary.recipes
+            : null;
+    if (remoteRecipes && remoteRecipes.length > 0) {
+        V2_CRAFT_RECIPES = remoteRecipes.filter((r: CraftRecipeDef) => r && r.id);
     }
 }
 

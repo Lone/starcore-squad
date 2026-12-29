@@ -19,7 +19,7 @@ import { BasePlatformAdapter } from './BasePlatformAdapter';
 export class WebPlatformAdapter extends BasePlatformAdapter {
     public readonly id: PlatformId = 'web_preview';
     public readonly displayName: string = 'Web 预览';
-    public readonly caps: PlatformCapabilities = {
+    protected baseCaps: PlatformCapabilities = {
         share: true,
         communityPost: false,
         communityPostLabel: '',

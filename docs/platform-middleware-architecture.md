@@ -23,6 +23,8 @@ flowchart LR
     FACTORY --> SVC_MOCK["LocalMockServiceAdapter (LocalCloudMock)"]
 ```
 
+- **运行模式开关**：日常开发默认 `online`，微信备案期发单机审核包可通过 [RuntimeConfig.ts](../assets/scripts/core/RuntimeConfig.ts) 一键切为 `standalone`（详见 [standalone-mode-design.md](./standalone-mode-design.md)）。
+
 ### 目录结构
 
 - `assets/scripts/platform/`（纯 TypeScript，**零 `cc` 依赖**，可直接 `node --test` 单测）

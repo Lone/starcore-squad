@@ -20,7 +20,7 @@ const {
 } = await import('../assets/scripts/net/ServiceAdapterFactory.ts');
 const { HttpServiceAdapter } = await import('../assets/scripts/net/adapters/HttpServiceAdapter.ts');
 const { WechatCloudServiceAdapter } = await import('../assets/scripts/net/adapters/WechatCloudServiceAdapter.ts');
-const { LocalMockServiceAdapter } = await import('../assets/scripts/net/adapters/LocalMockServiceAdapter.ts');
+const { LocalGameServiceAdapter } = await import('../assets/scripts/net/adapters/LocalGameServiceAdapter.ts');
 const { ApiClient } = await import('../assets/scripts/net/ApiClient.ts');
 const { ServerClock } = await import('../assets/scripts/net/ServerClock.ts');
 
@@ -262,14 +262,15 @@ describe('Platform Middleware', () => {
 });
 
 describe('Service Adapter Layer', () => {
-    it('routes to LocalMockServiceAdapter in web_preview when serviceBaseUrl is empty', async () => {
+    it('routes to LocalGameServiceAdapter in web_preview when serviceBaseUrl is empty', async () => {
         setPlatformAdapter(new WebPlatformAdapter());
         const adapter = getServiceAdapter();
-        assert.ok(adapter instanceof LocalMockServiceAdapter);
+        assert.ok(adapter instanceof LocalGameServiceAdapter);
         assert.equal(adapter.isRemote, false);
 
         const state = await ApiClient.ensureLogin();
-        assert.equal(state.user.id, 'preview_local');
+        assert.equal(typeof state.user.id, 'string');
+        assert.ok(state.user.id.startsWith('local_'));
         assert.equal(ServerClock.isSynced, true);
     });
 

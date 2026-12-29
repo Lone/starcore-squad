@@ -1,0 +1,1317 @@
+/**
+ * 单机正式游戏状态机引擎（零 cc 依赖，与云函数 xhqb-api/engine.js 保持 100% 规则同构）
+ * - 完整实现全部 14 个 ServiceAction
+ * - 支持双备份容灾存档、单调时钟水位线防回拨、请求幂等去重、过期历史修剪
+ * - 存档 Schema 与云端 players 集合一致，预留 meta.migratedToCloudAt 供二期上云迁移
+ */
+import { getSceneById, getSceneForLevel, SCENES, TOTAL_CAMPAIGN_LEVELS, ENDLESS_UNLOCK_LEVEL } from '../data/GameTypes';
+import {
+    getLevelDropMaterials,
+    V2_AD_RULES,
+    V2_BOOSTERS,
+    V2_BUILDINGS,
+    V2_CONFIG_VERSION,
+    V2_CRAFT_RECIPES,
+    V2_MATERIALS,
+    V2_STAMINA_PACKS,
+    V2_STAMINA_RULES,
+    type AdScene,
+    type StaminaPackId,
+} from '../data/V2Config';
+import {
+    createClientSaveId,
+    ensureSaveMeta,
+    LocalSaveStore,
+    resolveEffectiveNow,
+    STANDALONE_SCHEMA_VERSION,
+} from './LocalSaveStore';
+import type { ServiceAction, ServiceEnvelope } from './ServiceContract';
+
+const INITIAL_CORES = 120;
+const BASE_STAMINA_MAX = 30;
+const STAMINA_REGEN_SECONDS = 360;
+const LEVEL_STAMINA_COST = 5;
+const FAIL_STAMINA_REFUND = 0;
+const FREE_STAMINA_MAX_LEVEL = 3;
+const MAX_OFFLINE_PROD_SECONDS = 12 * 3600;
+const SPEEDUP_CORES_PER_MINUTE = 2;
+const OVERCLOCK_CORE_MULTIPLIER = 1.2;
+const OVERCLOCK_DROP_BONUS = 0.2;
+const SCENE_UNLOCK_PREV_CLEARED = 15;
+
+interface MissionTemplate {
+    id: string;
+    category: 'construction' | 'daily';
+    tier: number;
+    title: string;
+    description: string;
+    eventType:
+        | 'clear_level'
+        | 'build_or_upgrade'
+        | 'earn_cores'
+        | 'claim_base_prod'
+        | 'collect_material'
+        | 'craft_item'
+        | 'endless_clear';
+    target: number;
+    targetBuildingId?: string;
+    targetBuildingLevel?: number;
+    targetMaterialId?: string;
+    requiredMinClearedLevels?: number;
+    requiredSceneId?: string;
+    requiredBuildingId?: string;
+    rewardCores: number;
+    rewardItems?: Array<{ itemType: string; itemId: string; quantity: number }>;
+    jumpTarget: Record<string, unknown>;
+}
+
+const CONSTRUCTION_MISSIONS: MissionTemplate[] = [
+    { id: 'con_clear_3', category: 'construction', tier: 1, title: '星域先遣勘探', description: '完成 3 个星域关卡，解锁能源研究站蓝图。', eventType: 'clear_level', target: 3, rewardCores: 120, rewardItems: [{ itemType: 'material', itemId: 'mat_crystal_common', quantity: 2 }], jumpTarget: { view: 'select', sceneId: 'star_mine', level: 1 } },
+    { id: 'con_build_research_lab', category: 'construction', tier: 1, title: '建造能源研究站', description: '在星际基地建造「能源研究站」，开启材料加工合成。', eventType: 'build_or_upgrade', target: 1, targetBuildingId: 'research_lab', targetBuildingLevel: 1, rewardCores: 150, rewardItems: [{ itemType: 'stamina_pack', itemId: 'stamina_pack_small', quantity: 1 }], jumpTarget: { view: 'base', buildingId: 'research_lab' } },
+    { id: 'con_upgrade_energy_core_2', category: 'construction', tier: 1, title: '扩容中央能源核心', description: '收集粗制晶矿簇与基础能源电池，将中央能源核心升至 2 级。', eventType: 'build_or_upgrade', target: 2, targetBuildingId: 'energy_core', targetBuildingLevel: 2, rewardCores: 200, rewardItems: [{ itemType: 'stamina_pack', itemId: 'stamina_pack_small', quantity: 1 }], jumpTarget: { view: 'base', buildingId: 'energy_core' } },
+    { id: 'con_build_supply_workshop', category: 'construction', tier: 2, title: '建造战术补给工坊', description: '通关 6 关后建造「战术补给工坊」，可限量制造局内道具与超频模块。', eventType: 'build_or_upgrade', target: 1, targetBuildingId: 'supply_workshop', targetBuildingLevel: 1, rewardCores: 220, rewardItems: [{ itemType: 'booster', itemId: 'booster_overclock', quantity: 1 }], jumpTarget: { view: 'base', buildingId: 'supply_workshop' } },
+    { id: 'con_build_comms_tower', category: 'construction', tier: 2, title: '建造星际通讯塔', description: '通关 10 关后建造「星际通讯塔」，扩展每日委托槽位并提升奖励。', eventType: 'build_or_upgrade', target: 1, targetBuildingId: 'comms_tower', targetBuildingLevel: 1, rewardCores: 260, rewardItems: [{ itemType: 'stamina_pack', itemId: 'stamina_pack_medium', quantity: 1 }], jumpTarget: { view: 'base', buildingId: 'comms_tower' } },
+];
+
+const DAILY_MISSION_POOL: MissionTemplate[] = [
+    { id: 'daily_clear_2', category: 'daily', tier: 1, title: '日常巡航闯关', description: '今日成功通关任意 2 个星域关卡。', eventType: 'clear_level', target: 2, rewardCores: 80, rewardItems: [{ itemType: 'material', itemId: 'mat_crystal_common', quantity: 1 }], jumpTarget: { view: 'starmap' } },
+    { id: 'daily_earn_cores_100', category: 'daily', tier: 1, title: '收集晶核资源', description: '今日累计获取 100 晶核。', eventType: 'earn_cores', target: 100, rewardCores: 70, rewardItems: [{ itemType: 'stamina_pack', itemId: 'stamina_pack_small', quantity: 1 }], jumpTarget: { view: 'starmap' } },
+    { id: 'daily_claim_prod', category: 'daily', tier: 1, title: '基地产出巡检', description: '前往基地领取 1 次中央能源核心离线产出。', eventType: 'claim_base_prod', target: 1, rewardCores: 60, jumpTarget: { view: 'base', buildingId: 'energy_core' } },
+    { id: 'daily_collect_energy_common', category: 'daily', tier: 1, title: '回收能源电池', description: '在星际矿场第 6、8 关获取 1 个基础能源电池。', eventType: 'collect_material', target: 1, targetMaterialId: 'mat_energy_common', requiredMinClearedLevels: 5, requiredSceneId: 'star_mine', rewardCores: 95, rewardItems: [{ itemType: 'material', itemId: 'mat_mech_common', quantity: 1 }], jumpTarget: { view: 'select', sceneId: 'star_mine', level: 6 } },
+    { id: 'daily_collect_mech_common', category: 'daily', tier: 1, title: '补给合金齿轮', description: '在星际矿场第 5、11、15 关获取 1 个合金齿轮组。', eventType: 'collect_material', target: 1, targetMaterialId: 'mat_mech_common', requiredMinClearedLevels: 4, requiredSceneId: 'star_mine', rewardCores: 95, rewardItems: [{ itemType: 'material', itemId: 'mat_energy_common', quantity: 1 }], jumpTarget: { view: 'select', sceneId: 'star_mine', level: 5 } },
+    { id: 'daily_craft_1', category: 'daily', tier: 2, title: '工坊加工委托', description: '在能源研究站或战术补给工坊完成 1 次加工/制造。', eventType: 'craft_item', target: 1, requiredBuildingId: 'research_lab', rewardCores: 120, rewardItems: [{ itemType: 'booster', itemId: 'booster_overclock', quantity: 1 }], jumpTarget: { view: 'base', buildingId: 'research_lab' } },
+    { id: 'daily_clear_4_mid', category: 'daily', tier: 2, title: '深度星域推进', description: '今日成功通关任意 4 个星域关卡。', eventType: 'clear_level', target: 4, requiredMinClearedLevels: 15, rewardCores: 140, rewardItems: [{ itemType: 'stamina_pack', itemId: 'stamina_pack_small', quantity: 1 }], jumpTarget: { view: 'starmap' } },
+    { id: 'daily_endless_1', category: 'daily', tier: 3, title: '无尽裂隙试炼', description: '今日在无尽远征中完成 1 波挑战。', eventType: 'endless_clear', target: 1, requiredMinClearedLevels: ENDLESS_UNLOCK_LEVEL, rewardCores: 180, rewardItems: [{ itemType: 'material', itemId: 'mat_crystal_uncommon', quantity: 1 }], jumpTarget: { view: 'starmap' } },
+];
+
+const MISSION_MAP = new Map<string, MissionTemplate>(
+    [...CONSTRUCTION_MISSIONS, ...DAILY_MISSION_POOL].map((m) => [m.id, m])
+);
+
+const SCENE_PREV_MAP = new Map<string, string | null>(
+    SCENES.map((sc, idx) => [sc.id, idx === 0 ? null : SCENES[idx - 1].id])
+);
+
+function getDayKey(date: Date): string {
+    const shanghaiMs = date.getTime() + 8 * 3600 * 1000;
+    const d = new Date(shanghaiMs);
+    const y = d.getUTCFullYear();
+    const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+    const day = String(d.getUTCDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+}
+
+function genId(prefix: string): string {
+    return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function getBuildingDef(buildingId: string) {
+    return V2_BUILDINGS.find((b) => b.id === buildingId && b.enabled);
+}
+
+function getRecipeDef(recipeId: string) {
+    return V2_CRAFT_RECIPES.find((r) => r.id === recipeId);
+}
+
+function getSceneRewards(sceneId: string): { baseClearCores: number; firstClearBonusCores: number } {
+    const idx = Math.max(0, SCENES.findIndex((s) => s.id === sceneId));
+    return {
+        baseClearCores: 28 + idx * 10,
+        firstClearBonusCores: 45 + idx * 15,
+    };
+}
+
+function createInitialDoc(now: Date): any {
+    const nowIso = now.toISOString();
+    const nowMs = now.getTime();
+    const clientSaveId = createClientSaveId(nowMs);
+    const buildings: Record<string, any> = {};
+    for (const cfg of V2_BUILDINGS) {
+        if (!cfg.enabled) continue;
+        buildings[cfg.id] = {
+            level: cfg.initialLevel,
+            status: cfg.initialLevel > 0 ? 'idle' : 'locked',
+            upgradeEndAt: null,
+            prodLastClaimAt: cfg.id === 'energy_core' ? nowIso : null,
+            craftQueue: [],
+            dailyCraft: { dayKey: getDayKey(now), counts: {} },
+        };
+    }
+    return {
+        meta: {
+            schemaVersion: STANDALONE_SCHEMA_VERSION,
+            clientSaveId,
+            lastSeenTimeMs: nowMs,
+            migratedToCloudAt: null,
+        },
+        user: {
+            id: clientSaveId,
+            nickName: '星河队长',
+            avatarUrl: '',
+        },
+        account: {
+            cores: INITIAL_CORES,
+            stamina: BASE_STAMINA_MAX,
+            staminaMax: BASE_STAMINA_MAX,
+            staminaUpdatedAt: nowIso,
+            currentLevel: 1,
+            maxClearedLevel: 0,
+            totalStars: 0,
+            endlessBestWave: 0,
+            endlessCurrentWave: 1,
+            tutorialCompleted: false,
+            trackedMissionId: null,
+        },
+        sceneUnlocks: {
+            star_mine: { unlockMethod: 'progress', unlockedAt: nowIso },
+        },
+        levels: {},
+        inventory: {},
+        dropPities: {},
+        buildings,
+        missions: {},
+        adQuotas: {},
+        sessions: {},
+        idempotency: {},
+        createdAt: nowIso,
+        updatedAt: nowIso,
+    };
+}
+
+function ensureDocShape(rawDoc: any, now: Date): any {
+    if (!rawDoc) return createInitialDoc(now);
+    const nowIso = now.toISOString();
+    const meta = ensureSaveMeta(rawDoc, now.getTime());
+    rawDoc.user = rawDoc.user || { id: meta.clientSaveId, nickName: '星河队长', avatarUrl: '' };
+    if (!rawDoc.user.id) rawDoc.user.id = meta.clientSaveId;
+    rawDoc.account = rawDoc.account || createInitialDoc(now).account;
+    rawDoc.sceneUnlocks = rawDoc.sceneUnlocks || { star_mine: { unlockMethod: 'progress', unlockedAt: nowIso } };
+    if (!rawDoc.sceneUnlocks.star_mine) {
+        rawDoc.sceneUnlocks.star_mine = { unlockMethod: 'progress', unlockedAt: nowIso };
+    }
+    rawDoc.levels = rawDoc.levels || {};
+    rawDoc.inventory = rawDoc.inventory || {};
+    rawDoc.dropPities = rawDoc.dropPities || {};
+    rawDoc.buildings = rawDoc.buildings || {};
+    rawDoc.missions = rawDoc.missions || {};
+    rawDoc.adQuotas = rawDoc.adQuotas || {};
+    rawDoc.sessions = rawDoc.sessions || {};
+    rawDoc.idempotency = rawDoc.idempotency || {};
+    for (const cfg of V2_BUILDINGS) {
+        if (!cfg.enabled) continue;
+        if (!rawDoc.buildings[cfg.id]) {
+            rawDoc.buildings[cfg.id] = {
+                level: cfg.initialLevel,
+                status: cfg.initialLevel > 0 ? 'idle' : 'locked',
+                upgradeEndAt: null,
+                prodLastClaimAt: cfg.id === 'energy_core' ? nowIso : null,
+                craftQueue: [],
+                dailyCraft: { dayKey: getDayKey(now), counts: {} },
+            };
+        }
+    }
+    return rawDoc;
+}
+
+class LocalEngineError extends Error {
+    public readonly code: string;
+
+    constructor(code: string, message: string) {
+        super(message);
+        this.code = code;
+    }
+}
+
+export interface LocalGameEngineOptions {
+    store?: LocalSaveStore;
+    nowFn?: () => Date;
+    rngFn?: () => number;
+}
+
+export class LocalGameEngine {
+    private readonly store: LocalSaveStore;
+    private readonly nowFn: () => Date;
+    private readonly rngFn: () => number;
+    private doc: any = null;
+
+    constructor(options?: LocalGameEngineOptions) {
+        this.store = options?.store ?? new LocalSaveStore();
+        this.nowFn = options?.nowFn ?? (() => new Date());
+        this.rngFn = options?.rngFn ?? Math.random;
+    }
+
+    public resetCache(): void {
+        this.doc = null;
+    }
+
+    public getSnapshotDoc(): any {
+        const now = this.loadAndResolveNow();
+        return this.formatStatePayload(this.doc, now);
+    }
+
+    private loadAndResolveNow(): Date {
+        const rawNow = this.nowFn();
+        if (!this.doc) {
+            const loaded = this.store.load();
+            this.doc = ensureDocShape(loaded ? loaded.doc : null, rawNow);
+        }
+        return resolveEffectiveNow(this.doc, rawNow);
+    }
+
+    private persist(now: Date): void {
+        this.doc.updatedAt = now.toISOString();
+        this.store.save(this.doc, getDayKey(now));
+    }
+
+    private getInvKey(itemType: string, itemId: string): string {
+        return `${itemType}:${itemId}`;
+    }
+
+    private getInvQty(doc: any, itemType: string, itemId: string): number {
+        return Math.max(0, Number(doc.inventory[this.getInvKey(itemType, itemId)] || 0));
+    }
+
+    private addInvQty(doc: any, itemType: string, itemId: string, delta: number): number {
+        const key = this.getInvKey(itemType, itemId);
+        const next = this.getInvQty(doc, itemType, itemId) + delta;
+        if (next < 0) {
+            throw new LocalEngineError('INSUFFICIENT_ITEM', `Insufficient ${itemId}`);
+        }
+        doc.inventory[key] = next;
+        return next;
+    }
+
+    private syncStamina(doc: any, now: Date): number {
+        const acc = doc.account;
+        const regenSec = Math.max(1, V2_STAMINA_RULES.regenSeconds || STAMINA_REGEN_SECONDS);
+        if (acc.stamina >= acc.staminaMax) {
+            acc.staminaUpdatedAt = now.toISOString();
+            return 0;
+        }
+        const updatedMs = Date.parse(acc.staminaUpdatedAt || now.toISOString());
+        const elapsedSec = Math.floor((now.getTime() - updatedMs) / 1000);
+        if (elapsedSec <= 0) {
+            if (elapsedSec < -60) acc.staminaUpdatedAt = now.toISOString();
+            return regenSec;
+        }
+        const gained = Math.floor(elapsedSec / regenSec);
+        if (gained <= 0) {
+            return regenSec - elapsedSec;
+        }
+        acc.stamina = Math.min(acc.staminaMax, acc.stamina + gained);
+        if (acc.stamina >= acc.staminaMax) {
+            acc.staminaUpdatedAt = now.toISOString();
+            return 0;
+        }
+        const rem = elapsedSec % regenSec;
+        acc.staminaUpdatedAt = new Date(updatedMs + gained * regenSec * 1000).toISOString();
+        return regenSec - rem;
+    }
+
+    private getTotalClearedLevels(doc: any): number {
+        let count = 0;
+        for (const key of Object.keys(doc.levels)) {
+            if ((doc.levels[key]?.bestStars || 0) > 0) count += 1;
+        }
+        return count;
+    }
+
+    private getSceneClearedCount(doc: any, sceneId: string): number {
+        const sc = SCENES.find((s) => s.id === sceneId);
+        if (!sc) return 0;
+        let count = 0;
+        for (let lv = sc.startLevel; lv <= sc.endLevel; lv++) {
+            if ((doc.levels[String(lv)]?.bestStars || 0) > 0) count += 1;
+        }
+        return count;
+    }
+
+    private isSceneUnlocked(doc: any, sceneId: string): boolean {
+        if (!SCENES.some((s) => s.id === sceneId)) return false;
+        const prevSceneId = SCENE_PREV_MAP.get(sceneId) ?? null;
+        if (!prevSceneId) return true;
+        if (doc.sceneUnlocks[sceneId]) return true;
+        return this.getSceneClearedCount(doc, prevSceneId) >= SCENE_UNLOCK_PREV_CLEARED;
+    }
+
+    private isLevelUnlocked(doc: any, level: number): boolean {
+        if (level < 1 || level > TOTAL_CAMPAIGN_LEVELS) return false;
+        const sc = getSceneForLevel(level);
+        if (!this.isSceneUnlocked(doc, sc.id)) return false;
+        if (level === sc.startLevel) return true;
+        const cur = doc.levels[String(level)];
+        const prev = doc.levels[String(level - 1)];
+        return Boolean(cur?.adUnlocked || (cur?.bestStars || 0) > 0 || (prev?.bestStars || 0) > 0);
+    }
+
+    private syncBuildingUnlocks(doc: any): void {
+        const cleared = this.getTotalClearedLevels(doc);
+        for (const cfg of V2_BUILDINGS) {
+            if (!cfg.enabled) continue;
+            const st = doc.buildings[cfg.id];
+            if (st && st.level === 0 && st.status === 'locked' && cleared >= cfg.unlockMinClearedLevels) {
+                st.status = 'idle';
+            }
+        }
+    }
+
+    private computeEnergyCorePendingYield(bState: any, now: Date) {
+        const cfg = getBuildingDef('energy_core');
+        const lvlCfg = cfg?.levels.find((l) => l.level === Math.max(1, bState.level));
+        if (!lvlCfg || !bState.prodLastClaimAt) {
+            return { pendingCores: 0, pendingStaminaPacks: 0, elapsedSeconds: 0, capped: false };
+        }
+        const rawElapsed = Math.floor((now.getTime() - Date.parse(bState.prodLastClaimAt)) / 1000);
+        if (rawElapsed <= 0) {
+            return { pendingCores: 0, pendingStaminaPacks: 0, elapsedSeconds: 0, capped: false };
+        }
+        const elapsedSeconds = Math.min(rawElapsed, MAX_OFFLINE_PROD_SECONDS);
+        const capped = rawElapsed >= MAX_OFFLINE_PROD_SECONDS;
+        const coresPerHour = lvlCfg.coresPerHour || 15;
+        const coresCap = lvlCfg.coresStorageCap || 180;
+        const packInterval = lvlCfg.staminaPackIntervalSeconds || 4 * 3600;
+        const packCap = lvlCfg.staminaPackStorageCap || 2;
+        return {
+            pendingCores: Math.min(coresCap, Math.floor((elapsedSeconds / 3600) * coresPerHour)),
+            pendingStaminaPacks: Math.min(packCap, Math.floor(elapsedSeconds / packInterval)),
+            elapsedSeconds,
+            capped,
+        };
+    }
+
+    private getMissionKey(missionId: string, periodKey: string): string {
+        return `${periodKey}::${missionId}`;
+    }
+
+    private ensureMissions(doc: any, now: Date): void {
+        const dk = getDayKey(now);
+        const cleared = this.getTotalClearedLevels(doc);
+
+        for (const tmpl of CONSTRUCTION_MISSIONS) {
+            const k = this.getMissionKey(tmpl.id, 'permanent');
+            if (doc.missions[k]) continue;
+            let progress = 0;
+            if (tmpl.eventType === 'clear_level') {
+                progress = Math.min(tmpl.target, cleared);
+            } else if (tmpl.eventType === 'build_or_upgrade' && tmpl.targetBuildingId) {
+                progress = Math.min(tmpl.target, doc.buildings[tmpl.targetBuildingId]?.level || 0);
+            }
+            doc.missions[k] = {
+                missionId: tmpl.id,
+                periodKey: 'permanent',
+                category: tmpl.category,
+                progress,
+                target: tmpl.target,
+                status: progress >= tmpl.target ? 'claimable' : 'active',
+            };
+        }
+
+        const commsLevel = doc.buildings.comms_tower?.level || 0;
+        const commsCfg = getBuildingDef('comms_tower');
+        const dailySlots = commsCfg?.levels.find((l) => l.level === commsLevel)?.dailyMissionSlots || 3;
+
+        const existingDaily = Object.values(doc.missions).filter(
+            (m: any) => m.category === 'daily' && m.periodKey === dk
+        ) as any[];
+        if (existingDaily.length >= dailySlots) return;
+
+        const existingIds = new Set(existingDaily.map((m) => m.missionId));
+        const reachable = DAILY_MISSION_POOL.filter((m) => {
+            if (existingIds.has(m.id)) return false;
+            if (m.requiredMinClearedLevels !== undefined && cleared < m.requiredMinClearedLevels) return false;
+            if (m.requiredSceneId && !this.isSceneUnlocked(doc, m.requiredSceneId)) return false;
+            if (m.requiredBuildingId && (doc.buildings[m.requiredBuildingId]?.level || 0) < 1) return false;
+            return true;
+        });
+
+        const need = dailySlots - existingDaily.length;
+        for (const tmpl of reachable.slice(0, need)) {
+            const k = this.getMissionKey(tmpl.id, dk);
+            doc.missions[k] = {
+                missionId: tmpl.id,
+                periodKey: dk,
+                category: tmpl.category,
+                progress: 0,
+                target: tmpl.target,
+                status: 'active',
+            };
+        }
+    }
+
+    private advanceMissions(
+        doc: any,
+        event: {
+            type: MissionTemplate['eventType'];
+            amount?: number;
+            materialId?: string;
+            buildingId?: string;
+            buildingLevel?: number;
+        },
+        now: Date
+    ): string[] {
+        const dk = getDayKey(now);
+        const delta = event.amount === undefined ? 1 : event.amount;
+        const newlyClaimable: string[] = [];
+
+        for (const m of Object.values(doc.missions) as any[]) {
+            if (m.status !== 'active') continue;
+            if (m.periodKey !== 'permanent' && m.periodKey !== dk) continue;
+            const tmpl = MISSION_MAP.get(m.missionId);
+            if (!tmpl || tmpl.eventType !== event.type) continue;
+
+            let nextProgress = m.progress;
+            if (event.type === 'collect_material') {
+                if (tmpl.targetMaterialId && tmpl.targetMaterialId !== event.materialId) continue;
+                nextProgress = Math.min(m.target, m.progress + delta);
+            } else if (event.type === 'build_or_upgrade') {
+                if (tmpl.targetBuildingId && tmpl.targetBuildingId !== event.buildingId) continue;
+                nextProgress = Math.min(m.target, Math.max(m.progress, event.buildingLevel || delta));
+            } else {
+                nextProgress = Math.min(m.target, m.progress + delta);
+            }
+
+            if (nextProgress === m.progress) continue;
+            m.progress = nextProgress;
+            if (m.progress >= m.target) {
+                m.status = 'claimable';
+                newlyClaimable.push(m.missionId);
+            }
+        }
+        return newlyClaimable;
+    }
+
+    private formatStatePayload(doc: any, now: Date): any {
+        this.syncBuildingUnlocks(doc);
+        this.ensureMissions(doc, now);
+        const nextRegenInSeconds = this.syncStamina(doc, now);
+        const dk = getDayKey(now);
+
+        const unlockedScenes: string[] = [];
+        for (const sc of SCENES) {
+            if (this.isSceneUnlocked(doc, sc.id)) unlockedScenes.push(sc.id);
+        }
+        const sceneUnlocks = Object.keys(doc.sceneUnlocks).map((sceneId) => ({
+            sceneId,
+            unlockMethod: doc.sceneUnlocks[sceneId].unlockMethod,
+            unlockedAt: doc.sceneUnlocks[sceneId].unlockedAt,
+        }));
+
+        const levels = Object.keys(doc.levels)
+            .map((k) => Number(k))
+            .sort((a, b) => a - b)
+            .map((lv) => {
+                const r = doc.levels[String(lv)];
+                return {
+                    level: lv,
+                    bestStars: r.bestStars || 0,
+                    clearCount: r.clearCount || 0,
+                    adUnlocked: Boolean(r.adUnlocked),
+                    firstCleared: Boolean(r.firstClearedAt),
+                };
+            });
+
+        const inventory = Object.keys(doc.inventory)
+            .filter((k) => doc.inventory[k] > 0)
+            .map((k) => {
+                const idx = k.indexOf(':');
+                return {
+                    itemType: k.slice(0, idx),
+                    itemId: k.slice(idx + 1),
+                    quantity: doc.inventory[k],
+                };
+            });
+
+        const dropPities = Object.keys(doc.dropPities).map((k) => {
+            const idx = k.indexOf(':');
+            return {
+                level: Number(k.slice(0, idx)),
+                materialId: k.slice(idx + 1),
+                missCount: doc.dropPities[k] || 0,
+            };
+        });
+
+        const buildings = V2_BUILDINGS.filter((b) => b.enabled).map((cfg) => {
+            const st = doc.buildings[cfg.id];
+            const queue = Array.isArray(st.craftQueue) ? st.craftQueue : [];
+            const pendingYield = cfg.id === 'energy_core' ? this.computeEnergyCorePendingYield(st, now) : null;
+            const readyCraftCount = queue.filter((q: any) => Date.parse(q.finishAt) <= now.getTime()).length;
+            const dailyCraftCounts = st.dailyCraft && st.dailyCraft.dayKey === dk ? { ...(st.dailyCraft.counts || {}) } : {};
+            return {
+                buildingId: cfg.id,
+                level: st.level,
+                status: st.status,
+                upgradeEndAt: st.upgradeEndAt || null,
+                prodLastClaimAt: st.prodLastClaimAt || null,
+                pendingYield,
+                craftQueue: queue,
+                readyCraftCount,
+                dailyCraftCounts,
+            };
+        });
+
+        const missions = (Object.values(doc.missions) as any[])
+            .filter((m) => m.periodKey === 'permanent' || m.periodKey === dk)
+            .sort((a, b) =>
+                a.category === b.category
+                    ? a.missionId.localeCompare(b.missionId)
+                    : a.category.localeCompare(b.category)
+            )
+            .map((m) => ({
+                missionId: m.missionId,
+                periodKey: m.periodKey,
+                category: m.category,
+                progress: m.progress,
+                target: m.target,
+                status: m.status,
+                config: MISSION_MAP.get(m.missionId) || {},
+            }));
+
+        const adQuotas = Object.keys(doc.adQuotas)
+            .filter((k) => doc.adQuotas[k] && doc.adQuotas[k].dayKey === dk)
+            .map((k) => ({
+                adScene: doc.adQuotas[k].adScene,
+                dayKey: doc.adQuotas[k].dayKey,
+                usedCount: doc.adQuotas[k].usedCount,
+                lastUsedAt: doc.adQuotas[k].lastUsedAt,
+            }));
+
+        const claimableMissionCount = missions.filter((m) => m.status === 'claimable').length;
+        const coreSt = buildings.find((b) => b.buildingId === 'energy_core');
+        const hasBaseClaimable =
+            Boolean(
+                coreSt?.pendingYield
+                && (coreSt.pendingYield.pendingCores >= 15 || coreSt.pendingYield.pendingStaminaPacks >= 1)
+            )
+            || buildings.some((b) => b.readyCraftCount > 0);
+
+        return {
+            user: doc.user,
+            account: {
+                cores: doc.account.cores,
+                stamina: doc.account.stamina,
+                staminaMax: doc.account.staminaMax,
+                nextRegenInSeconds,
+                currentLevel: doc.account.currentLevel,
+                maxClearedLevel: doc.account.maxClearedLevel,
+                totalStars: doc.account.totalStars,
+                endlessBestWave: doc.account.endlessBestWave,
+                endlessCurrentWave: doc.account.endlessCurrentWave,
+                tutorialCompleted: Boolean(doc.account.tutorialCompleted),
+                trackedMissionId: doc.account.trackedMissionId || null,
+                endlessUnlocked: this.getSceneClearedCount(doc, 'star_mine') >= ENDLESS_UNLOCK_LEVEL,
+            },
+            unlockedScenes,
+            sceneUnlocks,
+            levels,
+            inventory,
+            dropPities,
+            buildings,
+            missions,
+            adQuotas,
+            redDots: {
+                base: hasBaseClaimable,
+                mission: claimableMissionCount > 0,
+                claimableMissionCount,
+            },
+        };
+    }
+
+    private runIdempotent<T>(
+        doc: any,
+        requestId: string,
+        action: string,
+        now: Date,
+        handler: () => T
+    ): { result: T; replayed: boolean } {
+        if (!requestId) {
+            return { result: handler(), replayed: false };
+        }
+        doc.idempotency = doc.idempotency || {};
+        const existing = doc.idempotency[requestId];
+        if (existing) {
+            return { result: existing.response as T, replayed: true };
+        }
+        const result = handler();
+        doc.idempotency[requestId] = {
+            action,
+            response: result,
+            ts: now.getTime(),
+        };
+        return { result, replayed: false };
+    }
+
+    public async dispatch<T = any>(
+        action: ServiceAction | string,
+        rawPayload?: Record<string, unknown>
+    ): Promise<ServiceEnvelope<T>> {
+        const payload = rawPayload && typeof rawPayload === 'object' ? rawPayload : {};
+        const now = this.loadAndResolveNow();
+        const doc = this.doc;
+
+        try {
+            const data = this.handleAction(action, payload, doc, now);
+            return {
+                ok: true,
+                serverTime: now.toISOString(),
+                data: data as T,
+            };
+        } catch (err: any) {
+            if (err instanceof LocalEngineError) {
+                return {
+                    ok: false,
+                    serverTime: now.toISOString(),
+                    code: err.code,
+                    message: err.message,
+                };
+            }
+            return {
+                ok: false,
+                serverTime: now.toISOString(),
+                code: 'INTERNAL_ERROR',
+                message: String(err?.message || '本地引擎执行异常'),
+            };
+        }
+    }
+
+    private handleAction(action: string, payload: any, doc: any, now: Date): any {
+        if (action === 'health') {
+            return { status: 'healthy', mode: 'standalone', configVersion: V2_CONFIG_VERSION };
+        }
+
+        if (action === 'config/summary') {
+            return {
+                gameName: '星河奇兵',
+                currencyName: '晶核',
+                configVersion: V2_CONFIG_VERSION,
+                stamina: {
+                    baseMax: BASE_STAMINA_MAX,
+                    regenSeconds: STAMINA_REGEN_SECONDS,
+                    levelCost: LEVEL_STAMINA_COST,
+                    failRefund: FAIL_STAMINA_REFUND,
+                    freeMaxLevel: FREE_STAMINA_MAX_LEVEL,
+                },
+                scenes: SCENES,
+                materials: V2_MATERIALS,
+                buildings: V2_BUILDINGS,
+                craftRecipes: V2_CRAFT_RECIPES,
+                staminaPacks: V2_STAMINA_PACKS,
+                boosters: V2_BOOSTERS,
+                adRules: V2_AD_RULES,
+            };
+        }
+
+        if (action === 'player/state') {
+            const state = this.formatStatePayload(doc, now);
+            this.persist(now);
+            return { configVersion: V2_CONFIG_VERSION, state };
+        }
+
+        if (action === 'player/profile') {
+            if (typeof payload.nickName === 'string' && payload.nickName.trim()) {
+                doc.user.nickName = payload.nickName.trim().slice(0, 40);
+            }
+            if (typeof payload.avatarUrl === 'string') {
+                doc.user.avatarUrl = payload.avatarUrl.trim().slice(0, 500);
+            }
+            this.persist(now);
+            return doc.user;
+        }
+
+        if (action === 'battle/start') {
+            const mode = payload.mode === 'endless' ? 'endless' : 'campaign';
+            const levelOrWave = Number(payload.levelOrWave);
+            const boosterId = payload.boosterId === 'booster_overclock' ? 'booster_overclock' : null;
+            const requestId = String(payload.requestId || '');
+            if (!Number.isInteger(levelOrWave) || levelOrWave < 0 || requestId.length < 4) {
+                throw new LocalEngineError('VALIDATION_ERROR', '无效的进关参数');
+            }
+
+            const existing = Object.values(doc.sessions).find(
+                (s: any) => s && s.requestId === requestId
+            ) as any;
+            if (existing) {
+                const rec = existing.mode === 'campaign' && existing.levelOrWave > 0
+                    ? doc.levels[String(existing.levelOrWave)]
+                    : null;
+                return {
+                    sessionId: existing._id,
+                    mode: existing.mode,
+                    sceneId: existing.sceneId,
+                    levelOrWave: existing.levelOrWave,
+                    staminaCost: existing.staminaCost,
+                    boosterId: existing.boosterId || null,
+                    clearCount: rec?.clearCount || 0,
+                    seedOffset: rec?.clearCount || 0,
+                    replayed: true,
+                };
+            }
+
+            let sceneId = 'star_mine';
+            let staminaCost = LEVEL_STAMINA_COST;
+            let clearCount = 0;
+
+            if (mode === 'campaign') {
+                if (levelOrWave > TOTAL_CAMPAIGN_LEVELS) {
+                    throw new LocalEngineError('INVALID_LEVEL', '关卡编号超出范围');
+                }
+                if (levelOrWave === 0) {
+                    staminaCost = 0;
+                } else {
+                    if (!this.isLevelUnlocked(doc, levelOrWave)) {
+                        throw new LocalEngineError('LEVEL_LOCKED', '该关卡尚未解锁');
+                    }
+                    sceneId = getSceneForLevel(levelOrWave).id;
+                    clearCount = doc.levels[String(levelOrWave)]?.clearCount || 0;
+                    const isFreeFirstClear = levelOrWave <= FREE_STAMINA_MAX_LEVEL && clearCount === 0;
+                    staminaCost = isFreeFirstClear ? 0 : LEVEL_STAMINA_COST;
+                }
+            } else {
+                if (levelOrWave < 1) throw new LocalEngineError('INVALID_WAVE', '无尽波次必须 >= 1');
+                if (this.getSceneClearedCount(doc, 'star_mine') < ENDLESS_UNLOCK_LEVEL) {
+                    throw new LocalEngineError('ENDLESS_LOCKED', '请先通关星际矿场全部 20 关');
+                }
+                staminaCost = LEVEL_STAMINA_COST;
+            }
+
+            this.syncStamina(doc, now);
+            if (doc.account.stamina < staminaCost) {
+                throw new LocalEngineError('INSUFFICIENT_STAMINA', '能量不足');
+            }
+            if (staminaCost > 0) {
+                if (doc.account.stamina >= doc.account.staminaMax) {
+                    doc.account.staminaUpdatedAt = now.toISOString();
+                }
+                doc.account.stamina -= staminaCost;
+            }
+            if (boosterId) {
+                this.addInvQty(doc, 'booster', boosterId, -1);
+            }
+
+            const sessionId = genId('bs');
+            doc.sessions[sessionId] = {
+                _id: sessionId,
+                mode,
+                sceneId,
+                levelOrWave,
+                staminaCost,
+                boosterId,
+                status: 'playing',
+                requestId,
+                createdAt: now.toISOString(),
+                finishedAt: null,
+            };
+            this.persist(now);
+
+            return {
+                sessionId,
+                mode,
+                sceneId,
+                levelOrWave,
+                staminaCost,
+                boosterId,
+                remainingStamina: doc.account.stamina,
+                clearCount,
+                seedOffset: clearCount,
+                replayed: false,
+            };
+        }
+
+        if (action === 'battle/finish') {
+            const sessionId = String(payload.sessionId || '');
+            const resultType =
+                payload.result === 'abandoned'
+                    ? 'abandoned'
+                    : payload.result === 'failed'
+                        ? 'failed'
+                        : 'won';
+            const session = doc.sessions[sessionId];
+            if (!session) {
+                throw new LocalEngineError('SESSION_NOT_FOUND', '战斗会话不存在');
+            }
+            if (session.status !== 'playing') {
+                throw new LocalEngineError('SESSION_ALREADY_SETTLED', '战斗会话已结算');
+            }
+            session.status = resultType;
+            session.finishedAt = now.toISOString();
+
+            this.syncStamina(doc, now);
+            this.ensureMissions(doc, now);
+
+            if (resultType === 'failed' || resultType === 'abandoned') {
+                this.persist(now);
+                return {
+                    result: resultType,
+                    staminaRefunded: 0,
+                    currentStamina: doc.account.stamina,
+                    coresAwarded: 0,
+                    firstClearBonus: 0,
+                    materialsDropped: [],
+                    pityUpdates: [],
+                    claimableMissions: [],
+                };
+            }
+
+            const hasOverclock = session.boosterId === 'booster_overclock';
+            const dropBonus = hasOverclock ? (V2_BOOSTERS.booster_overclock.dropRateBonus || OVERCLOCK_DROP_BONUS) : 0;
+            const coreMult = hasOverclock ? (V2_BOOSTERS.booster_overclock.coreMultiplier || OVERCLOCK_CORE_MULTIPLIER) : 1.0;
+            const starsEarned = Math.max(1, Math.min(3, Number(payload.stars) || 3));
+
+            let baseCores = 0;
+            let firstClearBonus = 0;
+            let perfBonus = 0;
+            let isFirstClear = false;
+            const materialsDropped: Array<{ materialId: string; name: string; quantity: number }> = [];
+            const pityUpdates: Array<{
+                materialId: string;
+                name: string;
+                missCount: number;
+                nextChance: number;
+                guaranteedIn: number;
+            }> = [];
+            const claimableMissions: string[] = [];
+
+            if (session.mode === 'campaign') {
+                if (session.levelOrWave === 0) {
+                    baseCores = 30;
+                    doc.account.tutorialCompleted = true;
+                    doc.account.cores += baseCores;
+                    this.persist(now);
+                    return {
+                        result: 'won',
+                        isTutorial: true,
+                        coresAwarded: baseCores,
+                        firstClearBonus: 0,
+                        performanceBonus: 0,
+                        starsEarned: 3,
+                        materialsDropped,
+                        pityUpdates,
+                        claimableMissions,
+                    };
+                }
+
+                const sc = getSceneForLevel(session.levelOrWave);
+                const rewards = getSceneRewards(sc.id);
+                const lvKey = String(session.levelOrWave);
+                const rec = doc.levels[lvKey] || { bestStars: 0, clearCount: 0, firstClearedAt: null, adUnlocked: false };
+                isFirstClear = !rec.firstClearedAt;
+                const prevStars = rec.bestStars || 0;
+                const newBestStars = Math.max(prevStars, starsEarned);
+                const starsDelta = Math.max(0, newBestStars - prevStars);
+                rec.bestStars = newBestStars;
+                rec.clearCount = (rec.clearCount || 0) + 1;
+                if (isFirstClear) rec.firstClearedAt = now.toISOString();
+                doc.levels[lvKey] = rec;
+
+                baseCores = rewards.baseClearCores;
+                firstClearBonus = isFirstClear ? rewards.firstClearBonusCores : 0;
+                perfBonus = (payload.usedRevive ? 0 : 12) + (payload.highEfficiency ? 8 : 0);
+
+                doc.account.totalStars += starsDelta;
+                if (session.levelOrWave > doc.account.maxClearedLevel) {
+                    doc.account.maxClearedLevel = session.levelOrWave;
+                }
+                if (session.levelOrWave >= doc.account.currentLevel) {
+                    doc.account.currentLevel = Math.min(
+                        TOTAL_CAMPAIGN_LEVELS,
+                        Math.max(doc.account.currentLevel, session.levelOrWave + 1)
+                    );
+                }
+
+                const dropDefs = getLevelDropMaterials(session.levelOrWave);
+                for (const mat of dropDefs) {
+                    const pityKey = `${session.levelOrWave}:${mat.id}`;
+                    const missCount = doc.dropPities[pityKey] || 0;
+                    const curve = mat.pityCurve;
+                    const baseChance = curve[Math.min(missCount, curve.length - 1)];
+                    const effChance = Math.min(1, baseChance + dropBonus);
+                    if (this.rngFn() < effChance) {
+                        this.addInvQty(doc, 'material', mat.id, 1);
+                        materialsDropped.push({ materialId: mat.id, name: mat.name, quantity: 1 });
+                        doc.dropPities[pityKey] = 0;
+                        pityUpdates.push({
+                            materialId: mat.id,
+                            name: mat.name,
+                            missCount: 0,
+                            nextChance: curve[0],
+                            guaranteedIn: curve.length,
+                        });
+                        claimableMissions.push(
+                            ...this.advanceMissions(doc, { type: 'collect_material', amount: 1, materialId: mat.id }, now)
+                        );
+                    } else {
+                        const nextMiss = missCount + 1;
+                        doc.dropPities[pityKey] = nextMiss;
+                        const nextChance = curve[Math.min(nextMiss, curve.length - 1)];
+                        pityUpdates.push({
+                            materialId: mat.id,
+                            name: mat.name,
+                            missCount: nextMiss,
+                            nextChance,
+                            guaranteedIn: Math.max(1, curve.length - nextMiss),
+                        });
+                    }
+                }
+                claimableMissions.push(...this.advanceMissions(doc, { type: 'clear_level', amount: 1 }, now));
+            } else {
+                baseCores = 65 + Math.min(20, session.levelOrWave) * 5;
+                perfBonus = payload.usedRevive ? 0 : 15;
+                if (session.levelOrWave > doc.account.endlessBestWave) {
+                    doc.account.endlessBestWave = session.levelOrWave;
+                }
+                doc.account.endlessCurrentWave = Math.max(doc.account.endlessCurrentWave, session.levelOrWave + 1);
+                claimableMissions.push(...this.advanceMissions(doc, { type: 'endless_clear', amount: 1 }, now));
+            }
+
+            const coresAwarded = Math.round((baseCores + firstClearBonus + perfBonus) * coreMult);
+            doc.account.cores += coresAwarded;
+            doc.account.tutorialCompleted = true;
+            claimableMissions.push(...this.advanceMissions(doc, { type: 'earn_cores', amount: coresAwarded }, now));
+            this.syncBuildingUnlocks(doc);
+            this.persist(now);
+
+            return {
+                result: 'won',
+                isFirstClear,
+                starsEarned,
+                coresAwarded,
+                baseCores,
+                firstClearBonus,
+                performanceBonus: perfBonus,
+                overclockApplied: hasOverclock,
+                materialsDropped,
+                pityUpdates,
+                claimableMissions: Array.from(new Set(claimableMissions)),
+            };
+        }
+
+        if (action === 'base/building/upgrade') {
+            const { result } = this.runIdempotent(doc, String(payload.requestId || ''), 'building_upgrade', now, () => {
+                const buildingId = String(payload.buildingId || '');
+                const cfg = getBuildingDef(buildingId);
+                if (!cfg || !cfg.enabled) throw new LocalEngineError('BUILDING_NOT_AVAILABLE', '该建筑暂未开放');
+                this.syncBuildingUnlocks(doc);
+                this.ensureMissions(doc, now);
+
+                const st = doc.buildings[buildingId];
+                if (!st) throw new LocalEngineError('BUILDING_NOT_FOUND', '建筑状态未初始化');
+                if (st.level === 0 && this.getTotalClearedLevels(doc) < cfg.unlockMinClearedLevels) {
+                    throw new LocalEngineError('BUILDING_LOCKED', cfg.unlockDescription);
+                }
+                const nextLevel = st.level + 1;
+                if (nextLevel > cfg.maxLevel) throw new LocalEngineError('MAX_LEVEL_REACHED', '建筑已达最高等级');
+                const nextCfg = cfg.levels.find((l) => l.level === nextLevel);
+                if (!nextCfg) throw new LocalEngineError('MAX_LEVEL_REACHED', '建筑已达最高等级');
+                if (doc.account.cores < nextCfg.upgradeCores) throw new LocalEngineError('INSUFFICIENT_CORES', '晶核不足');
+                for (const mat of nextCfg.upgradeMaterials) {
+                    if (this.getInvQty(doc, mat.itemType, mat.itemId) < mat.quantity) {
+                        throw new LocalEngineError('INSUFFICIENT_ITEM', '升级材料不足');
+                    }
+                }
+                doc.account.cores -= nextCfg.upgradeCores;
+                for (const mat of nextCfg.upgradeMaterials) {
+                    this.addInvQty(doc, mat.itemType, mat.itemId, -mat.quantity);
+                }
+                if (buildingId === 'energy_core' && nextCfg.staminaMax) {
+                    doc.account.staminaMax = nextCfg.staminaMax;
+                }
+                st.level = nextLevel;
+                st.status = 'idle';
+                if (buildingId === 'energy_core' && !st.prodLastClaimAt) {
+                    st.prodLastClaimAt = now.toISOString();
+                }
+                const claimableMissions = this.advanceMissions(
+                    doc,
+                    { type: 'build_or_upgrade', buildingId, buildingLevel: nextLevel },
+                    now
+                );
+                this.persist(now);
+                return {
+                    buildingId,
+                    level: nextLevel,
+                    spentCores: nextCfg.upgradeCores,
+                    spentMaterials: nextCfg.upgradeMaterials,
+                    claimableMissions,
+                };
+            });
+            return result;
+        }
+
+        if (action === 'base/building/claim') {
+            const { result } = this.runIdempotent(doc, String(payload.requestId || ''), 'building_claim', now, () => {
+                const buildingId = payload.buildingId;
+                if (buildingId !== 'energy_core') {
+                    throw new LocalEngineError('INVALID_BUILDING', '仅中央能源核心支持离线产出领取');
+                }
+                const st = doc.buildings.energy_core;
+                if (!st || st.level < 1) {
+                    throw new LocalEngineError('BUILDING_NOT_BUILT', '中央能源核心未激活');
+                }
+                this.ensureMissions(doc, now);
+
+                const pending = this.computeEnergyCorePendingYield(st, now);
+                if (pending.pendingCores <= 0 && pending.pendingStaminaPacks <= 0) {
+                    throw new LocalEngineError('NOTHING_TO_CLAIM', '暂无可领取的离线产出');
+                }
+                if (pending.pendingCores > 0) doc.account.cores += pending.pendingCores;
+                if (pending.pendingStaminaPacks > 0) {
+                    this.addInvQty(doc, 'stamina_pack', 'stamina_pack_small', pending.pendingStaminaPacks);
+                }
+                st.prodLastClaimAt = now.toISOString();
+
+                const claimableMissions = this.advanceMissions(doc, { type: 'claim_base_prod', amount: 1 }, now);
+                if (pending.pendingCores > 0) {
+                    claimableMissions.push(
+                        ...this.advanceMissions(doc, { type: 'earn_cores', amount: pending.pendingCores }, now)
+                    );
+                }
+                this.persist(now);
+                return {
+                    buildingId,
+                    claimedCores: pending.pendingCores,
+                    claimedStaminaPacks: pending.pendingStaminaPacks,
+                    elapsedSeconds: pending.elapsedSeconds,
+                    wasCapped: pending.capped,
+                    claimableMissions: Array.from(new Set(claimableMissions)),
+                };
+            });
+            return result;
+        }
+
+        if (action === 'base/craft/start') {
+            const { result } = this.runIdempotent(doc, String(payload.requestId || ''), 'craft_start', now, () => {
+                const dk = getDayKey(now);
+                const recipe = getRecipeDef(String(payload.recipeId || ''));
+                if (!recipe) throw new LocalEngineError('RECIPE_NOT_FOUND', '配方不存在');
+                const bCfg = getBuildingDef(recipe.buildingId);
+                const st = doc.buildings[recipe.buildingId];
+                if (!bCfg || !st || st.level < recipe.minBuildingLevel) {
+                    throw new LocalEngineError(
+                        'BUILDING_LEVEL_TOO_LOW',
+                        `需要 ${bCfg?.name || recipe.buildingId} 达到 Lv.${recipe.minBuildingLevel}`
+                    );
+                }
+                const lvlCfg = bCfg.levels.find((l) => l.level === st.level);
+                st.craftQueue = Array.isArray(st.craftQueue) ? st.craftQueue : [];
+                if (st.craftQueue.length >= (lvlCfg?.queueSlots || 1)) {
+                    throw new LocalEngineError('QUEUE_FULL', '当前制造队列已满');
+                }
+                if (!st.dailyCraft || st.dailyCraft.dayKey !== dk) {
+                    st.dailyCraft = { dayKey: dk, counts: {} };
+                }
+                const usedToday = st.dailyCraft.counts[recipe.id] || 0;
+                if (recipe.dailyLimit > 0 && usedToday >= recipe.dailyLimit) {
+                    throw new LocalEngineError('DAILY_CRAFT_LIMIT', '今日该配方制造次数已达上限');
+                }
+                if (doc.account.cores < recipe.costCores) {
+                    throw new LocalEngineError('INSUFFICIENT_CORES', '晶核不足');
+                }
+                for (const mat of recipe.costMaterials) {
+                    if (this.getInvQty(doc, mat.itemType, mat.itemId) < mat.quantity) {
+                        throw new LocalEngineError('INSUFFICIENT_ITEM', '合成材料不足');
+                    }
+                }
+                doc.account.cores -= recipe.costCores;
+                for (const mat of recipe.costMaterials) {
+                    this.addInvQty(doc, mat.itemType, mat.itemId, -mat.quantity);
+                }
+                const durationSec = Math.max(30, Math.round(recipe.durationSeconds * (lvlCfg?.craftTimeMultiplier || 1.0)));
+                const entry = {
+                    id: genId('craft'),
+                    recipeId: recipe.id,
+                    output: recipe.output,
+                    startedAt: now.toISOString(),
+                    finishAt: new Date(now.getTime() + durationSec * 1000).toISOString(),
+                };
+                st.craftQueue.push(entry);
+                st.dailyCraft.counts[recipe.id] = usedToday + 1;
+                this.persist(now);
+                return {
+                    buildingId: recipe.buildingId,
+                    entry,
+                    dailyUsed: st.dailyCraft.counts[recipe.id],
+                    dailyLimit: recipe.dailyLimit,
+                };
+            });
+            return result;
+        }
+
+        if (action === 'base/craft/claim') {
+            const { result } = this.runIdempotent(doc, String(payload.requestId || ''), 'craft_claim', now, () => {
+                const buildingId = payload.buildingId;
+                const entryId = String(payload.entryId || '');
+                const st = doc.buildings[buildingId];
+                if (!st || (buildingId !== 'research_lab' && buildingId !== 'supply_workshop')) {
+                    throw new LocalEngineError('BUILDING_NOT_FOUND', '建筑不存在');
+                }
+                this.ensureMissions(doc, now);
+                const queue = Array.isArray(st.craftQueue) ? st.craftQueue : [];
+                const idx = queue.findIndex((q: any) => q.id === entryId);
+                if (idx < 0) throw new LocalEngineError('QUEUE_ENTRY_NOT_FOUND', '制造任务不存在');
+                const entry = queue[idx];
+                const remainingMs = Date.parse(entry.finishAt) - now.getTime();
+                let speedupCoresSpent = 0;
+                if (remainingMs > 0) {
+                    if (!payload.speedupWithCores) {
+                        throw new LocalEngineError('CRAFT_NOT_READY', '制造尚未完成');
+                    }
+                    speedupCoresSpent = Math.ceil(remainingMs / 60000) * SPEEDUP_CORES_PER_MINUTE;
+                    if (doc.account.cores < speedupCoresSpent) {
+                        throw new LocalEngineError('INSUFFICIENT_CORES', '晶核不足，无法加速');
+                    }
+                    doc.account.cores -= speedupCoresSpent;
+                }
+                queue.splice(idx, 1);
+                const newQuantity = this.addInvQty(doc, entry.output.itemType, entry.output.itemId, entry.output.quantity);
+                const claimableMissions = this.advanceMissions(doc, { type: 'craft_item', amount: 1 }, now);
+                this.persist(now);
+                return { buildingId, entryId, output: entry.output, newQuantity, speedupCoresSpent, claimableMissions };
+            });
+            return result;
+        }
+
+        if (action === 'mission/track') {
+            doc.account.trackedMissionId = payload.missionId ? String(payload.missionId) : null;
+            this.persist(now);
+            return { trackedMissionId: doc.account.trackedMissionId };
+        }
+
+        if (action === 'mission/claim') {
+            const { result } = this.runIdempotent(doc, String(payload.requestId || ''), 'mission_claim', now, () => {
+                this.ensureMissions(doc, now);
+                const missionId = String(payload.missionId || '');
+                const periodKey = String(payload.periodKey || 'permanent');
+                const m = doc.missions[this.getMissionKey(missionId, periodKey)];
+                if (!m) throw new LocalEngineError('MISSION_NOT_FOUND', '任务不存在');
+                if (m.status === 'claimed') throw new LocalEngineError('MISSION_ALREADY_CLAIMED', '任务奖励已领取');
+                if (m.status !== 'claimable') throw new LocalEngineError('MISSION_NOT_COMPLETE', '任务尚未完成');
+                const tmpl = MISSION_MAP.get(missionId)!;
+                const commsLv = doc.buildings.comms_tower?.level || 0;
+                const commsMult = getBuildingDef('comms_tower')?.levels.find((l) => l.level === commsLv)?.missionRewardMultiplier || 1.0;
+                const coresReward = Math.round(tmpl.rewardCores * commsMult);
+                m.status = 'claimed';
+                doc.account.cores += coresReward;
+                const itemsGranted: Array<{ itemType: string; itemId: string; quantity: number }> = [];
+                for (const it of tmpl.rewardItems || []) {
+                    this.addInvQty(doc, it.itemType, it.itemId, it.quantity);
+                    itemsGranted.push(it);
+                }
+                this.persist(now);
+                return { missionId, periodKey, coresReward, rewardMultiplier: commsMult, itemsGranted };
+            });
+            return result;
+        }
+
+        if (action === 'item/use') {
+            const { result } = this.runIdempotent(doc, String(payload.requestId || ''), 'item_use', now, () => {
+                const itemId = String(payload.itemId || '') as StaminaPackId;
+                const quantity = Math.max(1, Math.min(10, Math.floor(Number(payload.quantity) || 1)));
+                const pack = V2_STAMINA_PACKS[itemId];
+                if (!pack) throw new LocalEngineError('INVALID_ITEM', '不支持的能量包类型');
+                const remainingQuantity = this.addInvQty(doc, 'stamina_pack', itemId, -quantity);
+                this.syncStamina(doc, now);
+                const staminaGained = pack.staminaAmount * quantity;
+                doc.account.stamina = Math.min(doc.account.staminaMax + 100, doc.account.stamina + staminaGained);
+                this.persist(now);
+                return {
+                    itemId,
+                    usedQuantity: quantity,
+                    remainingQuantity,
+                    staminaGained,
+                    currentStamina: doc.account.stamina,
+                    staminaMax: doc.account.staminaMax,
+                };
+            });
+            return result;
+        }
+
+        if (action === 'ad/reward') {
+            const dk = getDayKey(now);
+            const adScene = String(payload.adScene || '') as AdScene;
+            const requestId = String(payload.requestId || '');
+            const rule = V2_AD_RULES[adScene];
+            if (!rule || requestId.length < 4) {
+                throw new LocalEngineError('VALIDATION_ERROR', '无效的广告发奖参数');
+            }
+
+            const { result, replayed } = this.runIdempotent(doc, requestId, `ad_${adScene}`, now, () => {
+                const qKey = `${adScene}:${dk}`;
+                const log = doc.adQuotas[qKey];
+                if (log && log.usedCount >= rule.dailyLimit) {
+                    throw new LocalEngineError('AD_DAILY_LIMIT', '今日该广告次数已达上限，请明天再来');
+                }
+                if (log && rule.cooldownSeconds > 0) {
+                    const elapsed = (now.getTime() - Date.parse(log.lastUsedAt)) / 1000;
+                    if (elapsed < rule.cooldownSeconds) {
+                        throw new LocalEngineError('AD_COOLDOWN', `冷却中，请 ${Math.ceil(rule.cooldownSeconds - elapsed)} 秒后再试`);
+                    }
+                }
+                let grant: Record<string, unknown> = {};
+                if (adScene === 'stamina_refill') {
+                    this.syncStamina(doc, now);
+                    const gain = rule.staminaAmount || 15;
+                    doc.account.stamina = Math.min(doc.account.staminaMax + 50, doc.account.stamina + gain);
+                    grant = { staminaGained: gain, currentStamina: doc.account.stamina };
+                } else if (rule.propId) {
+                    if (payload.consumeImmediately) {
+                        grant = {
+                            propId: rule.propId,
+                            consumedImmediately: true,
+                            quantity: this.getInvQty(doc, 'prop', rule.propId),
+                        };
+                    } else {
+                        const qty = this.addInvQty(doc, 'prop', rule.propId, 1);
+                        grant = { propId: rule.propId, quantity: qty };
+                    }
+                } else if (adScene === 'revive_clear') {
+                    grant = { revived: true };
+                } else if (adScene === 'endless_refresh') {
+                    grant = { refreshed: true };
+                } else if (adScene === 'unlock_scene') {
+                    const sc = getSceneById(String(payload.targetSceneId || ''));
+                    if (!sc || !SCENES.some((s) => s.id === payload.targetSceneId)) {
+                        throw new LocalEngineError('INVALID_SCENE_ID', '未知的星域 ID');
+                    }
+                    doc.sceneUnlocks[sc.id] = { unlockMethod: 'ad', unlockedAt: now.toISOString() };
+                    grant = { unlockedSceneId: sc.id, permanent: true };
+                } else if (adScene === 'unlock_level') {
+                    const lv = Number(payload.targetLevel);
+                    if (!Number.isInteger(lv) || lv < 1 || lv > TOTAL_CAMPAIGN_LEVELS) {
+                        throw new LocalEngineError('INVALID_LEVEL', '无效的关卡编号');
+                    }
+                    const sc = getSceneForLevel(lv);
+                    if (!this.isSceneUnlocked(doc, sc.id)) {
+                        throw new LocalEngineError('SCENE_LOCKED', '请先解锁该星域');
+                    }
+                    const lvKey = String(lv);
+                    doc.levels[lvKey] = doc.levels[lvKey] || {
+                        bestStars: 0,
+                        clearCount: 0,
+                        firstClearedAt: null,
+                        adUnlocked: false,
+                    };
+                    doc.levels[lvKey].adUnlocked = true;
+                    grant = { unlockedLevel: lv, sceneId: sc.id, permanent: true };
+                }
+
+                doc.adQuotas[qKey] = {
+                    adScene,
+                    dayKey: dk,
+                    usedCount: (log ? log.usedCount : 0) + 1,
+                    lastUsedAt: now.toISOString(),
+                };
+                this.persist(now);
+                return {
+                    adScene,
+                    usedCount: doc.adQuotas[qKey].usedCount,
+                    dailyLimit: rule.dailyLimit,
+                    grant,
+                };
+            });
+            return { ...result, replayed };
+        }
+
+        throw new LocalEngineError('UNKNOWN_ACTION', `暂不支持的操作: ${action}`);
+    }
+}
+
+export const defaultLocalGameEngine = new LocalGameEngine();

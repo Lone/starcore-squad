@@ -1,0 +1,258 @@
+import { describe, it, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { register } from 'node:module';
+
+register(new URL('./_ts-loader.mjs', import.meta.url));
+
+const {
+    DEFAULT_RUNTIME_MODE,
+    getRuntimeMode,
+    isStandaloneMode,
+    setRuntimeMode,
+    resetRuntimeMode,
+} = await import('../assets/scripts/core/RuntimeConfig.ts');
+const {
+    Platform,
+    setPlatformAdapter,
+    resetPlatformAdapter,
+} = await import('../assets/scripts/platform/Platform.ts');
+const { WechatPlatformAdapter } = await import('../assets/scripts/platform/adapters/WechatPlatformAdapter.ts');
+const {
+    getServiceAdapter,
+    resetServiceAdapter,
+} = await import('../assets/scripts/net/ServiceAdapterFactory.ts');
+const { LocalGameServiceAdapter } = await import('../assets/scripts/net/adapters/LocalGameServiceAdapter.ts');
+const { WechatCloudServiceAdapter } = await import('../assets/scripts/net/adapters/WechatCloudServiceAdapter.ts');
+const {
+    LocalSaveStore,
+    STANDALONE_SAVE_KEY,
+    STANDALONE_SAVE_BACKUP_KEY,
+} = await import('../assets/scripts/net/LocalSaveStore.ts');
+const { LocalGameEngine } = await import('../assets/scripts/net/LocalGameEngine.ts');
+
+afterEach(() => {
+    resetRuntimeMode();
+    resetServiceAdapter();
+    resetPlatformAdapter();
+    new LocalSaveStore().clear();
+});
+
+describe('LocalGameEngine standalone lifecycle', () => {
+    it('supports full V2.0 parity: stamina, PRD pity, offline yield cap, buildings, crafting, missions, and ad quotas', async () => {
+        let nowMs = Date.parse('2026-12-29T04:00:00.000Z');
+        let rngVal = 0.99;
+        const store = new LocalSaveStore();
+        store.clear();
+        const engine = new LocalGameEngine({
+            store,
+            nowFn: () => new Date(nowMs),
+            rngFn: () => rngVal,
+        });
+
+        // 1. Initial state
+        const initRes = await engine.dispatch('player/state');
+        assert.equal(initRes.ok, true);
+        assert.equal(initRes.data.state.account.cores, 120);
+        assert.equal(initRes.data.state.account.stamina, 30);
+        assert.equal(initRes.data.state.user.nickName, '星河队长');
+        assert.equal(initRes.data.state.missions.filter((m) => m.category === 'daily').length, 3);
+
+        // 2. Tutorial & early free levels (1~3 free first clear)
+        const tutStart = await engine.dispatch('battle/start', { mode: 'campaign', levelOrWave: 0, requestId: 'req_tut_1' });
+        assert.equal(tutStart.ok, true);
+        assert.equal(tutStart.data.staminaCost, 0);
+        const tutWin = await engine.dispatch('battle/finish', { sessionId: tutStart.data.sessionId, result: 'won', stars: 3 });
+        assert.equal(tutWin.ok, true);
+        assert.equal(tutWin.data.coresAwarded, 30);
+
+        // Level 1: first clear free, force miss -> pity increases
+        const l1Start = await engine.dispatch('battle/start', { mode: 'campaign', levelOrWave: 1, requestId: 'req_l1_1' });
+        assert.equal(l1Start.data.staminaCost, 0);
+        const l1Win = await engine.dispatch('battle/finish', { sessionId: l1Start.data.sessionId, result: 'won', stars: 3, highEfficiency: true });
+        assert.equal(l1Win.ok, true);
+        assert.equal(l1Win.data.performanceBonus, 20);
+        assert.equal(l1Win.data.materialsDropped.length, 0);
+        assert.equal(l1Win.data.pityUpdates[0].missCount, 1);
+
+        // Replay level 1 costs 5 stamina, idempotent requestId returns same session
+        const l1Replay = await engine.dispatch('battle/start', { mode: 'campaign', levelOrWave: 1, requestId: 'req_l1_r1' });
+        assert.equal(l1Replay.data.staminaCost, 5);
+        assert.equal(l1Replay.data.remainingStamina, 25);
+        const l1ReplayDup = await engine.dispatch('battle/start', { mode: 'campaign', levelOrWave: 1, requestId: 'req_l1_r1' });
+        assert.equal(l1ReplayDup.data.replayed, true);
+        assert.equal(l1ReplayDup.data.sessionId, l1Replay.data.sessionId);
+
+        // Force drop hit
+        rngVal = 0.01;
+        const l1Win2 = await engine.dispatch('battle/finish', { sessionId: l1Replay.data.sessionId, result: 'won', stars: 3 });
+        assert.equal(l1Win2.data.materialsDropped.length, 1);
+        assert.equal(l1Win2.data.pityUpdates[0].missCount, 0);
+
+        // 3. Clear levels 2 & 3 to unlock research_lab and con_clear_3
+        const l2s = await engine.dispatch('battle/start', { mode: 'campaign', levelOrWave: 2, requestId: 'req_l2_1' });
+        await engine.dispatch('battle/finish', { sessionId: l2s.data.sessionId, result: 'won', stars: 3 });
+        const l3s = await engine.dispatch('battle/start', { mode: 'campaign', levelOrWave: 3, requestId: 'req_l3_1' });
+        await engine.dispatch('battle/finish', { sessionId: l3s.data.sessionId, result: 'won', stars: 3 });
+
+        const after3 = await engine.dispatch('player/state');
+        const con3 = after3.data.state.missions.find((m) => m.missionId === 'con_clear_3');
+        assert.equal(con3.status, 'claimable');
+        const claimCon3 = await engine.dispatch('mission/claim', { missionId: 'con_clear_3', periodKey: 'permanent', requestId: 'm_con3' });
+        assert.equal(claimCon3.ok, true);
+        assert.equal(claimCon3.data.coresReward, 120);
+        assert.equal(claimCon3.data.itemsGranted[0].itemId, 'mat_crystal_common');
+
+        // 4. Advance clock 24h -> test 12h offline yield cap & stamina natural regen
+        nowMs += 24 * 3600 * 1000;
+        const claimProd = await engine.dispatch('base/building/claim', { buildingId: 'energy_core', requestId: 'clm_prod_1' });
+        assert.equal(claimProd.ok, true);
+        assert.equal(claimProd.data.wasCapped, true);
+        assert.equal(claimProd.data.claimedCores, 180);
+        assert.equal(claimProd.data.claimedStaminaPacks, 2);
+
+        // Nothing to claim immediately afterwards
+        const claimProdAgain = await engine.dispatch('base/building/claim', { buildingId: 'energy_core', requestId: 'clm_prod_2' });
+        assert.equal(claimProdAgain.ok, false);
+        assert.equal(claimProdAgain.code, 'NOTHING_TO_CLAIM');
+
+        // Use stamina pack
+        const usePack = await engine.dispatch('item/use', { itemId: 'stamina_pack_small', quantity: 1, requestId: 'use_p1' });
+        assert.equal(usePack.ok, true);
+        assert.equal(usePack.data.staminaGained, 10);
+
+        // 5. Build research_lab & craft recipe (test queue full + speedup claim)
+        const buildLab = await engine.dispatch('base/building/upgrade', { buildingId: 'research_lab', requestId: 'upg_lab_1' });
+        assert.equal(buildLab.ok, true);
+        assert.equal(buildLab.data.level, 1);
+
+        // Build research_lab spends 2 mat_crystal_common -> verify shortage before farming more
+        const craftShort = await engine.dispatch('base/craft/start', { recipeId: 'synth_crystal_uncommon', requestId: 'crf_short' });
+        assert.equal(craftShort.ok, false);
+        assert.equal(craftShort.code, 'INSUFFICIENT_ITEM');
+
+        // Replay level 1 twice with rng=0.01 to gather 2 more mat_crystal_common
+        for (const rid of ['req_farm_1', 'req_farm_2']) {
+            const fs = await engine.dispatch('battle/start', { mode: 'campaign', levelOrWave: 1, requestId: rid });
+            await engine.dispatch('battle/finish', { sessionId: fs.data.sessionId, result: 'won', stars: 3 });
+        }
+
+        const craft1 = await engine.dispatch('base/craft/start', { recipeId: 'synth_crystal_uncommon', requestId: 'crf_1' });
+        assert.equal(craft1.ok, true);
+        const craftFull = await engine.dispatch('base/craft/start', { recipeId: 'synth_crystal_uncommon', requestId: 'crf_2' });
+        assert.equal(craftFull.ok, false);
+        assert.equal(craftFull.code, 'QUEUE_FULL');
+
+        // Speedup claim before finish
+        const craftClaim = await engine.dispatch('base/craft/claim', {
+            buildingId: 'research_lab',
+            entryId: craft1.data.entry.id,
+            speedupWithCores: true,
+            requestId: 'crf_clm_1',
+        });
+        assert.equal(craftClaim.ok, true);
+        assert.ok(craftClaim.data.speedupCoresSpent > 0);
+        assert.equal(craftClaim.data.newQuantity, 1);
+
+        // 6. Ad reward quotas, cooldown, consumeImmediately, and unlock_level
+        const ad1 = await engine.dispatch('ad/reward', { adScene: 'prop_magnet', requestId: 'ad_m1', consumeImmediately: true });
+        assert.equal(ad1.ok, true);
+        assert.equal(ad1.data.grant.consumedImmediately, true);
+        assert.equal(ad1.data.grant.quantity, 0);
+
+        const adCooldown = await engine.dispatch('ad/reward', { adScene: 'prop_magnet', requestId: 'ad_m2' });
+        assert.equal(adCooldown.ok, false);
+        assert.equal(adCooldown.code, 'AD_COOLDOWN');
+
+        const stateWithAd = await engine.dispatch('player/state');
+        assert.equal(stateWithAd.data.state.adQuotas.length, 1);
+        assert.equal(stateWithAd.data.state.adQuotas[0].usedCount, 1);
+
+        const adUnlock = await engine.dispatch('ad/reward', { adScene: 'unlock_level', targetLevel: 12, requestId: 'ad_ul12' });
+        assert.equal(adUnlock.ok, true);
+        const lockedStart = await engine.dispatch('battle/start', { mode: 'campaign', levelOrWave: 12, requestId: 'req_l12' });
+        assert.equal(lockedStart.ok, true);
+
+        // Advance past 30s cooldown, then locked scene level should fail with SCENE_LOCKED
+        nowMs += 31 * 1000;
+        const lockedSceneAd = await engine.dispatch('ad/reward', { adScene: 'unlock_level', targetLevel: 25, requestId: 'ad_ul25' });
+        assert.equal(lockedSceneAd.ok, false);
+        assert.equal(lockedSceneAd.code, 'SCENE_LOCKED');
+    });
+
+    it('protects against device clock rollback (monotonic watermark)', async () => {
+        let nowMs = Date.parse('2026-12-29T08:00:00.000Z');
+        const store = new LocalSaveStore();
+        store.clear();
+        const engine = new LocalGameEngine({ store, nowFn: () => new Date(nowMs) });
+
+        await engine.dispatch('player/state');
+        const ad1 = await engine.dispatch('ad/reward', { adScene: 'stamina_refill', requestId: 'ad_sr_1' });
+        assert.equal(ad1.ok, true);
+
+        // Roll device clock backward by 2 days
+        nowMs -= 2 * 86400 * 1000;
+        const adRollback = await engine.dispatch('ad/reward', { adScene: 'stamina_refill', requestId: 'ad_sr_2' });
+        assert.equal(adRollback.ok, false);
+        assert.equal(adRollback.code, 'AD_COOLDOWN');
+    });
+
+    it('recovers automatically from backup key when primary save is corrupted', async () => {
+        const store = new LocalSaveStore();
+        store.clear();
+        const engine1 = new LocalGameEngine({ store });
+        await engine1.dispatch('player/profile', { nickName: '备份指挥官' });
+
+        // Corrupt primary key
+        Platform.storage.setItem(STANDALONE_SAVE_KEY, '{invalid-json');
+        assert.ok(Platform.storage.getItem(STANDALONE_SAVE_BACKUP_KEY));
+
+        const engine2 = new LocalGameEngine({ store });
+        const state = await engine2.dispatch('player/state');
+        assert.equal(state.ok, true);
+        assert.equal(state.data.state.user.nickName, '备份指挥官');
+    });
+});
+
+describe('RuntimeConfig online/standalone switching', () => {
+    it('defaults to online mode and isolates cloud & rank when switched to standalone while keeping rewarded ads', async () => {
+        assert.equal(DEFAULT_RUNTIME_MODE, 'online');
+        assert.equal(getRuntimeMode(), 'online');
+        assert.equal(isStandaloneMode(), false);
+
+        let cloudInitCalls = 0;
+        let rankSyncCalls = 0;
+        const mockWx = {
+            getSystemInfoSync: () => ({ windowWidth: 375, windowHeight: 812, screenWidth: 375, screenHeight: 812 }),
+            shareAppMessage: () => {},
+            getOpenDataContext: () => ({ canvas: {}, postMessage: () => {} }),
+            setUserCloudStorage: () => { rankSyncCalls += 1; },
+            createRewardedVideoAd: () => ({ onLoad: () => {}, onClose: () => {}, onError: () => {}, load: async () => {}, show: async () => {} }),
+            cloud: {
+                init: () => { cloudInitCalls += 1; },
+                callFunction: () => {},
+            },
+        };
+        setPlatformAdapter(new WechatPlatformAdapter({ wxApi: mockWx, requirePluginFn: null }));
+
+        // Online mode -> WeChat Cloud + OpenData rank
+        assert.equal(Platform.caps.cloudFunction, true);
+        assert.equal(Platform.caps.friendRank, 'open_data');
+        assert.equal(Platform.caps.rewardedAd, true);
+        assert.ok(getServiceAdapter() instanceof WechatCloudServiceAdapter);
+
+        // Standalone mode -> LocalGameServiceAdapter + self_only rank + ZERO cloud/rank calls + ads kept!
+        setRuntimeMode('standalone');
+        resetServiceAdapter();
+        assert.equal(isStandaloneMode(), true);
+        assert.equal(Platform.caps.cloudFunction, false);
+        assert.equal(Platform.caps.friendRank, 'self_only');
+        assert.equal(Platform.caps.rewardedAd, true);
+        assert.ok(getServiceAdapter() instanceof LocalGameServiceAdapter);
+
+        assert.equal(Platform.network.isCloudAvailable(), false);
+        assert.equal(Platform.network.initCloud('env'), false);
+        assert.equal(Platform.rank.syncScore({ maxLevel: 5, totalStars: 12, totalCores: 300, bestWave: 0 }), false);
+        assert.equal(cloudInitCalls, 0);
+        assert.equal(rankSyncCalls, 0);
+    });
+});

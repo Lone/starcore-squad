@@ -1,6 +1,7 @@
 /**
  * 微信小游戏平台适配器（完整保留既有微信与鸿蒙兼容细节，支持注入 mock wx 用于 Node 单测）
  */
+import { isStandaloneMode } from '../../core/RuntimeConfig';
 import {
     DEFAULT_COMMUNITY_CONTENT,
     DEFAULT_SHARE_TITLE,
@@ -174,7 +175,7 @@ class WechatRewardedAdHandle implements IPlatformRewardedAdHandle {
 export class WechatPlatformAdapter extends BasePlatformAdapter {
     public readonly id: PlatformId = 'wechat';
     public readonly displayName: string = '微信小游戏';
-    public readonly caps: PlatformCapabilities;
+    private readonly probedCaps: PlatformCapabilities;
 
     private readonly wxRef: any;
     private readonly requirePluginRef: ((name: string, opts?: any) => any) | null;
@@ -205,7 +206,7 @@ export class WechatPlatformAdapter extends BasePlatformAdapter {
         const w = this.wxRef;
         const hasWx = Boolean(w && typeof w.getSystemInfoSync === 'function');
 
-        this.caps = {
+        this.probedCaps = {
             share: hasWx && typeof w.shareAppMessage === 'function',
             communityPost: hasWx && typeof this.requirePluginRef === 'function',
             communityPostLabel: cfg.communityPostLabel,
@@ -229,6 +230,18 @@ export class WechatPlatformAdapter extends BasePlatformAdapter {
             sidebarRevisit: false,
             screenRecord: false,
         };
+        this.baseCaps = this.probedCaps;
+    }
+
+    public get caps(): PlatformCapabilities {
+        if (isStandaloneMode()) {
+            return {
+                ...this.probedCaps,
+                cloudFunction: false,
+                friendRank: 'self_only',
+            };
+        }
+        return this.probedCaps;
     }
 
     private get hasWx(): boolean {
@@ -862,6 +875,10 @@ export class WechatPlatformAdapter extends BasePlatformAdapter {
 
     // --- rank ---
     protected syncScore(stats: RankScorePayload, onDone?: (ok: boolean) => void): boolean {
+        if (isStandaloneMode()) {
+            onDone?.(false);
+            return false;
+        }
         if (!this.hasWx || typeof this.wxRef.setUserCloudStorage !== 'function') {
             return false;
         }
@@ -1023,6 +1040,7 @@ export class WechatPlatformAdapter extends BasePlatformAdapter {
 
     // --- network ---
     protected isCloudAvailable(): boolean {
+        if (isStandaloneMode()) return false;
         const w = this.wxRef;
         return (
             this.hasWx
@@ -1034,6 +1052,7 @@ export class WechatPlatformAdapter extends BasePlatformAdapter {
     }
 
     protected initCloud(envId = PLATFORM_CONFIGS.wechat.cloudEnvId || ''): boolean {
+        if (isStandaloneMode()) return false;
         if (!this.isCloudAvailable()) return false;
         if (this.cloudInitialized) return true;
         try {

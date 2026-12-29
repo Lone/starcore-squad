@@ -4,7 +4,7 @@
 
 export type PlatformId = 'wechat' | 'bytedance' | 'web_preview' | 'unknown';
 
-export type FriendRankMode = 'open_data' | 'native' | 'preview' | 'none';
+export type FriendRankMode = 'open_data' | 'native' | 'self_only' | 'preview' | 'none';
 
 export type VibrateStyle = 'light' | 'medium' | 'heavy';
 

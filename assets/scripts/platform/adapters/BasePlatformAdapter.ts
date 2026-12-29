@@ -40,7 +40,7 @@ import type {
 export class BasePlatformAdapter implements IPlatformAdapter {
     public readonly id: PlatformId = 'unknown';
     public readonly displayName: string = '通用平台';
-    public readonly caps: PlatformCapabilities = {
+    protected baseCaps: PlatformCapabilities = {
         share: false,
         communityPost: false,
         communityPostLabel: '',
@@ -55,6 +55,10 @@ export class BasePlatformAdapter implements IPlatformAdapter {
         sidebarRevisit: false,
         screenRecord: false,
     };
+
+    public get caps(): PlatformCapabilities {
+        return this.baseCaps;
+    }
 
     protected vibrateEnabled = true;
     private memoryStorage = new Map<string, string>();
