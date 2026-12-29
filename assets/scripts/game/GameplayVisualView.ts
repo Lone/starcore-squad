@@ -168,13 +168,14 @@ interface QueueStackItemView {
     robot: DualRobotNode;
     blindSprite: Sprite;
     blindTf: UITransform;
-    badgeRoot: Node | null;
-    badgeFill: Sprite | null;
-    badgeRim: Sprite | null;
-    badgeLabel: Label | null;
-    badgeTf: UITransform | null;
-    badgeFillTf: UITransform | null;
-    badgeRimTf: UITransform | null;
+    badgeRoot: Node;
+    badgeFill: Sprite;
+    badgeRim: Sprite;
+    badgeLabel: Label;
+    badgeTf: UITransform;
+    badgeFillTf: UITransform;
+    badgeRimTf: UITransform;
+    badgeLabelTf: UITransform;
 }
 
 interface QueueView {
@@ -313,7 +314,7 @@ export class GameplayVisualView {
         safeBottom: number
     ): GameplayLayoutMetrics {
         const panelW = Math.min(fullWidth - 32, 760);
-        const queueH = fullHeight >= 1380 ? 256 : 236;
+        const queueH = fullHeight >= 1380 ? 262 : 242;
         const slotsH = fullHeight >= 1380 ? 124 : 114;
         const bottomPad = Math.max(12, Math.round(safeBottom * 0.4));
         const queueCenterY = -fullHeight / 2 + bottomPad + queueH / 2;
@@ -343,9 +344,9 @@ export class GameplayVisualView {
         for (let i = 0; i < qCount; i++) {
             queueCentersX.push(qStartX + i * (queueCardW + qGap));
         }
-        const queueRobotSizes = queueH >= 250 ? [86, 62, 48, 38] : [80, 58, 45, 36];
-        const queueRowYs = queueH >= 250 ? [82, 14, -36, -76] : [74, 11, -35, -72];
-        const queueDepthPillY = queueH >= 250 ? -112 : -105;
+        const queueRobotSizes = queueH >= 255 ? [86, 62, 48, 38] : [80, 58, 45, 36];
+        const queueRowYs = queueH >= 255 ? [84, 15, -35, -75] : [76, 12, -34, -71];
+        const queueDepthPillY = queueH >= 255 ? -114 : -106;
 
         // 5 horizontal prop buttons above the board
         const propGap = 10;
@@ -923,43 +924,38 @@ export class GameplayVisualView {
                 blindSprite.sizeMode = Sprite.SizeMode.CUSTOM;
                 blindNode.active = false;
 
-                let badgeRoot: Node | null = null;
-                let badgeFill: Sprite | null = null;
-                let badgeRim: Sprite | null = null;
-                let badgeLabel: Label | null = null;
-                let badgeTf: UITransform | null = null;
-                let badgeFillTf: UITransform | null = null;
-                let badgeRimTf: UITransform | null = null;
-                if (d === 0 || d === 1) {
-                    const bSz = d === 0 ? 38 : 24;
-                    const fontSz = d === 0 ? 19 : 13;
-                    badgeRoot = createUINode(`QueueV2Badge_${col}_${d}`, itemRoot, bSz, bSz);
-                    badgeRoot.setPosition(Math.round(sz * 0.36), -Math.round(sz * 0.28));
-                    badgeTf = badgeRoot.getComponent(UITransform)!;
+                const bSz = d === 0 ? 38 : d === 1 ? 30 : d === 2 ? 26 : 24;
+                const fontSz = d === 0 ? 20 : d === 1 ? 16 : d === 2 ? 15 : 14;
+                const xFactor = d === 0 ? 0.42 : d === 1 ? 0.46 : d === 2 ? 0.50 : 0.54;
+                const yFactor = d === 0 ? 0.22 : d === 1 ? 0.16 : d === 2 ? 0.14 : 0.12;
+                const badgeRoot = createUINode(`QueueV2Badge_${col}_${d}`, itemRoot, bSz, bSz);
+                badgeRoot.setPosition(Math.round(sz * xFactor), -Math.round(sz * yFactor));
+                const badgeTf = badgeRoot.getComponent(UITransform)!;
 
-                    const bfNode = createUINode(`QueueV2BadgeFill_${col}_${d}`, badgeRoot, bSz, bSz);
-                    badgeFill = bfNode.addComponent(Sprite);
-                    badgeFill.sizeMode = Sprite.SizeMode.CUSTOM;
-                    badgeFillTf = bfNode.getComponent(UITransform)!;
+                const bfNode = createUINode(`QueueV2BadgeFill_${col}_${d}`, badgeRoot, bSz, bSz);
+                const badgeFill = bfNode.addComponent(Sprite);
+                badgeFill.sizeMode = Sprite.SizeMode.CUSTOM;
+                const badgeFillTf = bfNode.getComponent(UITransform)!;
 
-                    const brNode = createUINode(`QueueV2BadgeRim_${col}_${d}`, badgeRoot, bSz, bSz);
-                    badgeRim = brNode.addComponent(Sprite);
-                    badgeRim.sizeMode = Sprite.SizeMode.CUSTOM;
-                    badgeRimTf = brNode.getComponent(UITransform)!;
+                const brNode = createUINode(`QueueV2BadgeRim_${col}_${d}`, badgeRoot, bSz, bSz);
+                const badgeRim = brNode.addComponent(Sprite);
+                badgeRim.sizeMode = Sprite.SizeMode.CUSTOM;
+                const badgeRimTf = brNode.getComponent(UITransform)!;
 
-                    badgeLabel = createLabel(
-                        `QueueV2BadgeTxt_${col}_${d}`,
-                        badgeRoot,
-                        '',
-                        fontSz,
-                        '#FFFFFF',
-                        true,
-                        bSz,
-                        bSz
-                    );
-                    UIKit.bindFont(badgeLabel, 'rajdhani_bold');
-                    badgeRoot.active = false;
-                }
+                const badgeLabel = createLabel(
+                    `QueueV2BadgeTxt_${col}_${d}`,
+                    badgeRoot,
+                    '',
+                    fontSz,
+                    '#FFFFFF',
+                    true,
+                    bSz + 4,
+                    bSz + 4
+                );
+                badgeLabel.lineHeight = fontSz + 2;
+                const badgeLabelTf = badgeLabel.node.getComponent(UITransform)!;
+                UIKit.bindFont(badgeLabel, 'rajdhani_bold');
+                badgeRoot.active = false;
 
                 itemRoot.active = false;
                 items[d] = {
@@ -976,6 +972,7 @@ export class GameplayVisualView {
                     badgeTf,
                     badgeFillTf,
                     badgeRimTf,
+                    badgeLabelTf,
                 };
             }
 
@@ -995,14 +992,15 @@ export class GameplayVisualView {
             waitRoot.active = false;
 
             // +N remaining depth pill at bottom of column
-            const pillW = 48;
-            const pillH = queueH >= 250 ? 20 : 18;
+            const pillW = 68;
+            const pillH = queueH >= 255 ? 26 : 24;
             const depthPillNode = createUINode(`QueueV2DepthPill_${col}`, root, pillW, pillH);
             depthPillNode.setPosition(0, queueDepthPillY);
             const depthPillGfx = depthPillNode.addComponent(Graphics);
             depthPillGfx.clear();
 
-            const depthLabel = createLabel(`QueueV2Depth_${col}`, root, '', 12, '#F1F5F9', true, pillW, pillH);
+            const depthLabel = createLabel(`QueueV2Depth_${col}`, root, '', 18, '#FEF08A', true, pillW, pillH);
+            depthLabel.lineHeight = 22;
             depthLabel.node.setPosition(0, queueDepthPillY);
             depthLabel.node.active = false;
             UIKit.bindFont(depthLabel, 'rajdhani_bold');
@@ -1325,30 +1323,39 @@ export class GameplayVisualView {
                     this.resizeDualRobot(itView.robot, curSize);
                     itView.robot.armorSprite.color = safeColor(item.colorHex);
 
-                    if (itView.badgeRoot && itView.badgeFill && itView.badgeLabel) {
-                        itView.badgeRoot.active = true;
-                        const bSz = Math.max(18, Math.round(curSize * (d === 0 ? 0.44 : 0.39)));
-                        itView.badgeRoot.setPosition(Math.round(curSize * 0.36), -Math.round(curSize * 0.28));
-                        if (itView.badgeTf) itView.badgeTf.setContentSize(bSz, bSz);
-                        if (itView.badgeFillTf) itView.badgeFillTf.setContentSize(bSz, bSz);
-                        if (itView.badgeRimTf) itView.badgeRimTf.setContentSize(bSz, bSz);
-                        itView.badgeFill.color = safeColor(item.colorHex);
-                        itView.badgeLabel.string = `${item.capacity}`;
-                        itView.badgeLabel.color = safeColor(isLightColor(item.colorHex) ? '#0F172A' : '#FFFFFF');
-                    }
+                    itView.badgeRoot.active = true;
+                    const targetBSz = d === 0 ? 38 : d === 1 ? 30 : d === 2 ? 26 : 24;
+                    const bSz = advancing
+                        ? Math.max(20, Math.round(targetBSz * (curSize / Math.max(1, queueRobotSizes[d]))))
+                        : targetBSz;
+                    const fontSz = d === 0 ? 20 : d === 1 ? 16 : d === 2 ? 15 : 14;
+                    const xFactor = d === 0 ? 0.42 : d === 1 ? 0.46 : d === 2 ? 0.50 : 0.54;
+                    const yFactor = d === 0 ? 0.22 : d === 1 ? 0.16 : d === 2 ? 0.14 : 0.12;
+                    itView.badgeRoot.setPosition(Math.round(curSize * xFactor), -Math.round(curSize * yFactor));
+                    itView.badgeTf.setContentSize(bSz, bSz);
+                    itView.badgeFillTf.setContentSize(bSz, bSz);
+                    itView.badgeRimTf.setContentSize(bSz, bSz);
+                    itView.badgeLabelTf.setContentSize(bSz + 4, bSz + 4);
+                    itView.badgeLabel.fontSize = fontSz;
+                    itView.badgeLabel.lineHeight = fontSz + 2;
+                    itView.badgeFill.color = safeColor(item.colorHex);
+                    const light = isLightColor(item.colorHex);
+                    itView.badgeRim.color = safeColor(light ? '#1E293B' : '#FFFFFF');
+                    itView.badgeLabel.string = `${item.capacity}`;
+                    itView.badgeLabel.color = safeColor(light ? '#0F172A' : '#FFFFFF');
                 }
             }
 
             // Show dark-slate +N pill at bottom of column when more than 4 items remain
             const extraCount = q.length > 4 ? q.slice(4).filter((it) => it !== null).length : 0;
             if (extraCount > 0) {
-                const pw = 48;
-                const ph = this.layout.queueH >= 250 ? 20 : 18;
-                qv.depthPillGfx.fillColor = new Color(15, 23, 42, 220);
+                const pw = 68;
+                const ph = this.layout.queueH >= 255 ? 26 : 24;
+                qv.depthPillGfx.fillColor = new Color(11, 21, 44, 245);
                 qv.depthPillGfx.roundRect(-pw / 2, -ph / 2, pw, ph, ph / 2);
                 qv.depthPillGfx.fill();
-                qv.depthPillGfx.strokeColor = new Color(255, 255, 255, 160);
-                qv.depthPillGfx.lineWidth = 1.2;
+                qv.depthPillGfx.strokeColor = new Color(147, 197, 253, 225);
+                qv.depthPillGfx.lineWidth = 1.8;
                 qv.depthPillGfx.roundRect(-pw / 2, -ph / 2, pw, ph, ph / 2);
                 qv.depthPillGfx.stroke();
                 qv.depthLabel.node.active = true;
