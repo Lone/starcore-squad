@@ -3859,19 +3859,26 @@ export class GameController extends Component {
                 void settle;
             });
         }, 64).setPosition(-296, capsuleBarY);
-        createIconButton(
-            'PlaySettingsBtn',
-            this.playLayer,
-            64,
-            64,
-            '#0D1736E6',
-            'settings',
-            Colors.secondary,
-            30,
-            () => this.showSettingsModal(),
-            Colors.secondary,
-            'pill_hud'
-        ).node.setPosition(-216, capsuleBarY);
+        const playSettingsBtn = createUINode('PlaySettingsBtn', this.playLayer, 64, 64);
+        playSettingsBtn.setPosition(-216, capsuleBarY);
+        UIKit.attachSkin(playSettingsBtn, 'home_btn_round', 64, 64, (fb) => {
+            const fg = fb.addComponent(Graphics);
+            fg.fillColor = new Color(13, 23, 54, 236);
+            fg.circle(0, 0, 32);
+            fg.fill();
+            fg.strokeColor = new Color().fromHEX(Colors.secondary);
+            fg.lineWidth = 2.4;
+            fg.circle(0, 0, 30.5);
+            fg.stroke();
+        });
+        this.bindHomeIcon(playSettingsBtn, 'PlaySettingsBtnIcon', 'icon_settings', 36, 'settings', Colors.secondary);
+        const playSettingsComp = playSettingsBtn.addComponent(Button);
+        playSettingsComp.transition = Button.Transition.SCALE;
+        playSettingsComp.zoomScale = 0.92;
+        playSettingsBtn.on(Button.EventType.CLICK, () => {
+            AudioManager.playClick();
+            this.showSettingsModal();
+        });
 
         // 关卡标题信息：居中显示在胶囊栏下方（副标题为单行母星修复激励文案）
         this.playTitleLabel = createLabel('PlayTitle', this.playLayer, '第 1 关 · 菱形晶核', 28, Colors.textMain, true, 640, 38);
