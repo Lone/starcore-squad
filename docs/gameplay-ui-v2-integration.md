@@ -126,7 +126,7 @@
 
 ## 7. 结算展示与能量规则补充（2026-12-29）
 
-- **图底分层落地方案**：详见 [crystal-figure-ground-narrowed-tech-design.md](./crystal-figure-ground-narrowed-tech-design.md)（收窄版方案二，代码已实施；`ResourceLevels.ts` 外围背景分区由 V2.2 高亮色替换为两档低彩度冷雾色 `#8B96AD` / `#55697E`，内部封闭 `S` 独立为 `#3B455C`，前景高亮宝石色盘与槽位数不变；原始设计溯源见 [crystal-figure-ground-plan-v2.md](./crystal-figure-ground-plan-v2.md)）。
+- **图底分层落地方案**：详见 [crystal-figure-ground-narrowed-tech-design.md](./crystal-figure-ground-narrowed-tech-design.md)（收窄版方案二，代码已实施；`ResourceLevels.ts` 外围背景分区由 V2.2 高亮色替换为两档提亮的低彩度冷雾色 `#B5B9DC` 浅雾紫蓝 / `#7C9CB2` 深雾青蓝，内部封闭 `S` 独立为 `#4B5D7A`，前景高亮宝石色盘与槽位数不变；原始设计溯源见 [crystal-figure-ground-plan-v2.md](./crystal-figure-ground-plan-v2.md)）。
 - **通关弹窗像素画显隐与样式统一**：
   - 仅在本次结算有物品掉落（`materialsDropped.length > 0`）时展示像素画缩略图及「获得『xxx』掉落物品」标题；无掉落（及无尽模式）隐藏缩略图并自动收紧弹窗高度。
   - 缩略图改为直接读取 `getCampaignLevel(level)`，采用与关卡列表 `WorldMapView.drawPixelArt(..., 'cleared')` 一致的风格（剔除外边界主导背景字符 `bgSym`，仅绘纯净前景像素，深蓝底 `#1E3A5FF0` + 金边 `#FBBF24`），去除旧版裂纹/残缺效果。

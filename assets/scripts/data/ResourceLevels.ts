@@ -64,14 +64,14 @@ const VIVID_GEM_PALETTE = [
     '#2DD4BF', // 薄荷青（备选）
 ];
 
-// 外围背景：低彩度冷雾色，明度分层而非色相分层（两区 RGB 距离 85）
+// 外围背景：低彩度冷雾色，浅雾紫蓝 / 深雾青蓝形成明度 + 冷暖分层（两区 RGB 距离 77）
 const MIST_ZONE_PALETTE = [
-    '#8B96AD', // 浅雾蓝灰
-    '#55697E', // 深雾青灰
+    '#B5B9DC', // 浅雾紫蓝（S 36% / L 79%，亮度 0.736）
+    '#7C9CB2', // 深雾青蓝（S 26% / L 59%，亮度 0.584）
 ];
 
-// 图案内部封闭背景（面罩/舷窗/孔洞）：独立色号、统一不劈色，避开盲盒兜底 #475569
-const INNER_MIST_HEX = '#3B455C';
+// 图案内部封闭背景（面罩/舷窗/孔洞）：独立色号、统一不劈色，亮度高于旧深灰避免发黑
+const INNER_MIST_HEX = '#4B5D7A'; // S 24% / L 39%，亮度 0.357
 
 function createRng(seed: number): () => number {
     let s = seed >>> 0;
@@ -389,7 +389,7 @@ function samplePatternWithZones(
             let innerCid = -1;
             for (let r = 0; r < targetSize; r++) {
                 for (let c = 0; c < targetSize; c++) {
-                    if (gridColorIds[r][c] !== bgCid || outerBgMask[r][c] === 1) continue;
+                    if (gridColorIds[r][c] !== bgCid || outerBgMask[r * targetSize + c] === 1) continue;
                     if (innerCid < 0) {
                         innerCid = finalPalette.length;
                         finalPalette.push(INNER_MIST_HEX);
@@ -407,7 +407,7 @@ function samplePatternWithZones(
             const mid = targetSize / 2;
             for (let r = 0; r < targetSize; r++) {
                 for (let c = 0; c < targetSize; c++) {
-                    if (outerBgMask[r][c] !== 1 || gridColorIds[r][c] !== bgCid) continue;
+                    if (outerBgMask[r * targetSize + c] !== 1 || gridColorIds[r][c] !== bgCid) continue;
                     const shift = r % 2 === 0 ? 0.5 : -0.5;
                     const zoneIdx = c + shift < mid ? 0 : 1;
                     gridColorIds[r][c] = zoneIds[Math.min(zoneIdx, zoneIds.length - 1)];
