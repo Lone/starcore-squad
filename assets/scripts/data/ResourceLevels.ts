@@ -64,6 +64,15 @@ const VIVID_GEM_PALETTE = [
     '#2DD4BF', // 薄荷青（备选）
 ];
 
+// 外围背景：低彩度冷雾色，明度分层而非色相分层（两区 RGB 距离 85）
+const MIST_ZONE_PALETTE = [
+    '#8B96AD', // 浅雾蓝灰
+    '#55697E', // 深雾青灰
+];
+
+// 图案内部封闭背景（面罩/舷窗/孔洞）：独立色号、统一不劈色，避开盲盒兜底 #475569
+const INNER_MIST_HEX = '#3B455C';
+
 function createRng(seed: number): () => number {
     let s = seed >>> 0;
     return () => {
@@ -158,7 +167,7 @@ function getCampaignTune(levelNumber: number): StageTune {
         initialSlots,
         minCap,
         maxCap,
-        bgZones: lv <= 25 ? 2 : 3,
+        bgZones: 2,
         burialStrength,
         crossMergeProb,
         targetRandomWinMax,
@@ -176,7 +185,7 @@ function getEndlessTune(wave: number): StageTune {
         initialSlots: 5,
         minCap: 6,
         maxCap: 24,
-        bgZones: 3,
+        bgZones: 2,
         burialStrength: 0.95,
         crossMergeProb: 0.70,
         targetRandomWinMax: 0.05,
@@ -191,9 +200,13 @@ function getEndlessTune(wave: number): StageTune {
  * 清洗前景颜色：剔除过暗/撞色，将其贴合到最近且色差充足的高亮宝石色盘中，
  * 确保任意关卡无发黑、无难以区分的相近色。
  */
-function sanitizePaletteColors(rawHexes: string[], bgCid: number): string[] {
+function sanitizePaletteColors(
+    rawHexes: string[],
+    bgCid: number,
+    reservedHexes: string[] = []
+): string[] {
     const result = rawHexes.slice();
-    const acceptedRgbs: Array<[number, number, number]> = [];
+    const acceptedRgbs: Array<[number, number, number]> = reservedHexes.map(hexToRgb);
 
     for (let i = 0; i < rawHexes.length; i++) {
         if (i === bgCid) continue;
@@ -245,61 +258,62 @@ function sanitizePaletteColors(rawHexes: string[], bgCid: number): string[] {
     return result;
 }
 
+/**
+ * 从低彩度冷雾色池挑选外围背景分区色，与全部前景亮色保持 >= 72 色差。
+ * 两档雾灰之间 RGB 距离 85，靠明度分层而非色相分层，避免队列圆点/装甲混淆。
+ */
 function pickDistinctZoneColors(fgHexes: string[], count: number): string[] {
-    const picked: string[] = [];
-    const pickedRgbs: Array<[number, number, number]> = [];
     const fgRgbs = fgHexes.map(hexToRgb);
+    const ranked = MIST_ZONE_PALETTE.map((hex) => {
+        const rgb = hexToRgb(hex);
+        const dFg = fgRgbs.length === 0 ? 999 : Math.min(...fgRgbs.map((fg) => rgbDist(rgb, fg)));
+        return { hex, dFg };
+    }).sort((a, b) => b.dFg - a.dFg);
 
-    for (const [minFg, minZone] of [
-        [90, 90],
-        [72, 72],
-        [55, 55],
-    ]) {
-        while (picked.length < count) {
-            let bestHex = '';
-            let bestScore = -1;
-            for (const cand of VIVID_GEM_PALETTE) {
-                if (picked.includes(cand)) continue;
-                const cRgb = hexToRgb(cand);
-                const dFg = fgRgbs.length === 0 ? 999 : Math.min(...fgRgbs.map((fg) => rgbDist(cRgb, fg)));
-                const dZone = pickedRgbs.length === 0 ? 999 : Math.min(...pickedRgbs.map((z) => rgbDist(cRgb, z)));
-                if (dFg < minFg || dZone < minZone) continue;
-                const score = Math.min(dFg, dZone);
-                if (score > bestScore) {
-                    bestScore = score;
-                    bestHex = cand;
-                }
-            }
-            if (!bestHex) break;
-            picked.push(bestHex);
-            pickedRgbs.push(hexToRgb(bestHex));
-        }
-        if (picked.length >= count) return picked;
+    const picked = ranked.filter((item) => item.dFg >= 72).map((item) => item.hex);
+    // 兜底：前景色盘极端饱和时仍按与前景最小距离从大到小取足 count
+    for (const item of ranked) {
+        if (picked.length >= count) break;
+        if (!picked.includes(item.hex)) picked.push(item.hex);
     }
+    return picked.slice(0, count);
+}
 
-    // 兜底：选尚未使用的、与所有已有色最小距离最大的颜色
-    while (picked.length < count) {
-        const allRgbs = [...fgRgbs, ...pickedRgbs];
-        let bestHex = VIVID_GEM_PALETTE[picked.length % VIVID_GEM_PALETTE.length];
-        let bestScore = -1;
-        for (const cand of VIVID_GEM_PALETTE) {
-            if (picked.includes(cand)) continue;
-            const cRgb = hexToRgb(cand);
-            const score = allRgbs.length === 0 ? 999 : Math.min(...allRgbs.map((prev) => rgbDist(cRgb, prev)));
-            if (score > bestScore) {
-                bestScore = score;
-                bestHex = cand;
-            }
-        }
-        picked.push(bestHex);
-        pickedRgbs.push(hexToRgb(bestHex));
+/** 4 向 BFS 洪泛：仅标记与棋盘四边界连通的主导背景字符区域 */
+function computeOuterBgMask(gridColorIds: number[][], size: number, bgCid: number): Uint8Array {
+    const mask = new Uint8Array(size * size);
+    const queue = new Int32Array(size * size);
+    let head = 0;
+    let tail = 0;
+    const push = (r: number, c: number): void => {
+        const idx = r * size + c;
+        if (mask[idx] || gridColorIds[r][c] !== bgCid) return;
+        mask[idx] = 1;
+        queue[tail++] = idx;
+    };
+    for (let c = 0; c < size; c++) {
+        push(0, c);
+        push(size - 1, c);
     }
-    return picked;
+    for (let r = 0; r < size; r++) {
+        push(r, 0);
+        push(r, size - 1);
+    }
+    while (head < tail) {
+        const cur = queue[head++];
+        const r = Math.floor(cur / size);
+        const c = cur - r * size;
+        if (r > 0) push(r - 1, c);
+        if (r < size - 1) push(r + 1, c);
+        if (c > 0) push(r, c - 1);
+        if (c < size - 1) push(r, c + 1);
+    }
+    return mask;
 }
 
 /**
- * 方案 B：采样至目标行列，并对大面积背景色自动分区成 3~4 种深宝石色块，
- * 打破“单色机甲一扫全图解锁”，同时保持前景像素画轮廓鲜明易辨认。
+ * 收窄版图底饱和度分层：采样至目标行列，洪泛识别外围连通背景并分成 2 档低彩度冷雾色；
+ * 图案内部封闭背景（面罩/舷窗/孔洞）独立色号、统一不劈色；前景保持高亮宝石色盘。
  */
 function samplePatternWithZones(
     pattern: PixelArtLevelDef,
@@ -365,36 +379,37 @@ function samplePatternWithZones(
         }
 
         if (bgCid >= 0 && totalBg / (targetSize * targetSize) >= 0.20) {
-            finalPalette = sanitizePaletteColors(paletteHex, bgCid);
             const fgHexes = finalPalette.filter((_, idx) => idx !== bgCid);
-            const zoneColors = pickDistinctZoneColors(fgHexes, bgZones);
-            finalPalette[bgCid] = zoneColors[0];
-            const zoneIds: number[] = [bgCid];
-            for (let z = 1; z < zoneColors.length; z++) {
-                zoneIds.push(finalPalette.length);
-                finalPalette.push(zoneColors[z]);
+            const mistZoneColors = pickDistinctZoneColors(fgHexes, bgZones);
+            // 将背景雾灰纳入前景清洗距离校验，防止冰白等前景亮色与雾灰接近
+            finalPalette = sanitizePaletteColors(paletteHex, bgCid, [...mistZoneColors, INNER_MIST_HEX]);
+            const outerBgMask = computeOuterBgMask(gridColorIds, targetSize, bgCid);
+
+            // 内部封闭背景：独立新增色号，禁止与外围分区共用 bgCid
+            let innerCid = -1;
+            for (let r = 0; r < targetSize; r++) {
+                for (let c = 0; c < targetSize; c++) {
+                    if (gridColorIds[r][c] !== bgCid || outerBgMask[r][c] === 1) continue;
+                    if (innerCid < 0) {
+                        innerCid = finalPalette.length;
+                        finalPalette.push(INNER_MIST_HEX);
+                    }
+                    gridColorIds[r][c] = innerCid;
+                }
             }
 
+            // 外围连通背景：2 区阶梯斜向分层，各自独立色号；finalPalette[bgCid] 不再被覆写
+            const zoneIds: number[] = [];
+            for (const hex of mistZoneColors) {
+                zoneIds.push(finalPalette.length);
+                finalPalette.push(hex);
+            }
             const mid = targetSize / 2;
             for (let r = 0; r < targetSize; r++) {
                 for (let c = 0; c < targetSize; c++) {
-                    if (gridColorIds[r][c] !== bgCid) continue;
-                    // 阶梯斜向分界，视觉更科幻立体
-                    const shift = (r % 2 === 0 ? 0.5 : -0.5);
-                    let zoneIdx = 0;
-                    if (bgZones === 2) {
-                        zoneIdx = c + shift < mid ? 0 : 1;
-                    } else if (bgZones === 3) {
-                        if (r < mid - 1) {
-                            zoneIdx = 0;
-                        } else {
-                            zoneIdx = c + shift < mid ? 1 : 2;
-                        }
-                    } else {
-                        const top = r < mid;
-                        const left = c + shift < mid;
-                        zoneIdx = top ? (left ? 0 : 1) : left ? 2 : 3;
-                    }
+                    if (outerBgMask[r][c] !== 1 || gridColorIds[r][c] !== bgCid) continue;
+                    const shift = r % 2 === 0 ? 0.5 : -0.5;
+                    const zoneIdx = c + shift < mid ? 0 : 1;
                     gridColorIds[r][c] = zoneIds[Math.min(zoneIdx, zoneIds.length - 1)];
                 }
             }
