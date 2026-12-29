@@ -260,23 +260,22 @@ class LocalCloudMockImpl {
         if (action === 'battle/start') {
             const lv = Number(payload.levelOrWave);
             const mode = payload.mode === 'endless' ? 'endless' : 'campaign';
-            const cost = mode === 'campaign' && lv <= V2_STAMINA_RULES.freeMaxLevel ? 0 : V2_STAMINA_RULES.levelCost;
+            const clearCount = mode === 'campaign' && lv > 0 ? (doc.levels[String(lv)]?.clearCount || 0) : 0;
+            const isFreeFirst = mode === 'campaign' && lv <= V2_STAMINA_RULES.freeMaxLevel && clearCount === 0;
+            const cost = isFreeFirst ? 0 : V2_STAMINA_RULES.levelCost;
             this.syncStamina(doc, now);
             if (doc.account.stamina < cost) return fail('INSUFFICIENT_STAMINA', '能量不足');
             doc.account.stamina -= cost;
             const sid = `mock_bs_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-            const clearCount = mode === 'campaign' && lv > 0 ? (doc.levels[String(lv)]?.clearCount || 0) : 0;
             doc.sessions[sid] = { mode, levelOrWave: lv, staminaCost: cost, boosterId: payload.boosterId || null, status: 'playing' };
             return ok({ sessionId: sid, mode, sceneId: lv > 0 ? getSceneForLevel(lv).id : 'star_mine', levelOrWave: lv, staminaCost: cost, boosterId: payload.boosterId || null, remainingStamina: doc.account.stamina, clearCount, seedOffset: clearCount, replayed: false });
         }
         if (action === 'battle/finish') {
             const ses = doc.sessions[payload.sessionId];
             if (!ses || ses.status !== 'playing') return fail('SESSION_ALREADY_SETTLED', '会话已结算');
-            ses.status = payload.result === 'failed' ? 'failed' : 'won';
-            if (ses.status === 'failed') {
-                const refund = ses.staminaCost > 0 ? Math.min(ses.staminaCost, V2_STAMINA_RULES.failRefund) : 0;
-                doc.account.stamina += refund;
-                return ok({ result: 'failed', staminaRefunded: refund, currentStamina: doc.account.stamina, coresAwarded: 0, firstClearBonus: 0, materialsDropped: [], pityUpdates: [], claimableMissions: [] });
+            ses.status = payload.result === 'abandoned' ? 'abandoned' : payload.result === 'failed' ? 'failed' : 'won';
+            if (ses.status === 'failed' || ses.status === 'abandoned') {
+                return ok({ result: ses.status, staminaRefunded: 0, currentStamina: doc.account.stamina, coresAwarded: 0, firstClearBonus: 0, materialsDropped: [], pityUpdates: [], claimableMissions: [] });
             }
             if (ses.mode === 'campaign' && ses.levelOrWave === 0) {
                 doc.account.tutorialCompleted = true;

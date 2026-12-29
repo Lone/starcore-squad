@@ -127,7 +127,7 @@ export let V2_STAMINA_RULES: StaminaRules = {
     baseMax: 30,
     regenSeconds: 360,
     levelCost: 5,
-    failRefund: 3,
+    failRefund: 0,
     freeMaxLevel: 3,
 };
 

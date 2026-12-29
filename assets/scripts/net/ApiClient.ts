@@ -38,7 +38,7 @@ export interface StartBattleResult {
 
 export interface FinishBattlePayload {
     sessionId: string;
-    result: 'won' | 'failed';
+    result: 'won' | 'failed' | 'abandoned';
     stars?: number;
     usedRevive?: boolean;
     usedPropCount?: number;
@@ -46,7 +46,7 @@ export interface FinishBattlePayload {
 }
 
 export interface FinishBattleResult {
-    result: 'won' | 'failed';
+    result: 'won' | 'failed' | 'abandoned';
     isTutorial?: boolean;
     staminaRefunded?: number;
     currentStamina?: number;

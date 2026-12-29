@@ -558,8 +558,9 @@ async function dispatch(action, rawPayload, ctx) {
             throw new AppError('LEVEL_LOCKED', 'Level is not unlocked yet');
           }
           sceneId = getSceneForLevel(levelOrWave).id;
-          staminaCost = levelOrWave <= FREE_STAMINA_MAX_LEVEL ? 0 : LEVEL_STAMINA_COST;
           clearCount = doc.levels[String(levelOrWave)]?.clearCount || 0;
+          const isFreeFirstClear = levelOrWave <= FREE_STAMINA_MAX_LEVEL && clearCount === 0;
+          staminaCost = isFreeFirstClear ? 0 : LEVEL_STAMINA_COST;
         }
       } else {
         if (levelOrWave < 1) throw new AppError('INVALID_WAVE', 'Endless wave must be >= 1');
@@ -615,7 +616,12 @@ async function dispatch(action, rawPayload, ctx) {
 
     if (action === 'battle/finish') {
       const sessionId = String(payload.sessionId || '');
-      const resultType = payload.result === 'failed' ? 'failed' : 'won';
+      const resultType =
+        payload.result === 'abandoned'
+          ? 'abandoned'
+          : payload.result === 'failed'
+            ? 'failed'
+            : 'won';
       const session = await tx.getSession(sessionId);
       if (!session || session.openid !== openid) {
         throw new AppError('SESSION_NOT_FOUND', 'Battle session not found');
@@ -630,15 +636,11 @@ async function dispatch(action, rawPayload, ctx) {
       syncStamina(doc, now);
       ensureMissions(doc, now);
 
-      if (resultType === 'failed') {
-        const refund = session.staminaCost > 0 ? Math.min(session.staminaCost, FAIL_STAMINA_REFUND) : 0;
-        if (refund > 0) {
-          doc.account.stamina = Math.min(doc.account.staminaMax + 20, doc.account.stamina + refund);
-        }
+      if (resultType === 'failed' || resultType === 'abandoned') {
         await touchSave();
         return {
-          result: 'failed',
-          staminaRefunded: refund,
+          result: resultType,
+          staminaRefunded: 0,
           currentStamina: doc.account.stamina,
           coresAwarded: 0,
           firstClearBonus: 0,

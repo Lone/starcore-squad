@@ -1800,8 +1800,8 @@ export class GameController extends Component {
         }
 
         if (this.homePlayCostLabel && this.homePlayCostLabel.isValid) {
-            const freeMax = V2_STAMINA_RULES.freeMaxLevel ?? 3;
-            this.homePlayCostLabel.string = lv <= freeMax ? '新手免费' : `-${V2_STAMINA_RULES.levelCost} 能量`;
+            const cost = this.getStageStaminaCost('campaign', lv, false);
+            this.homePlayCostLabel.string = cost === 0 ? '新手免费' : `-${cost} 能量`;
         }
         if (this.homeBaseRedDot && this.homeBaseRedDot.isValid) {
             this.homeBaseRedDot.active = gs.redDots.base;
@@ -3714,7 +3714,13 @@ export class GameController extends Component {
 
         // 顶部左侧（与胶囊对齐）：仅保留「返回」与「设置」，尺寸统一与全局返回按钮一致（64×64）
         createGlobalBackButton('PlayBackBtn', this.playLayer, () => {
-            void this.settleBattleFailedIfNeeded(true).finally(() => this.navigateBack());
+            if (!this.session || this.session.finished || this.session.isTutorial) {
+                this.navigateBack();
+                return;
+            }
+            this.showQuitBattleConfirmModal(() => {
+                void this.settleBattleExitIfNeeded('abandoned').finally(() => this.navigateBack());
+            });
         }, 64).setPosition(-296, capsuleBarY);
         createIconButton(
             'PlaySettingsBtn',
@@ -3906,19 +3912,70 @@ export class GameController extends Component {
         });
     }
 
-    private async settleBattleFailedIfNeeded(showRefundToast = false): Promise<void> {
+    private getStageStaminaCost(mode: PlayMode, levelOrWave: number, isTutorial = false): number {
+        if (isTutorial || (mode === 'campaign' && levelOrWave === 0)) {
+            return 0;
+        }
+        if (mode === 'campaign') {
+            const freeMax = V2_STAMINA_RULES.freeMaxLevel ?? 3;
+            return levelOrWave <= freeMax && !GameState.instance.isLevelCleared(levelOrWave)
+                ? 0
+                : V2_STAMINA_RULES.levelCost;
+        }
+        return V2_STAMINA_RULES.levelCost;
+    }
+
+    private async settleBattleExitIfNeeded(exitResult: 'failed' | 'abandoned' = 'abandoned'): Promise<void> {
         const ses = this.session;
         if (!ses || ses.finished || !ses.sessionId || ses.isTutorial) return;
         ses.finished = true;
         try {
-            const res = await ApiClient.finishBattle({ sessionId: ses.sessionId, result: 'failed' });
+            await ApiClient.finishBattle({ sessionId: ses.sessionId, result: exitResult });
             await GameState.instance.refreshFromServer().catch(() => {});
-            if (showRefundToast && (res.staminaRefunded || 0) > 0) {
-                this.showToast(`挑战未完成，已温柔退还 ${res.staminaRefunded} 点能量`, 2.4);
-            }
         } catch {
             // 网络抖动不阻断退出
         }
+    }
+
+    private showQuitBattleConfirmModal(onConfirm: () => void): void {
+        const cost = this.session?.staminaCost ?? 0;
+        const panel = this.clearAndShowModal(520, 340, '退出本关', Colors.warning, () => this.closeModal());
+        const desc = cost > 0
+            ? `中途退出不会退回已消耗的 ${cost} 点能量，\n当前关卡进度不会保存，确认离开吗？`
+            : '确认退出当前关卡吗？\n当前关卡进度不会保存。';
+        createLabel('QuitConfirmDesc', panel, desc, 21, Colors.textSub, false, 456, 92, true).node.setPosition(0, 26);
+
+        createButton(
+            'QuitCancelBtn',
+            panel,
+            '继续挑战',
+            204,
+            64,
+            Colors.primary,
+            Colors.textMain,
+            22,
+            () => this.closeModal(),
+            '#FFD08A',
+            'btn_primary',
+            'play'
+        ).node.setPosition(-116, -92);
+
+        createButton(
+            'QuitConfirmBtn',
+            panel,
+            '确认退出',
+            204,
+            64,
+            Colors.slotEmpty,
+            Colors.textMain,
+            22,
+            () => {
+                this.closeModal();
+                onConfirm();
+            },
+            Colors.cardBorder,
+            'btn_disabled'
+        ).node.setPosition(116, -92);
     }
 
     private showStaminaRefillModal(): void {
@@ -4032,12 +4089,12 @@ export class GameController extends Component {
         createLabel(
             'StaminaRuleHint',
             panel,
-            `闯关消耗 ${V2_STAMINA_RULES.levelCost} 能量（第 1~${V2_STAMINA_RULES.freeMaxLevel} 关免费），失败退还 ${V2_STAMINA_RULES.failRefund} 能量`,
-            15,
+            `闯关消耗 ${V2_STAMINA_RULES.levelCost} 能量（第 1~${V2_STAMINA_RULES.freeMaxLevel} 关首通免费），重开、重复刷关及退出均不退能量`,
+            14,
             Colors.textSub,
             false,
-            480,
-            28
+            492,
+            32
         ).node.setPosition(0, -182);
     }
 
@@ -4842,13 +4899,11 @@ export class GameController extends Component {
                 const coresAwarded = settle?.coresAwarded ?? 0;
                 const panel = this.clearAndShowModal(
                     560,
-                    636,
+                    496,
                     `无尽第 ${ses.levelOrWave} 波通关！`,
                     Colors.purple,
                     () => this.navigateBack()
                 );
-
-                this.createVictoryThumbnail('WinEndlessThumb', panel, 144, 3, Colors.purple).setPosition(0, 158);
 
                 createLabel(
                     'WinEndlessDesc',
@@ -4860,30 +4915,30 @@ export class GameController extends Component {
                     480,
                     118,
                     true
-                ).node.setPosition(0, 12);
+                ).node.setPosition(0, 104);
 
                 createButton('NextWaveBtn', panel, `挑战第 ${ses.levelOrWave + 1} 波`, 340, 74, Colors.primary, Colors.textMain, 26, () => {
                     this.startEndlessWave(ses.levelOrWave + 1);
-                }, '#FFD08A', 'btn_primary', 'play').node.setPosition(0, -102);
+                }, '#FFD08A', 'btn_primary', 'play').node.setPosition(0, -14);
 
                 if (Platform.caps.share) {
                     createButton('WinEndlessShareBtn', panel, '分享战绩', 204, 60, Colors.success, Colors.textMain, 22, () => {
                         this.onShareClick('win');
-                    }, '#6EE7B7', 'btn_success', 'share').node.setPosition(-112, -186);
+                    }, '#6EE7B7', 'btn_success', 'share').node.setPosition(-112, -98);
 
                     createButton('BackHomeBtn', panel, '返回首页', 204, 60, Colors.slotEmpty, Colors.textMain, 22, () => {
                         this.showHome();
-                    }, Colors.cardBorder, 'btn_disabled', 'home').node.setPosition(112, -186);
+                    }, Colors.cardBorder, 'btn_disabled', 'home').node.setPosition(112, -98);
                 } else {
                     createButton('BackHomeBtn', panel, '返回首页', 240, 60, Colors.slotEmpty, Colors.textMain, 22, () => {
                         this.showHome();
-                    }, Colors.cardBorder, 'btn_disabled', 'home').node.setPosition(0, -186);
+                    }, Colors.cardBorder, 'btn_disabled', 'home').node.setPosition(0, -98);
                 }
 
                 if (Platform.caps.communityPost) {
                     this.createUnderlinedLinkButton('WinEndlessGameClubBtn', panel, Platform.caps.communityPostLabel, 200, 40, () => {
                         this.onGameClubClick('win');
-                    }).setPosition(0, -256);
+                    }).setPosition(0, -168);
                 }
                 return;
             }
@@ -4894,17 +4949,12 @@ export class GameController extends Component {
             const firstClearBonus = settle?.firstClearBonus ?? 0;
             const drops: Array<{ materialId: string; name: string; quantity: number }> = settle?.materialsDropped ?? [];
             const pityUpdates: Array<{ materialId: string; name: string; missCount: number; nextChance: number; guaranteedIn: number }> = settle?.pityUpdates ?? [];
-
-            const tier = stars === 3
-                ? { word: '完美', accent: '#FDE047', titleColor: '#FEF08A' }
-                : stars === 2
-                    ? { word: '破损', accent: '#38BDF8', titleColor: '#7DD3FC' }
-                    : { word: '残缺', accent: '#FB923C', titleColor: '#FDBA74' };
+            const hasDrops = drops.length > 0;
 
             const rewardLines: string[] = [
                 `晶核奖励：+${coresAwarded}${firstClearBonus > 0 ? `（含首通 +${firstClearBonus}）` : ''}${settle?.overclockApplied ? ' · 超频+20%' : ''}`,
             ];
-            if (drops.length > 0) {
+            if (hasDrops) {
                 rewardLines.push(`掉落材料：${drops.map((d) => `${d.name}×${d.quantity}`).join('、')}`);
             } else if (pityUpdates.length > 0) {
                 const p = pityUpdates[0];
@@ -4914,7 +4964,7 @@ export class GameController extends Component {
                 rewardLines.push('已解锁【无尽裂隙】高难模式！');
             }
 
-            const panelH = 708;
+            const panelH = hasDrops ? 688 : 516;
             const panel = this.clearAndShowModal(
                 560,
                 panelH,
@@ -4923,62 +4973,84 @@ export class GameController extends Component {
                 () => this.navigateBack()
             );
 
-            createLabel('WinStars', panel, starStr, 46, Colors.warning, true, 400, 56).node.setPosition(0, 242);
-            this.createVictoryThumbnail('WinThumb', panel, 148, stars, tier.accent).setPosition(0, 130);
-            createLabel(
-                'WinCollectTitle',
-                panel,
-                `收集到${tier.word}的「${ses.patternName}」`,
-                24,
-                tier.titleColor,
-                true,
-                496,
-                38
-            ).node.setPosition(0, 22);
+            if (hasDrops) {
+                createLabel('WinStars', panel, starStr, 46, Colors.warning, true, 400, 56).node.setPosition(0, 232);
+                const pattern = getCampaignLevel(ses.levelOrWave);
+                this.createVictoryThumbnail('WinThumb', panel, 148, pattern).setPosition(0, 120);
+                createLabel(
+                    'WinCollectTitle',
+                    panel,
+                    `获得「${ses.patternName}」掉落物品`,
+                    23,
+                    '#FEF08A',
+                    true,
+                    496,
+                    38
+                ).node.setPosition(0, 14);
 
-            const detailLb = createLabel(
-                'WinDetail',
-                panel,
-                rewardLines.join('\n'),
-                17,
-                Colors.textSub,
-                false,
-                504,
-                92,
-                true
-            );
-            detailLb.lineHeight = 27;
-            detailLb.node.setPosition(0, -42);
+                const detailLb = createLabel(
+                    'WinDetail',
+                    panel,
+                    rewardLines.join('\n'),
+                    17,
+                    Colors.textSub,
+                    false,
+                    504,
+                    92,
+                    true
+                );
+                detailLb.lineHeight = 27;
+                detailLb.node.setPosition(0, -48);
+            } else {
+                createLabel('WinStars', panel, starStr, 46, Colors.warning, true, 400, 56).node.setPosition(0, 158);
+                const detailLb = createLabel(
+                    'WinDetail',
+                    panel,
+                    rewardLines.join('\n'),
+                    18,
+                    Colors.textSub,
+                    false,
+                    504,
+                    104,
+                    true
+                );
+                detailLb.lineHeight = 29;
+                detailLb.node.setPosition(0, 62);
+            }
+
+            const nextBtnY = hasDrops ? -144 : -42;
+            const actionRowY = hasDrops ? -222 : -124;
+            const clubY = hasDrops ? -288 : -190;
 
             const hasNext = ses.levelOrWave < TOTAL_CAMPAIGN_LEVELS;
             if (hasNext) {
                 createButton('NextLvBtn', panel, `第 ${ses.levelOrWave + 1} 关`, 340, 72, Colors.primary, Colors.textMain, 26, () => {
                     this.startCampaignLevel(ses.levelOrWave + 1);
-                }, '#FFD08A', 'btn_primary', 'play').node.setPosition(0, -142);
+                }, '#FFD08A', 'btn_primary', 'play').node.setPosition(0, nextBtnY);
             } else {
                 createButton('AllClearBtn', panel, '进入无尽裂隙', 340, 72, Colors.purple, Colors.textMain, 26, () => {
                     this.startEndlessWave(gs.save.endlessCurrentWave);
-                }, '#E9D5FF', 'btn_purple', 'infinity').node.setPosition(0, -142);
+                }, '#E9D5FF', 'btn_purple', 'infinity').node.setPosition(0, nextBtnY);
             }
 
             if (Platform.caps.share) {
                 createButton('WinShareBtn', panel, '分享战绩', 204, 58, Colors.success, Colors.textMain, 21, () => {
                     this.onShareClick('win');
-                }, '#6EE7B7', 'btn_success', 'share').node.setPosition(-112, -222);
+                }, '#6EE7B7', 'btn_success', 'share').node.setPosition(-112, actionRowY);
 
                 createButton('WinHomeBtn', panel, '返回首页', 204, 58, Colors.slotEmpty, Colors.textMain, 21, () => {
                     this.showHome();
-                }, Colors.cardBorder, 'btn_disabled', 'home').node.setPosition(112, -222);
+                }, Colors.cardBorder, 'btn_disabled', 'home').node.setPosition(112, actionRowY);
             } else {
                 createButton('WinHomeBtn', panel, '返回首页', 240, 58, Colors.slotEmpty, Colors.textMain, 21, () => {
                     this.showHome();
-                }, Colors.cardBorder, 'btn_disabled', 'home').node.setPosition(0, -222);
+                }, Colors.cardBorder, 'btn_disabled', 'home').node.setPosition(0, actionRowY);
             }
 
             if (Platform.caps.communityPost) {
                 this.createUnderlinedLinkButton('WinGameClubBtn', panel, Platform.caps.communityPostLabel, 200, 40, () => {
                     this.onGameClubClick('win');
-                }).setPosition(0, -290);
+                }).setPosition(0, clubY);
             }
         };
 
@@ -4986,100 +5058,70 @@ export class GameController extends Component {
     }
 
     /**
-     * 绘制通关弹窗里的本关像素画缩略图（直接读取当前棋盘数据，兼容闯关与无尽；按星级叠加完美光晕 / 破损裂纹 / 残缺效果）
+     * 绘制通关弹窗里的本关像素画缩略图（与关卡列表 WorldMapView.drawPixelArt 已通关节点完全一致：剔除主导背景字符，仅绘纯净前景像素）
      */
     private createVictoryThumbnail(
         name: string,
         parent: Node,
         frameSize: number,
-        stars: number,
-        accentHex: string
+        pattern: PixelArtLevelDef
     ): Node {
         const node = createUINode(name, parent, frameSize + 24, frameSize + 24);
         const g = node.addComponent(Graphics);
         const half = frameSize / 2;
-        const ac = new Color().fromHEX(accentHex);
+        const gold = new Color().fromHEX('#FBBF24');
 
-        // 外圈微光底晕（3 星更醒目）
-        g.fillColor = new Color(ac.r, ac.g, ac.b, stars === 3 ? 42 : 24);
-        g.roundRect(-half - 8, -half - 8, frameSize + 16, frameSize + 16, 18);
+        // 柔和金晕底框（与已通关关卡节点同风格）
+        g.fillColor = new Color(gold.r, gold.g, gold.b, 38);
+        g.roundRect(-half - 7, -half - 7, frameSize + 14, frameSize + 14, 18);
         g.fill();
 
-        // 深色展柜背板
-        g.fillColor = new Color(9, 14, 30, 248);
+        // 深蓝展框底板
+        g.fillColor = new Color().fromHEX('#1E3A5FF0');
         g.roundRect(-half, -half, frameSize, frameSize, 14);
         g.fill();
 
-        const rows = Math.max(1, this.board.rows);
-        const cols = Math.max(1, this.board.cols);
-        const artSize = frameSize - 22;
-        const pxW = artSize / cols;
-        const pxH = artSize / rows;
-        const startX = -artSize / 2;
-        const topY = artSize / 2;
-
-        for (const cell of this.board.cells) {
-            // 1 星残缺效果：右上角/左下角少量边角像素呈缺失半透明态，呼应文案
-            const isMissingCorner =
-                stars === 1 &&
-                ((cell.row + cell.col <= 2 && (cell.row * 7 + cell.col * 13) % 3 !== 0) ||
-                    (cell.row >= rows - 3 && cell.col >= cols - 3 && (cell.row + cell.col) % 2 === 0));
-            if (isMissingCorner) {
-                g.fillColor = new Color(18, 28, 54, 110);
-            } else {
-                const cc = new Color().fromHEX(cell.colorHex || '#38BDF8');
-                if (stars === 1) {
-                    // 略微降饱和暗化，体现残缺感
-                    cc.r = Math.round(cc.r * 0.86);
-                    cc.g = Math.round(cc.g * 0.86);
-                    cc.b = Math.round(cc.b * 0.88);
+        // 统计四条外边界出现最多的主导背景字符并跳过（与 WorldMapView.drawPixelArt 一致）
+        const rows = pattern.grid.length;
+        const cols = pattern.grid[0].length;
+        const counts = new Map<string, number>();
+        for (let r = 0; r < rows; r++) {
+            for (let c = 0; c < cols; c++) {
+                if (r === 0 || r === rows - 1 || c === 0 || c === cols - 1) {
+                    const ch = pattern.grid[r][c];
+                    counts.set(ch, (counts.get(ch) || 0) + 1);
                 }
-                g.fillColor = cc;
             }
-            g.rect(startX + cell.col * pxW, topY - (cell.row + 1) * pxH, pxW + 0.35, pxH + 0.35);
-            g.fill();
         }
-
-        // 2 星破损 / 1 星残缺：叠加克制的裂纹细线，不遮挡图案主体
-        if (stars <= 2) {
-            g.strokeColor = new Color(8, 12, 26, stars === 1 ? 215 : 175);
-            g.lineWidth = stars === 1 ? 2.6 : 2;
-            g.lineCap = Graphics.LineCap.ROUND;
-            g.lineJoin = Graphics.LineJoin.ROUND;
-            g.moveTo(half - 44, half - 4);
-            g.lineTo(half - 34, half - 22);
-            g.lineTo(half - 20, half - 28);
-            g.lineTo(half - 10, half - 46);
-            g.stroke();
-            if (stars === 1) {
-                g.moveTo(-half + 10, -half + 44);
-                g.lineTo(-half + 26, -half + 30);
-                g.lineTo(-half + 34, -half + 12);
-                g.stroke();
+        let bgSym = '';
+        let maxCnt = -1;
+        counts.forEach((cnt, ch) => {
+            if (cnt > maxCnt) {
+                maxCnt = cnt;
+                bgSym = ch;
             }
-        } else {
-            // 3 星完美：四角星光点缀
-            const drawSpark = (sx: number, sy: number, r: number): void => {
-                g.fillColor = new Color(254, 240, 138, 245);
-                g.moveTo(sx, sy + r);
-                g.lineTo(sx + r * 0.28, sy + r * 0.28);
-                g.lineTo(sx + r, sy);
-                g.lineTo(sx + r * 0.28, sy - r * 0.28);
-                g.lineTo(sx, sy - r);
-                g.lineTo(sx - r * 0.28, sy - r * 0.28);
-                g.lineTo(sx - r, sy);
-                g.lineTo(sx - r * 0.28, sy + r * 0.28);
-                g.close();
+        });
+
+        const artSize = frameSize - 26;
+        const cell = artSize / Math.max(rows, cols);
+        const x0 = -artSize / 2;
+        const y0 = artSize / 2;
+        const pad = 0.25;
+
+        for (let r = 0; r < rows; r++) {
+            const rowStr = pattern.grid[r];
+            for (let c = 0; c < cols; c++) {
+                const ch = rowStr[c];
+                if (ch === bgSym) continue;
+                g.fillColor = new Color().fromHEX(pattern.palette[ch] || '#FFFFFF');
+                g.rect(x0 + c * cell, y0 - (r + 1) * cell, cell + pad, cell + pad);
                 g.fill();
-            };
-            drawSpark(-half + 6, half - 6, 9);
-            drawSpark(half - 6, half - 10, 7);
-            drawSpark(half - 8, -half + 8, 8);
+            }
         }
 
-        // 外边框
-        g.strokeColor = ac;
-        g.lineWidth = stars === 3 ? 3 : 2.4;
+        // 金色圆角边框
+        g.strokeColor = gold;
+        g.lineWidth = 3;
         g.roundRect(-half, -half, frameSize, frameSize, 14);
         g.stroke();
 
@@ -5227,34 +5269,36 @@ export class GameController extends Component {
             'revive'
         ).node.setPosition(0, -8);
 
+        const restartCost = this.session
+            ? this.getStageStaminaCost(this.session.mode, this.session.levelOrWave, Boolean(this.session.isTutorial))
+            : 0;
+        const restartBtnText = restartCost > 0 ? `重开本关(-${restartCost}能量)` : '重开本关';
+        const restartBtnFont = restartCost > 0 ? 16 : 20;
+        const onRestartClick = (): void => {
+            if (!this.session) return;
+            const mode = this.session.mode;
+            const lv = this.session.levelOrWave;
+            if (restartCost > 0 && GameState.instance.getLiveStamina() < restartCost) {
+                this.showStaminaRefillModal();
+                return;
+            }
+            void this.settleBattleExitIfNeeded('failed').finally(() => {
+                if (mode === 'endless') {
+                    this.startEndlessWave(lv);
+                } else {
+                    this.startCampaignLevel(lv);
+                }
+            });
+        };
+
         if (Platform.caps.share) {
             createButton('FailShareBtn', panel, '分享求助', 204, 60, '#18305E', Colors.textMain, 20, () => {
                 this.onShareClick('fail');
             }, Colors.secondary, 'btn_secondary', 'share').node.setPosition(-112, -108);
 
-            createButton('GiveUpBtn', panel, '重开本关', 204, 60, Colors.slotEmpty, Colors.textMain, 20, () => {
-                const mode = this.session!.mode;
-                const lv = this.session!.levelOrWave;
-                void this.settleBattleFailedIfNeeded(true).finally(() => {
-                    if (mode === 'endless') {
-                        this.startEndlessWave(lv);
-                    } else {
-                        this.startCampaignLevel(lv);
-                    }
-                });
-            }, Colors.cardBorder, 'btn_disabled', 'replay').node.setPosition(112, -108);
+            createButton('GiveUpBtn', panel, restartBtnText, 204, 60, Colors.slotEmpty, Colors.textMain, restartBtnFont, onRestartClick, Colors.cardBorder, 'btn_disabled', 'replay').node.setPosition(112, -108);
         } else {
-            createButton('GiveUpBtn', panel, '重开本关', 240, 60, Colors.slotEmpty, Colors.textMain, 20, () => {
-                const mode = this.session!.mode;
-                const lv = this.session!.levelOrWave;
-                void this.settleBattleFailedIfNeeded(true).finally(() => {
-                    if (mode === 'endless') {
-                        this.startEndlessWave(lv);
-                    } else {
-                        this.startCampaignLevel(lv);
-                    }
-                });
-            }, Colors.cardBorder, 'btn_disabled', 'replay').node.setPosition(0, -108);
+            createButton('GiveUpBtn', panel, restartBtnText, 260, 60, Colors.slotEmpty, Colors.textMain, restartBtnFont, onRestartClick, Colors.cardBorder, 'btn_disabled', 'replay').node.setPosition(0, -108);
         }
 
         if (Platform.caps.communityPost) {
@@ -5440,7 +5484,13 @@ export class GameController extends Component {
                     btnFont,
                     () => {
                         this.closeModal();
-                        void this.settleBattleFailedIfNeeded(true).finally(() => this.navigateHome());
+                        if (!this.session || this.session.finished || this.session.isTutorial) {
+                            this.navigateHome();
+                            return;
+                        }
+                        this.showQuitBattleConfirmModal(() => {
+                            void this.settleBattleExitIfNeeded('abandoned').finally(() => this.navigateHome());
+                        });
                     },
                     Colors.secondary,
                     'btn_secondary',
@@ -5448,22 +5498,40 @@ export class GameController extends Component {
                 ).node.setPosition(-168, -172);
             }
 
+            const restartCost = this.getStageStaminaCost(
+                this.session.mode,
+                this.session.levelOrWave,
+                Boolean(this.session.isTutorial)
+            );
+            const restartLabel = restartCost > 0
+                ? (btnW >= 200 ? `重开本关(-${restartCost}能量)` : `重开(-${restartCost}能量)`)
+                : '重开本关';
+            const restartFont = restartCost > 0 ? (btnW >= 200 ? 17 : 15) : btnFont;
+
             createButton(
                 'SettingsRestartBtn',
                 panel,
-                '重开本关',
+                restartLabel,
                 btnW,
                 btnH,
                 '#18305E',
                 Colors.textMain,
-                btnFont,
+                restartFont,
                 () => {
                     if (!this.session) return;
-                    if (this.session.mode === 'endless') {
-                        this.startEndlessWave(this.session.levelOrWave);
-                    } else {
-                        this.startCampaignLevel(this.session.levelOrWave);
+                    const mode = this.session.mode;
+                    const lv = this.session.levelOrWave;
+                    if (restartCost > 0 && GameState.instance.getLiveStamina() < restartCost) {
+                        this.showStaminaRefillModal();
+                        return;
                     }
+                    void this.settleBattleExitIfNeeded('abandoned').finally(() => {
+                        if (mode === 'endless') {
+                            this.startEndlessWave(lv);
+                        } else {
+                            this.startCampaignLevel(lv);
+                        }
+                    });
                 },
                 Colors.secondary,
                 'btn_secondary',
