@@ -25,6 +25,12 @@ import { BattleSettleGate } from '../core/BattleSettleGate';
 import { AudioManager } from '../core/AudioManager';
 import type { BaseGuideAction, BaseRequirementEvaluation } from '../core/BaseRequirementHelper';
 import { BundleLoader } from '../core/BundleLoader';
+import {
+    getNextOverclockSpeed,
+    getSpeedIconKey,
+    resolveLockedSlotBadgeState,
+    resolvePropBadgeState,
+} from '../core/GameplayHudHelper';
 import { GameState, InventoryPropKey, ServerEndlessNodeStage } from '../core/GameState';
 import { NavigationRouter, type RouteEntry } from '../core/NavigationRouter';
 import { ApiClient, ApiError } from '../net/ApiClient';
@@ -73,7 +79,7 @@ import { MissionPageView, MissionSubTab } from '../ui/MissionPageView';
 import { WarehousePageView, WarehouseSubTab } from '../ui/WarehousePageView';
 import { drawUIIcon, UIIconType } from '../ui/UIIcons';
 import { UIKit, UISkinKey } from '../ui/UIKit';
-import { GameplayVisualView } from './GameplayVisualView';
+import { GameplayVisualView, type RightPropBtnHandle } from './GameplayVisualView';
 import { TransportBoard } from './TransportBoard';
 
 const { ccclass } = _decorator;
@@ -275,13 +281,12 @@ export class GameController extends Component {
     private playSubLabel!: Label;
     private playHintLabel!: Label;
     private playHintTimer = 0;
-    private speedBtnLabel!: Label;
-    private speedBtnIconGfx: Graphics | null = null;
     private speedPropNode: Node | null = null;
+    private speedBtnHandle: RightPropBtnHandle | null = null;
     private overclockActiveRing: Graphics | null = null;
     private overclockRequestPending = false;
     private undoBtnNode!: Node;
-    private undoBadgeLabel!: Label;
+    private undoBtnHandle: RightPropBtnHandle | null = null;
     private magnetActiveRing!: Graphics;
     private tutorialPointerNode!: Node;
     private tutorialTipLabel!: Label;
@@ -293,7 +298,7 @@ export class GameController extends Component {
     private queueSubLabels: Label[][] = [];
     private queueDepthLabels: Label[] = [];
     private queueHitButtons: Node[] = [];
-    private propButtons: Partial<Record<PropType, { node: Node; badgeLabel: Label }>> = {};
+    private propButtons: Partial<Record<PropType, RightPropBtnHandle>> = {};
 
     private board = new TransportBoard();
     private session: PlaySession | null = null;
@@ -4131,7 +4136,7 @@ export class GameController extends Component {
             () => this.onUseUndo()
         );
         this.undoBtnNode = undoBtn.node;
-        this.undoBadgeLabel = undoBtn.badgeLabel;
+        this.undoBtnHandle = undoBtn;
 
         const shuffleBtn = this.gameplayView.createRightPropButton(
             this.playLayer,
@@ -4142,7 +4147,7 @@ export class GameController extends Component {
             propY,
             () => this.onUseProp('shuffle')
         );
-        this.propButtons.shuffle = { node: shuffleBtn.node, badgeLabel: shuffleBtn.badgeLabel };
+        this.propButtons.shuffle = shuffleBtn;
 
         const expandBtn = this.gameplayView.createRightPropButton(
             this.playLayer,
@@ -4153,7 +4158,7 @@ export class GameController extends Component {
             propY,
             () => this.onUseProp('extra_slot')
         );
-        this.propButtons.extra_slot = { node: expandBtn.node, badgeLabel: expandBtn.badgeLabel };
+        this.propButtons.extra_slot = expandBtn;
 
         const magnetBtn = this.gameplayView.createRightPropButton(
             this.playLayer,
@@ -4164,20 +4169,20 @@ export class GameController extends Component {
             propY,
             () => this.onUseProp('magnet')
         );
-        this.propButtons.magnet = { node: magnetBtn.node, badgeLabel: magnetBtn.badgeLabel };
+        this.propButtons.magnet = magnetBtn;
         this.magnetActiveRing = magnetBtn.ringGfx;
 
         const speedPropBtn = this.gameplayView.createRightPropButton(
             this.playLayer,
             'SpeedPropBtn',
-            'icon_prop_speed',
+            'icon_prop_speed_1x',
             '超频',
             propXs[4],
             propY,
             () => this.onUseOverclock()
         );
         this.speedPropNode = speedPropBtn.node;
-        this.speedBtnLabel = speedPropBtn.badgeLabel;
+        this.speedBtnHandle = speedPropBtn;
         this.overclockActiveRing = speedPropBtn.ringGfx;
         this.refreshSpeedButton();
 
@@ -4663,7 +4668,7 @@ export class GameController extends Component {
         };
 
         this.overclockRequestPending = false;
-        this.speedMultiplier = this.session.overclockActive ? 3 : 1;
+        this.speedMultiplier = this.session.overclockActive ? 2 : 1;
         this.board.setOverclockEarlyRelease(this.session.overclockActive);
         if (this.session.overclockActive) {
             this.showToast('超频模块已激活：3× 极速 · 派空即释槽 · 晶核/掉率 +20%', 2.4);
@@ -4829,7 +4834,11 @@ export class GameController extends Component {
         if (!this.session || this.session.finished || this.session.isTutorial || this.modalLayer.active) return;
         if (this.overclockRequestPending) return;
         if (this.session.overclockActive) {
-            this.showToast('超频生效中：3× 极速 · 派空即释槽 · 晶核/掉率 +20%');
+            this.speedMultiplier = getNextOverclockSpeed(this.speedMultiplier);
+            AudioManager.playClick();
+            Platform.feedback.vibrate('light');
+            this.setPlayHint(`已切换至 ${this.speedMultiplier}× 速（超频增益持续生效）`, 2.0);
+            this.refreshSpeedButton();
             return;
         }
         if (!this.session.sessionId) {
@@ -4847,12 +4856,12 @@ export class GameController extends Component {
             this.session.overclockActive = true;
             this.session.usedPropCount += 1;
             this.session.stuckShown = false;
-            this.speedMultiplier = 3;
+            this.speedMultiplier = 2;
             this.board.setOverclockEarlyRelease(true);
             AudioManager.playProp();
             Platform.feedback.vibrate('light');
-            this.setPlayHint('超频已开启：3× 极速 · 派空即释槽 · 晶核/掉率 +20%', 3.0);
-            this.showToast(`${prefix} · 超频已开启（3× 极速 · 派空即释槽）`, 2.4);
+            this.setPlayHint('超频已开启：2× 速 · 再点可切 3× / 1×（派空即释槽）', 3.0);
+            this.showToast(`${prefix} · 超频已开启（2× 速 · 再点切 3× / 1×）`, 2.4);
             this.refreshPropLabels();
             this.redrawPlayScene();
         };
@@ -4910,10 +4919,6 @@ export class GameController extends Component {
 
     private refreshSpeedButton(): void {
         const active = Boolean(this.session?.overclockActive);
-        if (this.speedBtnIconGfx) {
-            const iconKey: UIIconType = active ? 'speed_3' : 'speed_1';
-            drawUIIcon(this.speedBtnIconGfx, iconKey, 46, '#FDE047');
-        }
         if (this.overclockActiveRing) {
             this.overclockActiveRing.clear();
             if (active && this.gameplayView) {
@@ -4925,15 +4930,13 @@ export class GameController extends Component {
                 this.overclockActiveRing.stroke();
             }
         }
-        if (this.speedBtnLabel) {
-            if (active) {
-                this.speedBtnLabel.string = '3×';
-                this.speedBtnLabel.color = new Color().fromHEX('#FDE047');
-            } else {
-                const cnt = GameState.instance.getBoosterCount('booster_overclock');
-                this.speedBtnLabel.string = cnt > 0 ? `${cnt}` : '+';
-                this.speedBtnLabel.color = new Color().fromHEX(cnt > 0 ? '#FFFFFF' : '#FEF08A');
-            }
+        if (this.speedBtnHandle && this.gameplayView) {
+            this.gameplayView.setPropIcon(this.speedBtnHandle, getSpeedIconKey(this.speedMultiplier));
+            const cnt = GameState.instance.getBoosterCount('booster_overclock');
+            this.gameplayView.setPropBadge(
+                this.speedBtnHandle,
+                resolvePropBadgeState('overclock', { count: cnt })
+            );
         }
     }
 
@@ -4991,39 +4994,63 @@ export class GameController extends Component {
         if (this.magnetSelectMode) {
             this.setMagnetSelectMode(false);
         }
-        let usedStock = false;
-        if (this.board.undoRemaining <= 0) {
-            if (GameState.instance.consumeProp('undo')) {
-                this.board.undoRemaining += 1;
-                usedStock = true;
-            } else {
-                const msg = '本局回溯次数已用完，可在首页【补给】领取';
-                this.setPlayHint(msg);
-                this.showToast(msg);
-                return;
-            }
-        }
+        // 先校验是否真的存在可撤销操作，避免无谓消耗库存或观看视频广告
         if (!this.board.canUndo()) {
-            if (usedStock) {
-                this.board.undoRemaining = Math.max(0, this.board.undoRemaining - 1);
-                GameState.instance.addProp('undo', 1);
-            }
             const msg = '还没有可撤销的操作';
             this.setPlayHint(msg);
             this.showToast(msg);
             return;
         }
-        if (this.board.useUndo()) {
-            this.gameplayView?.clearAnimations();
-            this.session.stuckShown = false;
-            AudioManager.playProp();
-            Platform.feedback.vibrate('light');
-            const avail = this.board.undoRemaining + GameState.instance.getPropCount('undo');
-            this.setPlayHint(`已回溯上一步（可用 ${avail} 次）`);
-            this.showToast(usedStock ? '消耗库存 · 已回溯上一步' : '已回溯上一步');
-            this.refreshPropLabels();
-            this.redrawPlayScene();
+
+        const execUndo = (prefix: string): void => {
+            if (!this.session || this.session.finished || !this.board.canUndo()) return;
+            if (this.board.useUndo()) {
+                this.gameplayView?.clearAnimations();
+                this.session.stuckShown = false;
+                AudioManager.playProp();
+                Platform.feedback.vibrate('light');
+                const avail = this.board.undoRemaining + GameState.instance.getPropCount('undo');
+                this.setPlayHint(`已回溯上一步（可用 ${avail} 次）`);
+                this.showToast(prefix ? `${prefix} · 已回溯上一步` : '已回溯上一步');
+                this.refreshPropLabels();
+                this.redrawPlayScene();
+            }
+        };
+
+        if (this.board.undoRemaining > 0) {
+            execUndo('');
+            return;
         }
+
+        if (GameState.instance.consumeProp('undo')) {
+            this.board.undoRemaining += 1;
+            execUndo('消耗库存');
+            return;
+        }
+
+        const quota = GameState.instance.checkAdQuota('prop_undo');
+        if (!quota.ok) {
+            this.showToast(quota.message || '今日回溯广告次数已用完');
+            return;
+        }
+        AdService.showRewardedAd(
+            'prop_undo',
+            () => {
+                if (!this.session || this.session.finished || !this.board.canUndo()) return;
+                this.board.undoRemaining += 1;
+                execUndo(AdService.mockMode ? '免费领取' : '广告奖励');
+                void ApiClient.claimAdReward({
+                    adScene: 'prop_undo',
+                    requestId: ApiClient.genRequestId('ad_undo'),
+                    consumeImmediately: true,
+                }).then(() => GameState.instance.refreshFromServer()).then(() => {
+                    this.refreshPropLabels();
+                }).catch(() => {});
+            },
+            (reason) => {
+                if (reason) this.showToast(reason);
+            }
+        );
     }
 
     private onUseProp(prop: PropType): void {
@@ -5122,30 +5149,32 @@ export class GameController extends Component {
 
     private refreshPropLabels(): void {
         const gs = GameState.instance;
-        const undoTotal = this.board.undoRemaining + gs.getPropCount('undo');
-        if (this.undoBadgeLabel) {
-            this.undoBadgeLabel.string = `${undoTotal}`;
-            this.undoBadgeLabel.color = new Color().fromHEX(undoTotal > 0 ? '#FFFFFF' : '#E2E8F0');
+        const gv = this.gameplayView;
+        if (gv && this.undoBtnHandle) {
+            const undoTotal = this.board.undoRemaining + gs.getPropCount('undo');
+            gv.setPropBadge(this.undoBtnHandle, resolvePropBadgeState('undo', { count: undoTotal }));
         }
-        const shufCount = gs.getPropCount('shuffle');
-        if (this.propButtons.shuffle) {
-            this.propButtons.shuffle.badgeLabel.string = shufCount > 0 ? `${shufCount}` : '+';
-            this.propButtons.shuffle.badgeLabel.color = new Color().fromHEX(shufCount > 0 ? '#FFFFFF' : '#FEF08A');
+        if (gv && this.propButtons.shuffle) {
+            const shufCount = gs.getPropCount('shuffle');
+            gv.setPropBadge(this.propButtons.shuffle, resolvePropBadgeState('shuffle', { count: shufCount }));
         }
-        const extraCount = gs.getPropCount('extra_slot');
-        if (this.propButtons.extra_slot) {
+        if (gv && this.propButtons.extra_slot) {
+            const extraCount = gs.getPropCount('extra_slot');
             const isMax = this.board.maxSlots >= MAX_DOCK_SLOTS;
-            this.propButtons.extra_slot.badgeLabel.string = isMax ? '满' : extraCount > 0 ? `${extraCount}` : '+';
-            this.propButtons.extra_slot.badgeLabel.color = new Color().fromHEX(
-                isMax ? '#CBD5E1' : extraCount > 0 ? '#FFFFFF' : '#FEF08A'
+            gv.setPropBadge(
+                this.propButtons.extra_slot,
+                resolvePropBadgeState('extra_slot', { count: extraCount, isMaxSlots: isMax })
             );
         }
         this.refreshSpeedButton();
-        const magCount = gs.getPropCount('magnet');
-        if (this.propButtons.magnet) {
-            this.propButtons.magnet.badgeLabel.string = this.magnetSelectMode ? '×' : magCount > 0 ? `${magCount}` : '+';
-            this.propButtons.magnet.badgeLabel.color = new Color().fromHEX(
-                this.magnetSelectMode ? '#FEF08A' : magCount > 0 ? '#FFFFFF' : '#FEF08A'
+        if (gv && this.propButtons.magnet) {
+            const magCount = gs.getPropCount('magnet');
+            gv.setPropBadge(
+                this.propButtons.magnet,
+                resolvePropBadgeState('magnet', {
+                    count: magCount,
+                    magnetSelectMode: this.magnetSelectMode,
+                })
             );
         }
     }
@@ -5192,11 +5221,26 @@ export class GameController extends Component {
             const pos = this.board.getSlotWorldPos(i, this.dockY);
 
             if (i >= this.board.maxSlots) {
-                lb.node.active = !isTutorial;
-                lb.fontSize = 14;
-                lb.node.setPosition(pos.x, pos.y - 22);
-                lb.string = extraStock > 0 ? '解锁' : '广告解锁';
-                lb.color = new Color().fromHEX(extraStock > 0 ? '#E9D5FF' : '#FDE047');
+                const lBadge = resolveLockedSlotBadgeState(extraStock, isTutorial);
+                if (lBadge.visible) {
+                    const bx = pos.x + slotW / 2 - 12;
+                    const by = pos.y + 38 - 12;
+                    this.dockQueueGraphics.fillColor = new Color(249, 115, 22, 255);
+                    this.dockQueueGraphics.circle(bx, by, 13);
+                    this.dockQueueGraphics.fill();
+                    this.dockQueueGraphics.strokeColor = new Color(255, 255, 255, 235);
+                    this.dockQueueGraphics.lineWidth = 2;
+                    this.dockQueueGraphics.circle(bx, by, 13);
+                    this.dockQueueGraphics.stroke();
+
+                    lb.node.active = true;
+                    lb.fontSize = lBadge.mode === 'video' ? 14 : 16;
+                    lb.node.setPosition(bx, by);
+                    lb.string = lBadge.mode === 'video' ? '▶' : lBadge.text;
+                    lb.color = new Color(255, 255, 255, 255);
+                } else {
+                    lb.node.active = false;
+                }
 
                 if (hit) {
                     const tf = hit.getComponent(UITransform);

@@ -11,6 +11,7 @@ import {
 } from 'cc';
 import { AudioManager } from '../core/AudioManager';
 import { BundleLoader } from '../core/BundleLoader';
+import { resolveLockedSlotBadgeState, type HudBadgeState } from '../core/GameplayHudHelper';
 import { MAX_DOCK_SLOTS } from '../data/GameTypes';
 import { Colors } from '../ui/Theme';
 import { createLabel, createUINode } from '../ui/UIHelper';
@@ -36,7 +37,10 @@ export type GameplayUIKey =
     | 'icon_prop_shuffle'
     | 'icon_prop_expand'
     | 'icon_prop_magnet'
-    | 'icon_prop_speed';
+    | 'icon_prop_speed'
+    | 'icon_prop_speed_1x'
+    | 'icon_prop_speed_2x'
+    | 'icon_prop_speed_3x';
 
 const GAMEPLAY_UI_KEYS: GameplayUIKey[] = [
     'board_ship_composite',
@@ -58,6 +62,9 @@ const GAMEPLAY_UI_KEYS: GameplayUIKey[] = [
     'icon_prop_expand',
     'icon_prop_magnet',
     'icon_prop_speed',
+    'icon_prop_speed_1x',
+    'icon_prop_speed_2x',
+    'icon_prop_speed_3x',
 ];
 
 const SLICED_INSETS: Partial<Record<GameplayUIKey, [number, number, number, number]>> = {
@@ -144,6 +151,10 @@ interface SlotView {
     glowSprite: Sprite;
     robot: DualRobotNode;
     lockSprite: Sprite;
+    lockBadgeNode: Node;
+    lockBadgeSprite: Sprite;
+    lockBadgeLabel: Label;
+    lockBadgeVideoGfx: Graphics;
     ringGfx: Graphics;
     label: Label;
     button: Button;
@@ -195,9 +206,28 @@ interface JumpPoolNode {
 
 export interface RightPropBtnHandle {
     node: Node;
+    badgeNode: Node;
     badgeLabel: Label;
+    badgeVideoGfx: Graphics;
     ringGfx: Graphics;
     iconSprite: Sprite;
+}
+
+function drawBadgePlayTriangle(g: Graphics, size: number, colorHex = '#FFFFFF'): void {
+    g.clear();
+    const s = size * 0.5;
+    const col = safeColor(colorHex);
+    const ox = size * 0.08; // 视觉居中微右偏
+    g.fillColor = col;
+    g.strokeColor = new Color(124, 45, 18, 220);
+    g.lineWidth = 1.6;
+    g.lineJoin = Graphics.LineJoin.ROUND;
+    g.moveTo(-s * 0.62 + ox, s * 0.78);
+    g.lineTo(s * 0.82 + ox, 0);
+    g.lineTo(-s * 0.62 + ox, -s * 0.78);
+    g.close();
+    g.fill();
+    g.stroke();
 }
 
 function safeColor(hex: string): Color {
@@ -659,9 +689,9 @@ export class GameplayVisualView {
         );
         titleLbl.node.setPosition(Math.round(w * 0.16), 0);
 
-        const badgeSz = 26;
+        const badgeSz = 36;
         const badgeNode = createUINode(`${name}_Badge`, node, badgeSz, badgeSz);
-        badgeNode.setPosition(w / 2 - 10, h / 2 - 8);
+        badgeNode.setPosition(w / 2 - 8, h / 2 - 6);
         const badgeSprite = badgeNode.addComponent(Sprite);
         badgeSprite.sizeMode = Sprite.SizeMode.CUSTOM;
         const badgeSf = this.frames.get('prop_badge_orange');
@@ -672,13 +702,21 @@ export class GameplayVisualView {
             `${name}_Count`,
             badgeNode,
             '',
-            13,
+            22,
             '#FFFFFF',
             true,
-            badgeSz,
+            badgeSz + 6,
             badgeSz
         );
         UIKit.bindFont(badgeLabel, 'rajdhani_bold');
+        badgeLabel.enableOutline = true;
+        badgeLabel.outlineColor = new Color(124, 45, 18, 235);
+        badgeLabel.outlineWidth = 2.2;
+
+        const badgeVideoNode = createUINode(`${name}_Video`, badgeNode, badgeSz, badgeSz);
+        const badgeVideoGfx = badgeVideoNode.addComponent(Graphics);
+        drawBadgePlayTriangle(badgeVideoGfx, 16);
+        badgeVideoNode.active = false;
 
         const btn = node.addComponent(Button);
         btn.transition = Button.Transition.SCALE;
@@ -688,7 +726,33 @@ export class GameplayVisualView {
             onClick();
         });
 
-        return { node, badgeLabel, ringGfx, iconSprite };
+        return { node, badgeNode, badgeLabel, badgeVideoGfx, ringGfx, iconSprite };
+    }
+
+    public setPropIcon(handle: RightPropBtnHandle, iconKey: GameplayUIKey): void {
+        const binding = this.propIconBindings.find((b) => b.sprite === handle.iconSprite);
+        if (binding) {
+            binding.key = iconKey;
+        }
+        const sf = this.frames.get(iconKey);
+        if (sf && handle.iconSprite && handle.iconSprite.isValid) {
+            handle.iconSprite.spriteFrame = sf;
+        }
+    }
+
+    public setPropBadge(handle: RightPropBtnHandle, state: HudBadgeState): void {
+        if (state.mode === 'video') {
+            handle.badgeLabel.node.active = false;
+            handle.badgeVideoGfx.node.active = true;
+            drawBadgePlayTriangle(handle.badgeVideoGfx, 16);
+            return;
+        }
+        handle.badgeVideoGfx.node.active = false;
+        handle.badgeLabel.node.active = true;
+        handle.badgeLabel.string = state.text;
+        handle.badgeLabel.color = safeColor(state.colorHex);
+        handle.badgeLabel.fontSize =
+            state.text === '满' ? 18 : state.text.length >= 2 ? 19 : 22;
     }
 
     private applyStaticFrames(): void {
@@ -851,11 +915,41 @@ export class GameplayVisualView {
             robot.root.setPosition(0, 8);
             robot.root.active = false;
 
-            const lockNode = createUINode(`SlotV2Lock_${i}`, root, 50, 50);
-            lockNode.setPosition(0, 6);
+            const lockNode = createUINode(`SlotV2Lock_${i}`, root, 52, 52);
+            lockNode.setPosition(0, 2);
             const lockSprite = lockNode.addComponent(Sprite);
             lockSprite.sizeMode = Sprite.SizeMode.CUSTOM;
             lockNode.active = false;
+
+            const lockBadgeSz = 30;
+            const lockBadgeNode = createUINode(`SlotV2LockBadge_${i}`, root, lockBadgeSz, lockBadgeSz);
+            lockBadgeNode.setPosition(slotW / 2 - 11, slotH / 2 - 11);
+            const lockBadgeSprite = lockBadgeNode.addComponent(Sprite);
+            lockBadgeSprite.sizeMode = Sprite.SizeMode.CUSTOM;
+            const lBadgeSf = this.frames.get('prop_badge_orange');
+            if (lBadgeSf) lockBadgeSprite.spriteFrame = lBadgeSf;
+            this.propBadgeBindings.push(lockBadgeSprite);
+
+            const lockBadgeLabel = createLabel(
+                `SlotV2LockCount_${i}`,
+                lockBadgeNode,
+                '',
+                19,
+                '#FFFFFF',
+                true,
+                lockBadgeSz + 4,
+                lockBadgeSz
+            );
+            UIKit.bindFont(lockBadgeLabel, 'rajdhani_bold');
+            lockBadgeLabel.enableOutline = true;
+            lockBadgeLabel.outlineColor = new Color(124, 45, 18, 235);
+            lockBadgeLabel.outlineWidth = 2.0;
+
+            const lockBadgeVideoNode = createUINode(`SlotV2LockVideo_${i}`, lockBadgeNode, lockBadgeSz, lockBadgeSz);
+            const lockBadgeVideoGfx = lockBadgeVideoNode.addComponent(Graphics);
+            drawBadgePlayTriangle(lockBadgeVideoGfx, 13);
+            lockBadgeVideoNode.active = false;
+            lockBadgeNode.active = false;
 
             const label = createLabel(`SlotV2Lbl_${i}`, root, '', 14, Colors.textMain, true, slotW - 6, 22);
             label.node.setPosition(0, -33);
@@ -866,7 +960,20 @@ export class GameplayVisualView {
             button.zoomScale = 0.94;
             root.on(Button.EventType.CLICK, () => this.onSlotClick(idx));
 
-            this.slotViews.push({ root, bgSprite, glowSprite, robot, lockSprite, ringGfx, label, button });
+            this.slotViews.push({
+                root,
+                bgSprite,
+                glowSprite,
+                robot,
+                lockSprite,
+                lockBadgeNode,
+                lockBadgeSprite,
+                lockBadgeLabel,
+                lockBadgeVideoGfx,
+                ringGfx,
+                label,
+                button,
+            });
         }
     }
 
@@ -1130,14 +1237,28 @@ export class GameplayVisualView {
                 sv.robot.root.active = false;
                 sv.robot.root.setScale(1, 1, 1);
                 sv.lockSprite.node.active = true;
-                sv.label.node.active = !isTutorial;
-                sv.label.string = extraStock > 0 ? '解锁' : '广告解锁';
-                sv.label.color = safeColor(extraStock > 0 ? '#E9D5FF' : '#FDE047');
+                sv.label.node.active = false;
+
+                const lBadge = resolveLockedSlotBadgeState(extraStock, isTutorial);
+                sv.lockBadgeNode.active = lBadge.visible;
+                if (lBadge.visible) {
+                    if (lBadge.mode === 'video') {
+                        sv.lockBadgeLabel.node.active = false;
+                        sv.lockBadgeVideoGfx.node.active = true;
+                        drawBadgePlayTriangle(sv.lockBadgeVideoGfx, 13);
+                    } else {
+                        sv.lockBadgeVideoGfx.node.active = false;
+                        sv.lockBadgeLabel.node.active = true;
+                        sv.lockBadgeLabel.string = lBadge.text;
+                        sv.lockBadgeLabel.fontSize = lBadge.text.length >= 2 ? 17 : 19;
+                    }
+                }
                 sv.button.interactable = !isTutorial;
                 continue;
             }
 
             sv.lockSprite.node.active = false;
+            sv.lockBadgeNode.active = false;
             const docked = board.slots[i];
             if (docked) {
                 const isFlying = flyingIds.has(docked.id);
