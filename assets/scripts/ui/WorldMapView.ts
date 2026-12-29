@@ -89,6 +89,7 @@ export class WorldMapView {
     private activeTouches = new Map<number, Vec2>();
     private multiTouchActive = false;
     private readonly baseScale: number;
+    private readonly initialFocusLevel?: number;
 
     constructor(
         parent: Node,
@@ -97,7 +98,8 @@ export class WorldMapView {
         viewH: number,
         capsuleBarY: number,
         safeBottom: number,
-        callbacks: WorldMapCallbacks
+        callbacks: WorldMapCallbacks,
+        initialFocusLevel?: number
     ) {
         this.parent = parent;
         this.config = config;
@@ -106,6 +108,7 @@ export class WorldMapView {
         this.capsuleBarY = capsuleBarY;
         this.safeBottom = safeBottom;
         this.callbacks = callbacks;
+        this.initialFocusLevel = initialFocusLevel;
         this.baseScale = Math.max(
             1,
             this.viewW / this.config.worldWidth,
@@ -181,6 +184,9 @@ export class WorldMapView {
         }
         if (!foundFrontier && cfg.levels.length > 0) {
             focusLv = cfg.levels[cfg.levels.length - 1].level;
+        }
+        if (this.initialFocusLevel !== undefined && cfg.levels.some((l) => l.level === this.initialFocusLevel)) {
+            focusLv = this.initialFocusLevel;
         }
         this.focusLevelId = focusLv;
 

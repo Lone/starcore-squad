@@ -25,6 +25,7 @@ export const AD_SCENE_PLACEMENT_MAP: Record<AdScene, PlatformAdPlacement> = {
     prop_shuffle: 'prop',
     prop_extra_slot: 'prop',
     prop_magnet: 'prop',
+    booster_overclock: 'prop',
     revive_clear: 'prop',
 };
 

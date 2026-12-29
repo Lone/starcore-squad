@@ -72,10 +72,13 @@ flowchart LR
 | `base/building/claim` | `buildingId: 'energy_core'`, `requestId?` | 按权威时间计算离线晶核与 `stamina_pack_small` 产出，严格封顶 12 小时与仓储上限 |
 | `base/craft/start` | `recipeId`, `requestId?` | 校验建筑等级、队列空位、每日限量与材料/晶核，入队生产（无刷关造体力包永动机） |
 | `base/craft/claim` | `buildingId`, `entryId`, `speedupWithCores?`, `requestId?` | 到期免费领取；未到期可选消耗晶核加速领取 |
+| `battle/activate_booster` | `sessionId`, `boosterId` (`'booster_overclock'`), `requestId?` | 幂等；校验对局处于 `playing` 且未重复开启超频 → 扣 1 库存并绑定 `session.boosterId` → 推进 `use_overclock` 任务 |
 | `mission/track` | `missionId \| null` | 切换首页追踪目标 |
-| `mission/claim` | `missionId`, `periodKey`, `requestId?` | 防止重复领奖；按星际通讯塔等级应用奖励倍率 |
+| `mission/claim` | `missionId`, `periodKey`, `requestId?` | 防止重复领奖；星际通讯塔奖励倍率**仅加成 `daily` 每日委托** |
+| `mission/claim_all` | `requestId?` | 幂等；一键领取当前全部可领委托及已达标的每日全清活跃宝箱 |
+| `mission/claim_daily_bonus` | `requestId?` | 幂等；当日全部每日委托完成后领取动态星域档位活跃宝箱（每自然日 1 次） |
 | `item/use` | `itemId`, `quantity`, `requestId?` | 消耗体力包恢复体力（允许临时软溢出上限） |
-| `ad/reward` | `adScene`, `requestId`, `targetSceneId?`, `targetLevel?`, `consumeImmediately?` | `requestId` 幂等；分场景每日上限与冷却校验；支持补体力、补道具（`consumeImmediately: true` 时仅计配额不加仓库库存，用于局内无库存直用）、复活、无尽刷新、**永久解锁星域/指定后续关卡** |
+| `ad/reward` | `adScene`, `requestId`, `targetSceneId?`, `targetLevel?`, `consumeImmediately?`, `sessionId?` | `requestId` 幂等；分场景每日上限与冷却校验；支持补体力、补道具、**补超频模块**（`consumeImmediately: true` 且传 `sessionId` 时不入库并直接绑定本局超频）、复活、无尽刷新、**永久解锁星域/指定后续关卡** |
 
 ---
 
@@ -85,7 +88,7 @@ flowchart LR
 | :--- | :--- | :--- | :--- |
 | **场景关卡解锁** | `adunit-3be6bdc69c8e2027` | `unlock_scene`、`unlock_level`、`endless_refresh` | `unlock_scene`: 2 次 / 60s；`unlock_level`: 5 次 / 30s；`endless_refresh`: 5 次 / 30s |
 | **体力**（游戏内称「能量」） | `adunit-4614673339354da7` | `stamina_refill` | 5 次 / 120s（恢复 +15 能量） |
-| **道具** | `adunit-88b3fcbc93021185` | `prop_undo`、`prop_shuffle`、`prop_extra_slot`、`prop_magnet`、`revive_clear` | 道具各 5 次 / 30s；`revive_clear`: 10 次 / 15s |
+| **道具** | `adunit-88b3fcbc93021185` | `prop_undo`、`prop_shuffle`、`prop_extra_slot`、`prop_magnet`、`booster_overclock`、`revive_clear` | 道具及超频模块各 5 次 / 30s；`revive_clear`: 10 次 / 15s |
 
 客户端约束（`assets/scripts/core/AdService.ts` + `GameState.ts`）：
 - **环境自适应**：检测到 `wx.createRewardedVideoAd` 时走真实激励视频；浏览器预览环境自动降级为 mock（文案显示「免费领」）。
@@ -105,8 +108,8 @@ flowchart LR
 | :--- | :--- | :--- | :--- |
 | **基地** | `'base'` | `BaseLayer` / `assets/scripts/ui/BasePageView.ts` | 全屏背景 `assets/bundles/lobby/bg_base.jpg`（裁去概念图底部 10% 纯色边带并压缩为 `720×1280` JPEG）；页内双标签：`建筑建设`（离线产出领取、4 栋启用建筑升级/缺材料直跳掉落关、4 栋远期规划预览）与 `研究与工坊`（实时队列倒计时、免费/加速领取、11 条合成与每日限量制造配方） |
 | **星域** | `'starmap'` | `StarMapLayer`（既有） | 10 星域纵向惯性星图 + 未解锁星域激励视频永久解锁 |
-| **任务** | `'mission'` | `MissionLayer` / `assets/scripts/ui/MissionPageView.ts` | 通讯塔奖励倍率汇总；页内双标签：`建设委托` / `每日委托`（全量 `ScrollView`，按可领取→进行中→已完成排序，支持领取、前往、追踪） |
-| **仓库** | `'warehouse'` | `WarehouseLayer` / `assets/scripts/ui/WarehousePageView.ts` | 页内三标签：`战略材料`（9 种材料网格 + PRD 保底详情 + 前往刷关）、`能量与加速`（能量包直用、超频/加速卡库存、广告补能量）、`道具与图鉴`（4 种道具广告领取 + 探险图鉴入口） |
+| **任务** | `'mission'` | `MissionLayer` / `assets/scripts/ui/MissionPageView.ts` | 通讯塔每日倍率汇总 + **一键领取**；页内双标签：`建设委托`（15 条阶段里程碑） / `每日委托`（12 条分层确定性抽样池 + 过期 3 天自动清理 + **每日全清活跃宝箱**）；默认智能切至可领/未完 Tab |
+| **仓库** | `'warehouse'` | `WarehouseLayer` / `assets/scripts/ui/WarehousePageView.ts` | 页内三标签：`战略材料`（9 种材料网格 + PRD 保底详情 + 前往刷关）、`能量与加速`（能量包直用、工坊加速卡、广告补能量）、`道具与图鉴`（4 种道具 + **超频模块** 广告领取卡 + 探险图鉴入口） |
 
 > 同步在 `assets/scripts/data/V2Config.ts` 补齐 `CraftRecipeDef` 与 `V2_CRAFT_RECIPES`（镜像云函数 11 条配方），并在 `applyRemoteConfigSummary` 中接收服务端 `recipes`。
 

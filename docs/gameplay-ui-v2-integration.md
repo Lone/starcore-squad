@@ -135,3 +135,19 @@
   - `battle/finish` 扩展支持 `'won' | 'failed' | 'abandoned'`，无论主动中途退出（`abandoned`）还是槽满失败重开（`failed`）均严格 `staminaRefunded = 0`（`FAIL_STAMINA_REFUND = 0`）；
   - 局内点击顶部返回（`PlayBackBtn`）或设置中返回首页（`SettingsHomeBtn`）弹出二次确认弹窗，明确提示不退回已消耗的能量；
   - 设置与失败弹窗的「重开本关」按钮直接标注能量消耗（如 `重开本关(-3能量)` / `重开(-3能量)`），能量不足时直接打开能量补给弹窗且不提前终止当前对局。
+
+---
+
+## 8. 超频模块闭环与任务系统 P0/P1 升级（2026-12-29）
+
+- **局内第 5 格「超频」按钮**：
+  - 默认搬运速度保持 `1×` 不变；棋盘上方第 5 格按钮文案由「加速」改为 **「超频」**（沿用 `icon_prop_speed` 图标，教学关隐藏）。
+  - 未激活时角标显示 `booster_overclock` 库存数（0 库存显示 `+`）；激活后亮起金环并显示 `3×`，整局生效 **`3×` 极速 + 派空即释槽（`overclockEarlyRelease`）+ 结算晶核 `+20%` + 材料掉率 `+20%`**。
+  - **派空即释槽防死档**：连体双机需双方均 `dispatchLeft <= 0` 后同步释放；`TransportBoard.pushSnapshot()` 自动将已释槽但在途 `to_cell` 机器人的工作量折算进快照，确保开启超频后使用回溯不丢失容量、不死档。
+  - **零库存广告直开 & 仓库领取**：新增 `AdScene = 'booster_overclock'`（复用道具广告位 `adunit-88b3fcbc93021185`，每日 `5` 次 / 冷却 `30s`），局内 0 库存点击可看广告直开并绑定本局 `sessionId`；仓库「道具与图鉴」页同步新增「超频模块」`看广告 +1` 领取卡（并移除「能量与加速」Tab 中的重复静态卡）。
+- **任务系统 P0 + P1 升级（云函数 `xhqb-api` 与单机同构引擎 `LocalGameEngine.ts` 同步）**：
+  - 扩充至 **15 条建设/里程碑委托**（覆盖 1~120 关及建筑 1~5 级）与 **12 条每日委托池**（新增 `use_overclock`、`collect_material(targetQuality)` 与 6 关推进）；
+  - 每日委托改为 **按玩家可达阶段分层（Tier 优先 + 同日确定性哈希 + 优先不同 `eventType`）** 抽样，并自动清理超过 3 天的历史记录；
+  - 通讯塔倍率**仅加成 `daily` 每日委托**，任务卡片实时展示加成后晶核，领奖 Toast 展示完整晶核与物品；
+  - 新增 **每日全清活跃宝箱**（按解锁最高星域动态定档，含晶核 + 能量包 + 道具/超频/对应品质材料）与 **「一键领取」**（`mission/claim_all`）；
+  - 精准化 `jumpTarget`（`BasePageView` 高亮并滚动至 `highlightBuildingId`，`WorldMapView` 聚焦至 `initialFocusLevel`）及智能默认 Tab。

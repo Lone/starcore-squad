@@ -10,9 +10,9 @@
 
 export type RouteEntry =
     | { page: 'home' }
-    | { page: 'base'; tab?: 'buildings' | 'craft' }
+    | { page: 'base'; tab?: 'buildings' | 'craft'; highlightBuildingId?: string }
     | { page: 'starmap'; focusSceneId?: string }
-    | { page: 'select'; sceneId: string }
+    | { page: 'select'; sceneId: string; focusLevel?: number }
     | { page: 'mission'; tab?: 'construction' | 'daily' }
     | { page: 'warehouse'; tab?: 'materials' | 'stamina' | 'props'; selectedMaterialId?: string }
     | { page: 'codex' }

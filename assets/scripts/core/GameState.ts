@@ -108,6 +108,16 @@ export interface ServerMissionState {
     config: any;
 }
 
+export interface ServerDailyBonusState {
+    dayKey: string;
+    tier: number;
+    completed: number;
+    total: number;
+    status: 'active' | 'claimable' | 'claimed';
+    rewardCores: number;
+    rewardItems: Array<{ itemType: ItemType; itemId: string; quantity: number }>;
+}
+
 export interface ServerAdQuota {
     adScene: string;
     dayKey: string;
@@ -131,6 +141,7 @@ export interface ServerPlayerState {
     dropPities: ServerDropPity[];
     buildings: ServerBuildingState[];
     missions: ServerMissionState[];
+    dailyBonus?: ServerDailyBonusState;
     adQuotas: ServerAdQuota[];
     redDots: ServerRedDots;
 }

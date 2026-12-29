@@ -59,6 +59,7 @@ export class BasePageView {
     private callbacks: BasePageCallbacks;
 
     private activeTab: BaseSubTab = 'buildings';
+    private highlightBuildingId?: string;
     private tickTimer = 0;
     private busy = false;
     private queueCountdownRefs: Array<{
@@ -78,7 +79,8 @@ export class BasePageView {
         safeBottom: number,
         bgSf: SpriteFrame | null,
         callbacks: BasePageCallbacks,
-        initialTab: BaseSubTab = 'buildings'
+        initialTab: BaseSubTab = 'buildings',
+        highlightBuildingId?: string
     ) {
         this.root = root;
         this.fullWidth = fullWidth;
@@ -88,6 +90,7 @@ export class BasePageView {
         this.bgSf = bgSf;
         this.callbacks = callbacks;
         this.activeTab = initialTab;
+        this.highlightBuildingId = highlightBuildingId;
         this.rebuild();
     }
 
@@ -231,16 +234,17 @@ export class BasePageView {
         sv.content = content;
 
         if (this.activeTab === 'buildings') {
-            this.buildBuildingsContent(content, viewW, viewH);
+            this.buildBuildingsContent(content, viewW, viewH, sv);
         } else {
             this.buildCraftContent(content, viewW, viewH);
         }
     }
 
-    private buildBuildingsContent(content: Node, viewW: number, viewH: number): void {
+    private buildBuildingsContent(content: Node, viewW: number, viewH: number, sv?: ScrollView): void {
         const gs = GameState.instance;
         const cardW = 660;
         let yCursor = -12;
+        let highlightOffsetY: number | null = null;
 
         // 1) 中央能源核心离线产出横幅
         const coreState = gs.getBuildingState('energy_core');
@@ -321,9 +325,27 @@ export class BasePageView {
             const matCosts = nextCfg?.upgradeMaterials || [];
             const cardH = matCosts.length > 0 && !isMax ? 228 : 180;
 
+            const isHighlighted = Boolean(this.highlightBuildingId && this.highlightBuildingId === def.id);
+            if (isHighlighted) {
+                highlightOffsetY = Math.max(0, Math.abs(yCursor) - 20);
+            }
             const card = createUINode(`BaseBld_${def.id}`, content, cardW, cardH);
             card.setPosition(0, yCursor - cardH / 2);
-            drawRoundRect(card, cardW, cardH, 18, '#101E42F0', locked ? '#475569' : '#38BDF8', locked ? 1.4 : 2);
+            drawRoundRect(
+                card,
+                cardW,
+                cardH,
+                18,
+                isHighlighted ? '#162A56F6' : '#101E42F0',
+                isHighlighted ? '#FDE047' : locked ? '#475569' : '#38BDF8',
+                isHighlighted ? 3.0 : locked ? 1.4 : 2
+            );
+            if (isHighlighted) {
+                const tag = createUINode(`BldTarget_${def.id}`, card, 68, 26);
+                tag.setPosition(cardW / 2 - 48, cardH / 2 - 22);
+                drawRoundRect(tag, 68, 26, 8, '#FACC15', '#FEF08A', 1.2);
+                createLabel(`BldTargetTxt_${def.id}`, tag, '目标', 15, '#1E1B18', true, 60, 22);
+            }
 
             const title = createLabel(
                 `BldTitle_${def.id}`,
@@ -466,6 +488,9 @@ export class BasePageView {
 
         const totalH = Math.max(viewH, Math.abs(yCursor) + 24);
         content.getComponent(UITransform)!.setContentSize(viewW, totalH);
+        if (sv && highlightOffsetY !== null && totalH > viewH) {
+            sv.scrollToOffset(new Vec2(0, Math.min(totalH - viewH, highlightOffsetY)), 0.15);
+        }
     }
 
     private formatBuildingEffect(buildingId: string, cur?: any, next?: any): string {

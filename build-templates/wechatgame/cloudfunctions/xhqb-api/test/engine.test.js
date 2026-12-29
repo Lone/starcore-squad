@@ -208,5 +208,94 @@ describe('xhqb-api cloud function engine', () => {
     assert.equal(adMagnet.data.grant.quantity, beforeMagnet);
     assert.equal(store._players.get('wx_test_openid_1').inventory['prop:magnet'] || 0, beforeMagnet);
     assert.equal(adMagnet.data.usedCount, 1);
+
+    // 11. Overclock ad claim -> in-battle activate -> duplicate guard -> settlement +20% cores
+    const adOc = await dispatch('ad/reward', { adScene: 'booster_overclock', requestId: 'ad_oc_stock' }, ctx());
+    assert.equal(adOc.data.grant.boosterId, 'booster_overclock');
+    assert.equal(adOc.data.grant.quantity, 1);
+    assert.equal(adOc.data.dailyLimit, 5);
+
+    const sOc = await dispatch('battle/start', { mode: 'campaign', levelOrWave: 1, requestId: 's_oc_1' }, ctx());
+    const actOc = await dispatch('battle/activate_booster', { sessionId: sOc.data.sessionId, boosterId: 'booster_overclock', requestId: 'act_oc_1' }, ctx());
+    assert.equal(actOc.data.boosterId, 'booster_overclock');
+    assert.equal(actOc.data.remainingQuantity, 0);
+    await assert.rejects(
+      () => dispatch('battle/activate_booster', { sessionId: sOc.data.sessionId, boosterId: 'booster_overclock', requestId: 'act_oc_dup' }, ctx()),
+      (err) => err.code === 'BOOSTER_ALREADY_ACTIVE'
+    );
+    const fOc = await dispatch('battle/finish', { sessionId: sOc.data.sessionId, result: 'won', stars: 3 }, ctx());
+    assert.equal(fOc.data.overclockApplied, true);
+    assert.equal(fOc.data.coresAwarded, Math.round((28 + 12) * 1.2));
+
+    // 12. Zero-stock in-battle ad overclock binding (does not add stock)
+    currentNow = new Date(currentNow.getTime() + 60 * 1000);
+    const sOcAd = await dispatch('battle/start', { mode: 'campaign', levelOrWave: 2, requestId: 's_oc_ad' }, ctx());
+    const actOcAd = await dispatch('ad/reward', { adScene: 'booster_overclock', consumeImmediately: true, sessionId: sOcAd.data.sessionId, requestId: 'ad_oc_now' }, ctx());
+    assert.equal(actOcAd.data.grant.consumedImmediately, true);
+    assert.equal(actOcAd.data.grant.sessionId, sOcAd.data.sessionId);
+    assert.equal(store._players.get('wx_test_openid_1').inventory['booster:booster_overclock'] || 0, 0);
+    const fOcAd = await dispatch('battle/finish', { sessionId: sOcAd.data.sessionId, result: 'won', stars: 3 }, ctx());
+    assert.equal(fOcAd.data.overclockApplied, true);
+  });
+
+  it('stratifies daily missions by stage, prunes expired history, scopes comms multiplier to daily, and supports claim_all + daily bonus chest', async () => {
+    const store = createMemoryStore();
+    const baseTime = new Date('2026-12-28T04:00:00.000Z');
+    const ctx = (now = baseTime) => ({ openid: 'wx_late_player', store, nowFn: () => new Date(now.getTime()), rngFn: () => 0.01 });
+
+    await dispatch('player/state', {}, ctx());
+    const p = store._players.get('wx_late_player');
+    // Simulate late-game player: 50 cleared levels, star_mine + cyber_city + deep_lab unlocked, comms_tower Lv.5 (5 slots, 1.4x)
+    for (let lv = 1; lv <= 50; lv++) {
+      p.levels[String(lv)] = { bestStars: 3, clearCount: 1, firstClearedAt: baseTime.toISOString(), adUnlocked: false };
+    }
+    p.sceneUnlocks.cyber_city = { unlockMethod: 'progress', unlockedAt: baseTime.toISOString() };
+    p.sceneUnlocks.deep_lab = { unlockMethod: 'progress', unlockedAt: baseTime.toISOString() };
+    p.buildings.comms_tower.level = 5;
+    p.buildings.comms_tower.status = 'idle';
+    p.buildings.research_lab.level = 2;
+    p.buildings.research_lab.status = 'idle';
+    p.buildings.supply_workshop.level = 2;
+    p.buildings.supply_workshop.status = 'idle';
+    // Inject stale daily record (>3 days old) and clear today's missions to force fresh stratified sampling
+    p.missions = {
+      '2026-12-20::daily_clear_2': { missionId: 'daily_clear_2', periodKey: '2026-12-20', category: 'daily', progress: 0, target: 2, status: 'active' },
+    };
+
+    const st = await dispatch('player/state', {}, ctx());
+    const daily = st.data.state.missions.filter((m) => m.category === 'daily');
+    assert.equal(daily.length, 5);
+    // Must include high-tier tasks instead of always taking first 5 Tier 1 entries
+    assert.ok(daily.some((m) => (m.config.tier || 1) >= 3), 'expected at least one Tier 3 daily mission');
+    assert.equal(Boolean(store._players.get('wx_late_player').missions['2026-12-20::daily_clear_2']), false);
+    assert.equal(st.data.state.dailyBonus.tier, 2);
+    assert.equal(st.data.state.dailyBonus.total, 5);
+
+    // Mark all 5 daily missions claimable and verify claim_all grants daily * 1.4 + bonus chest, while construction stays 1.0x
+    const p2 = store._players.get('wx_late_player');
+    for (const m of Object.values(p2.missions)) {
+      if (m.category === 'daily') {
+        m.progress = m.target;
+        m.status = 'claimable';
+      }
+    }
+    const con20 = p2.missions['permanent::con_clear_20'];
+    assert.equal(con20.status, 'claimable');
+    const conClaim = await dispatch('mission/claim', { missionId: 'con_clear_20', periodKey: 'permanent', requestId: 'c20_1' }, ctx());
+    assert.equal(conClaim.data.rewardMultiplier, 1.0);
+    assert.equal(conClaim.data.coresReward, 280);
+
+    const stReady = await dispatch('player/state', {}, ctx());
+    assert.equal(stReady.data.state.dailyBonus.status, 'claimable');
+    assert.equal(stReady.data.state.redDots.mission, true);
+
+    const coresBefore = store._players.get('wx_late_player').account.cores;
+    const claimAll = await dispatch('mission/claim_all', { requestId: 'call_1' }, ctx());
+    assert.equal(claimAll.data.dailyBonusClaimed, true);
+    assert.ok(claimAll.data.claimedMissionIds.length >= 5);
+    assert.equal(store._players.get('wx_late_player').account.cores, coresBefore + claimAll.data.totalCoresReward);
+
+    const stAfter = await dispatch('player/state', {}, ctx());
+    assert.equal(stAfter.data.state.dailyBonus.status, 'claimed');
   });
 });

@@ -74,6 +74,7 @@ export interface AdRewardPayload {
     targetSceneId?: string;
     targetLevel?: number;
     consumeImmediately?: boolean;
+    sessionId?: string;
 }
 
 let reqCounter = 0;
@@ -154,6 +155,14 @@ class ApiClientImpl {
         return this.invoke<StartBattleResult>('battle/start', body as unknown as Record<string, unknown>);
     }
 
+    public activateBattleBooster(
+        sessionId: string,
+        boosterId: 'booster_overclock' = 'booster_overclock',
+        requestId = this.genRequestId('bboost')
+    ): Promise<{ sessionId: string; boosterId: string; remainingQuantity: number; claimableMissions: string[] }> {
+        return this.invoke('battle/activate_booster', { sessionId, boosterId, requestId });
+    }
+
     public finishBattle(body: FinishBattlePayload): Promise<FinishBattleResult> {
         return this.invoke<FinishBattleResult>('battle/finish', body as unknown as Record<string, unknown>);
     }
@@ -194,6 +203,29 @@ class ApiClientImpl {
         requestId = this.genRequestId('mclaim')
     ): Promise<any> {
         return this.invoke<any>('mission/claim', { missionId, periodKey, requestId });
+    }
+
+    public claimAllMissions(
+        requestId = this.genRequestId('mclaimall')
+    ): Promise<{
+        claimedCount: number;
+        claimedMissionIds: string[];
+        dailyBonusClaimed: boolean;
+        totalCoresReward: number;
+        itemsGranted: Array<{ itemType: any; itemId: string; quantity: number }>;
+    }> {
+        return this.invoke('mission/claim_all', { requestId });
+    }
+
+    public claimDailyBonus(
+        requestId = this.genRequestId('mdailybonus')
+    ): Promise<{
+        dayKey: string;
+        tier: number;
+        coresReward: number;
+        itemsGranted: Array<{ itemType: any; itemId: string; quantity: number }>;
+    }> {
+        return this.invoke('mission/claim_daily_bonus', { requestId });
     }
 
     public useItem(

@@ -21,7 +21,9 @@ const {
   BUILDINGS,
   CONSTRUCTION_MISSIONS,
   DAILY_MISSION_POOL,
+  DAILY_BONUS_TIERS,
   AD_SCENE_RULES,
+  MATERIAL_MAP,
   BUILDING_MAP,
   RECIPE_MAP,
   MISSION_MAP,
@@ -45,6 +47,20 @@ function getDayKey(date) {
   const m = String(d.getUTCMonth() + 1).padStart(2, '0');
   const day = String(d.getUTCDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
+}
+
+function stableHash(str) {
+  let h = 2166136261;
+  const s = String(str || '');
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function getCutoffDayKey(date, daysBack) {
+  return getDayKey(new Date(date.getTime() - daysBack * 86400 * 1000));
 }
 
 function genId(prefix) {
@@ -96,6 +112,7 @@ function createInitialPlayerDoc(openid, now) {
     dropPities: {},
     buildings,
     missions: {},
+    dailyBonuses: {},
     adQuotas: {},
     createdAt: nowIso,
     updatedAt: nowIso,
@@ -116,6 +133,7 @@ function ensureDocShape(doc, openid, now) {
   doc.dropPities = doc.dropPities || {};
   doc.buildings = doc.buildings || {};
   doc.missions = doc.missions || {};
+  doc.dailyBonuses = doc.dailyBonuses || {};
   doc.adQuotas = doc.adQuotas || {};
   for (const cfg of BUILDINGS) {
     if (!cfg.enabled) continue;
@@ -248,7 +266,21 @@ function getMissionKey(missionId, periodKey) {
 
 function ensureMissions(doc, now) {
   const dayKey = getDayKey(now);
+  const cutoffDayKey = getCutoffDayKey(now, 3);
   const cleared = getTotalClearedLevels(doc);
+
+  // 清理超过 3 天的过期每日委托记录，避免单玩家文档持续膨胀
+  for (const [k, m] of Object.entries(doc.missions)) {
+    if (m && m.category === 'daily' && m.periodKey && m.periodKey !== dayKey && m.periodKey < cutoffDayKey) {
+      delete doc.missions[k];
+    }
+  }
+  doc.dailyBonuses = doc.dailyBonuses || {};
+  for (const dk of Object.keys(doc.dailyBonuses)) {
+    if (dk !== dayKey && dk < cutoffDayKey) {
+      delete doc.dailyBonuses[dk];
+    }
+  }
 
   for (const tmpl of CONSTRUCTION_MISSIONS) {
     const k = getMissionKey(tmpl.id, 'permanent');
@@ -279,16 +311,42 @@ function ensureMissions(doc, now) {
   if (existingDaily.length >= dailySlots) return;
 
   const existingIds = new Set(existingDaily.map((m) => m.missionId));
+  const usedEventTypes = new Set(
+    existingDaily.map((m) => MISSION_MAP.get(m.missionId)?.eventType).filter(Boolean)
+  );
+  const seedBase = `${doc.user?.id || doc._id || 'player'}:${dayKey}`;
   const reachable = DAILY_MISSION_POOL.filter((m) => {
     if (existingIds.has(m.id)) return false;
     if (m.requiredMinClearedLevels !== undefined && cleared < m.requiredMinClearedLevels) return false;
     if (m.requiredSceneId && !isSceneUnlocked(doc, m.requiredSceneId)) return false;
     if (m.requiredBuildingId && (doc.buildings[m.requiredBuildingId]?.level || 0) < 1) return false;
     return true;
+  }).sort((a, b) => {
+    const tierDiff = (b.tier || 1) - (a.tier || 1);
+    if (tierDiff !== 0) return tierDiff;
+    return stableHash(`${seedBase}:${a.id}`) - stableHash(`${seedBase}:${b.id}`);
   });
 
   const need = dailySlots - existingDaily.length;
-  for (const tmpl of reachable.slice(0, need)) {
+  const picked = [];
+  const pickedIds = new Set();
+  // 第一轮优先不同 eventType，避免重复类型扎堆
+  for (const tmpl of reachable) {
+    if (picked.length >= need) break;
+    if (usedEventTypes.has(tmpl.eventType)) continue;
+    picked.push(tmpl);
+    pickedIds.add(tmpl.id);
+    usedEventTypes.add(tmpl.eventType);
+  }
+  // 第二轮补齐剩余槽位
+  for (const tmpl of reachable) {
+    if (picked.length >= need) break;
+    if (pickedIds.has(tmpl.id)) continue;
+    picked.push(tmpl);
+    pickedIds.add(tmpl.id);
+  }
+
+  for (const tmpl of picked) {
     const k = getMissionKey(tmpl.id, dayKey);
     doc.missions[k] = {
       missionId: tmpl.id,
@@ -299,6 +357,48 @@ function ensureMissions(doc, now) {
       status: 'active',
     };
   }
+}
+
+function computeDailyBonusState(doc, now) {
+  const dayKey = getDayKey(now);
+  const todayDaily = Object.values(doc.missions).filter(
+    (m) => m.category === 'daily' && m.periodKey === dayKey
+  );
+  const total = todayDaily.length;
+  const completed = todayDaily.filter((m) => m.status === 'claimable' || m.status === 'claimed').length;
+
+  let maxSceneIdx = 0;
+  for (const sc of SCENES) {
+    if (isSceneUnlocked(doc, sc.id) && sc.index > maxSceneIdx) {
+      maxSceneIdx = sc.index;
+    }
+  }
+  let tierDef = DAILY_BONUS_TIERS[0];
+  for (const t of DAILY_BONUS_TIERS) {
+    if (maxSceneIdx >= t.minSceneIndex) tierDef = t;
+  }
+  const pool = Array.isArray(tierDef.randomPool) && tierDef.randomPool.length > 0 ? tierDef.randomPool : [];
+  const rewardItems = tierDef.fixedItems.map((it) => ({ ...it }));
+  if (pool.length > 0) {
+    const idx = stableHash(`${doc.user?.id || doc._id || 'player'}:${dayKey}:bonus`) % pool.length;
+    const raw = pool[idx];
+    const sep = raw.indexOf(':');
+    if (sep > 0) {
+      rewardItems.push({ itemType: raw.slice(0, sep), itemId: raw.slice(sep + 1), quantity: 1 });
+    }
+  }
+
+  const claimed = Boolean(doc.dailyBonuses && doc.dailyBonuses[dayKey]?.claimed);
+  const status = claimed ? 'claimed' : (total > 0 && completed >= total ? 'claimable' : 'active');
+  return {
+    dayKey,
+    tier: tierDef.tier,
+    completed,
+    total,
+    status,
+    rewardCores: tierDef.rewardCores,
+    rewardItems,
+  };
 }
 
 function advanceMissions(doc, event, now) {
@@ -315,6 +415,10 @@ function advanceMissions(doc, event, now) {
     let nextProgress = m.progress;
     if (event.type === 'collect_material') {
       if (tmpl.targetMaterialId && tmpl.targetMaterialId !== event.materialId) continue;
+      if (tmpl.targetQuality) {
+        const matDef = MATERIAL_MAP.get(event.materialId);
+        if (!matDef || matDef.quality !== tmpl.targetQuality) continue;
+      }
       nextProgress = Math.min(m.target, m.progress + delta);
     } else if (event.type === 'build_or_upgrade') {
       if (tmpl.targetBuildingId && tmpl.targetBuildingId !== event.buildingId) continue;
@@ -424,7 +528,9 @@ function formatStatePayload(doc, now) {
       lastUsedAt: doc.adQuotas[k].lastUsedAt,
     }));
 
-  const claimableMissionCount = missions.filter((m) => m.status === 'claimable').length;
+  const dailyBonus = computeDailyBonusState(doc, now);
+  const claimableMissionCount =
+    missions.filter((m) => m.status === 'claimable').length + (dailyBonus.status === 'claimable' ? 1 : 0);
   const coreSt = buildings.find((b) => b.buildingId === 'energy_core');
   const hasBaseClaimable =
     Boolean(coreSt?.pendingYield && (coreSt.pendingYield.pendingCores >= 15 || coreSt.pendingYield.pendingStaminaPacks >= 1)) ||
@@ -453,6 +559,7 @@ function formatStatePayload(doc, now) {
     dropPities,
     buildings,
     missions,
+    dailyBonus,
     adQuotas,
     redDots: {
       base: hasBaseClaimable,
@@ -582,6 +689,10 @@ async function dispatch(action, rawPayload, ctx) {
       }
       if (boosterId) {
         addInvQty(doc, 'booster', boosterId, -1);
+        if (boosterId === 'booster_overclock') {
+          ensureMissions(doc, now);
+          advanceMissions(doc, { type: 'use_overclock', amount: 1 }, now);
+        }
       }
 
       const session = {
@@ -612,6 +723,34 @@ async function dispatch(action, rawPayload, ctx) {
         seedOffset: clearCount,
         replayed: false,
       };
+    }
+
+    if (action === 'battle/activate_booster') {
+      const { result } = await runIdempotent(tx, openid, payload.requestId, 'battle_activate_booster', async () => {
+        const sessionId = String(payload.sessionId || '');
+        const boosterId = String(payload.boosterId || '');
+        if (boosterId !== 'booster_overclock') {
+          throw new AppError('INVALID_BOOSTER', 'Unsupported battle booster');
+        }
+        const session = await tx.getSession(sessionId);
+        if (!session || session.openid !== openid) {
+          throw new AppError('SESSION_NOT_FOUND', 'Battle session not found');
+        }
+        if (session.status !== 'playing') {
+          throw new AppError('SESSION_ALREADY_SETTLED', 'Battle session already settled');
+        }
+        if (session.boosterId === boosterId) {
+          throw new AppError('BOOSTER_ALREADY_ACTIVE', 'Overclock already active for this battle');
+        }
+        const remainingQuantity = addInvQty(doc, 'booster', boosterId, -1);
+        session.boosterId = boosterId;
+        await tx.updateSession(session);
+        ensureMissions(doc, now);
+        const claimableMissions = advanceMissions(doc, { type: 'use_overclock', amount: 1 }, now);
+        await touchSave();
+        return { sessionId, boosterId, remainingQuantity, claimableMissions };
+      });
+      return result;
     }
 
     if (action === 'battle/finish') {
@@ -926,7 +1065,10 @@ async function dispatch(action, rawPayload, ctx) {
         if (m.status !== 'claimable') throw new AppError('MISSION_NOT_COMPLETE', 'Mission is not ready to claim');
         const tmpl = MISSION_MAP.get(missionId);
         const commsLv = doc.buildings.comms_tower?.level || 0;
-        const commsMult = (BUILDING_MAP.get('comms_tower').levels.find((l) => l.level === commsLv) || {}).missionRewardMultiplier || 1.0;
+        const commsMult =
+          m.category === 'daily'
+            ? (BUILDING_MAP.get('comms_tower').levels.find((l) => l.level === commsLv) || {}).missionRewardMultiplier || 1.0
+            : 1.0;
         const coresReward = Math.round(tmpl.rewardCores * commsMult);
         m.status = 'claimed';
         doc.account.cores += coresReward;
@@ -937,6 +1079,91 @@ async function dispatch(action, rawPayload, ctx) {
         }
         await touchSave();
         return { missionId, periodKey, coresReward, rewardMultiplier: commsMult, itemsGranted };
+      });
+      return result;
+    }
+
+    if (action === 'mission/claim_daily_bonus') {
+      const { result } = await runIdempotent(tx, openid, payload.requestId, 'mission_claim_daily_bonus', async () => {
+        ensureMissions(doc, now);
+        const bonus = computeDailyBonusState(doc, now);
+        if (bonus.status === 'claimed') {
+          throw new AppError('BONUS_ALREADY_CLAIMED', 'Daily bonus chest already claimed');
+        }
+        if (bonus.status !== 'claimable') {
+          throw new AppError('BONUS_NOT_READY', 'Complete all daily missions first');
+        }
+        doc.dailyBonuses = doc.dailyBonuses || {};
+        doc.dailyBonuses[bonus.dayKey] = { claimed: true, claimedAt: now.toISOString() };
+        doc.account.cores += bonus.rewardCores;
+        for (const it of bonus.rewardItems) {
+          addInvQty(doc, it.itemType, it.itemId, it.quantity);
+        }
+        await touchSave();
+        return { dayKey: bonus.dayKey, tier: bonus.tier, coresReward: bonus.rewardCores, itemsGranted: bonus.rewardItems };
+      });
+      return result;
+    }
+
+    if (action === 'mission/claim_all') {
+      const { result } = await runIdempotent(tx, openid, payload.requestId, 'mission_claim_all', async () => {
+        ensureMissions(doc, now);
+        const dayKey = getDayKey(now);
+        const commsLv = doc.buildings.comms_tower?.level || 0;
+        const dailyMult = (BUILDING_MAP.get('comms_tower').levels.find((l) => l.level === commsLv) || {}).missionRewardMultiplier || 1.0;
+
+        let totalCoresReward = 0;
+        const claimedMissionIds = [];
+        const itemAgg = new Map();
+        const pushItem = (it) => {
+          const k = `${it.itemType}:${it.itemId}`;
+          const prev = itemAgg.get(k);
+          if (prev) {
+            prev.quantity += it.quantity;
+          } else {
+            itemAgg.set(k, { itemType: it.itemType, itemId: it.itemId, quantity: it.quantity });
+          }
+          addInvQty(doc, it.itemType, it.itemId, it.quantity);
+        };
+
+        for (const m of Object.values(doc.missions)) {
+          if (m.status !== 'claimable') continue;
+          if (m.periodKey !== 'permanent' && m.periodKey !== dayKey) continue;
+          const tmpl = MISSION_MAP.get(m.missionId);
+          if (!tmpl) continue;
+          const mult = m.category === 'daily' ? dailyMult : 1.0;
+          totalCoresReward += Math.round(tmpl.rewardCores * mult);
+          m.status = 'claimed';
+          claimedMissionIds.push(m.missionId);
+          for (const it of tmpl.rewardItems || []) {
+            pushItem(it);
+          }
+        }
+
+        let dailyBonusClaimed = false;
+        const bonus = computeDailyBonusState(doc, now);
+        if (bonus.status === 'claimable') {
+          doc.dailyBonuses = doc.dailyBonuses || {};
+          doc.dailyBonuses[bonus.dayKey] = { claimed: true, claimedAt: now.toISOString() };
+          totalCoresReward += bonus.rewardCores;
+          for (const it of bonus.rewardItems) {
+            pushItem(it);
+          }
+          dailyBonusClaimed = true;
+        }
+
+        if (claimedMissionIds.length === 0 && !dailyBonusClaimed) {
+          throw new AppError('NOTHING_TO_CLAIM', 'No claimable missions');
+        }
+        doc.account.cores += totalCoresReward;
+        await touchSave();
+        return {
+          claimedCount: claimedMissionIds.length + (dailyBonusClaimed ? 1 : 0),
+          claimedMissionIds,
+          dailyBonusClaimed,
+          totalCoresReward,
+          itemsGranted: Array.from(itemAgg.values()),
+        };
       });
       return result;
     }
@@ -992,6 +1219,34 @@ async function dispatch(action, rawPayload, ctx) {
           } else {
             const qty = addInvQty(doc, 'prop', rule.propId, 1);
             grant = { propId: rule.propId, quantity: qty };
+          }
+        } else if (rule.boosterId) {
+          if (payload.consumeImmediately) {
+            const sessionId = String(payload.sessionId || '');
+            const session = sessionId ? await tx.getSession(sessionId) : null;
+            if (!session || session.openid !== openid) {
+              throw new AppError('SESSION_NOT_FOUND', 'Battle session not found');
+            }
+            if (session.status !== 'playing') {
+              throw new AppError('SESSION_ALREADY_SETTLED', 'Battle session already settled');
+            }
+            if (session.boosterId === rule.boosterId) {
+              throw new AppError('BOOSTER_ALREADY_ACTIVE', 'Overclock already active for this battle');
+            }
+            session.boosterId = rule.boosterId;
+            await tx.updateSession(session);
+            ensureMissions(doc, now);
+            const claimableMissions = advanceMissions(doc, { type: 'use_overclock', amount: 1 }, now);
+            grant = {
+              boosterId: rule.boosterId,
+              consumedImmediately: true,
+              sessionId: session._id,
+              quantity: getInvQty(doc, 'booster', rule.boosterId),
+              claimableMissions,
+            };
+          } else {
+            const qty = addInvQty(doc, 'booster', rule.boosterId, 1);
+            grant = { boosterId: rule.boosterId, quantity: qty };
           }
         } else if (adScene === 'revive_clear') {
           grant = { revived: true };

@@ -88,4 +88,15 @@ describe('NavigationRouter', () => {
         r.resetToHome();
         assert.deepEqual(r.snapshot(), [{ page: 'home' }]);
     });
+
+    it('preserves jumpTarget focusLevel and highlightBuildingId metadata', () => {
+        const r = new NavigationRouter();
+        r.push({ page: 'mission', tab: 'daily' });
+        r.push({ page: 'base', tab: 'buildings', highlightBuildingId: 'research_lab' });
+        assert.equal(r.current().highlightBuildingId, 'research_lab');
+        r.push({ page: 'select', sceneId: 'star_mine', focusLevel: 6 });
+        assert.equal(r.current().focusLevel, 6);
+        assert.equal(r.back().highlightBuildingId, 'research_lab');
+        assert.equal(r.back().tab, 'daily');
+    });
 });

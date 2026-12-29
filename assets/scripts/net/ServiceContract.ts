@@ -9,6 +9,7 @@ export type ServiceAction =
     | 'player/state'
     | 'player/profile'
     | 'battle/start'
+    | 'battle/activate_booster'
     | 'battle/finish'
     | 'base/building/upgrade'
     | 'base/building/claim'
@@ -16,6 +17,8 @@ export type ServiceAction =
     | 'base/craft/claim'
     | 'mission/track'
     | 'mission/claim'
+    | 'mission/claim_all'
+    | 'mission/claim_daily_bonus'
     | 'item/use'
     | 'ad/reward';
 

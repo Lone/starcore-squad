@@ -21,6 +21,7 @@ import {
     view,
 } from 'cc';
 import { AdService } from '../core/AdService';
+import { BattleSettleGate } from '../core/BattleSettleGate';
 import { AudioManager } from '../core/AudioManager';
 import { BundleLoader } from '../core/BundleLoader';
 import { GameState, InventoryPropKey } from '../core/GameState';
@@ -160,6 +161,9 @@ export class GameController extends Component {
     private homeMissionRedDot!: Node;
     private homeHudTickTimer = 0;
     private battleRequestPending = false;
+    private settleGate = new BattleSettleGate();
+    private activeWinPanel: Node | null = null;
+    private winSettleToken = 0;
     private appShowUnsub: (() => void) | null = null;
     private rankSharedImg: ImageAsset | null = null;
     private rankSharedTex: Texture2D | null = null;
@@ -267,6 +271,8 @@ export class GameController extends Component {
     private speedBtnLabel!: Label;
     private speedBtnIconGfx: Graphics | null = null;
     private speedPropNode: Node | null = null;
+    private overclockActiveRing: Graphics | null = null;
+    private overclockRequestPending = false;
     private undoBtnNode!: Node;
     private undoBadgeLabel!: Label;
     private magnetActiveRing!: Graphics;
@@ -1472,16 +1478,16 @@ export class GameController extends Component {
                 this.renderHome();
                 break;
             case 'base':
-                this.renderBase(entry.tab ?? 'buildings');
+                this.renderBase(entry.tab ?? 'buildings', entry.highlightBuildingId);
                 break;
             case 'starmap':
                 this.renderStarMap(entry.focusSceneId as SceneId | undefined);
                 break;
             case 'select':
-                this.renderLevelSelect(entry.sceneId as SceneId);
+                this.renderLevelSelect(entry.sceneId as SceneId, entry.focusLevel);
                 break;
             case 'mission':
-                this.renderMission(entry.tab ?? 'construction');
+                this.renderMission(entry.tab ?? this.resolveDefaultMissionTab());
                 break;
             case 'warehouse':
                 this.renderWarehouse(entry.tab ?? 'materials', entry.selectedMaterialId);
@@ -1505,11 +1511,11 @@ export class GameController extends Component {
         }
     }
 
-    private showBase(initialTab: BaseSubTab = 'buildings'): void {
-        this.navigateTo({ page: 'base', tab: initialTab });
+    private showBase(initialTab: BaseSubTab = 'buildings', highlightBuildingId?: string): void {
+        this.navigateTo({ page: 'base', tab: initialTab, highlightBuildingId });
     }
 
-    private renderBase(initialTab: BaseSubTab = 'buildings'): void {
+    private renderBase(initialTab: BaseSubTab = 'buildings', highlightBuildingId?: string): void {
         GameState.instance.phase = 'base';
         this.session = null;
         this.hideAllLayers();
@@ -1530,10 +1536,11 @@ export class GameController extends Component {
                 onHome: this.getQuickHomeHandler(),
                 onTabChange: (tab) => this.router.updateCurrent({ tab }),
                 onShowToast: (msg, dur) => this.showToast(msg, dur),
-                onJumpToLevel: (sceneId) => this.showLevelSelect(sceneId),
+                onJumpToLevel: (sceneId, level) => this.showLevelSelect(sceneId, level),
                 onStateChanged: () => this.refreshHomeHUD(),
             },
-            initialTab
+            initialTab,
+            highlightBuildingId
         );
         if (!this.baseBgSf) {
             void BundleLoader.loadSpriteFrame('lobby', 'bg_base').then((sf) => {
@@ -1545,8 +1552,23 @@ export class GameController extends Component {
         }
     }
 
-    private showMission(initialTab: MissionSubTab = 'construction'): void {
-        this.navigateTo({ page: 'mission', tab: initialTab });
+    private resolveDefaultMissionTab(): MissionSubTab {
+        const st = GameState.instance.serverState;
+        const list = st?.missions || [];
+        const conList = list.filter((m) => m.category === 'construction');
+        const dailyList = list.filter((m) => m.category === 'daily');
+        const conClaimable = conList.some((m) => m.status === 'claimable');
+        const allConDone = conList.length > 0 && conList.every((m) => m.status === 'claimed');
+        const dailyClaimable =
+            dailyList.some((m) => m.status === 'claimable') || st?.dailyBonus?.status === 'claimable';
+        if (!conClaimable && (allConDone || dailyClaimable)) {
+            return 'daily';
+        }
+        return 'construction';
+    }
+
+    private showMission(initialTab?: MissionSubTab): void {
+        this.navigateTo({ page: 'mission', tab: initialTab ?? this.resolveDefaultMissionTab() });
     }
 
     private renderMission(initialTab: MissionSubTab = 'construction'): void {
@@ -1889,9 +1911,10 @@ export class GameController extends Component {
         }
         if (jt.view === 'base') {
             const craftBld = jt.buildingId === 'research_lab' || jt.buildingId === 'supply_workshop';
-            this.showBase(craftBld && mission.config?.eventType === 'craft_item' ? 'craft' : 'buildings');
+            const tab: BaseSubTab = craftBld && mission.config?.eventType === 'craft_item' ? 'craft' : 'buildings';
+            this.showBase(tab, typeof jt.buildingId === 'string' ? jt.buildingId : undefined);
         } else if (jt.view === 'select' && jt.sceneId) {
-            this.showLevelSelect(jt.sceneId as SceneId);
+            this.showLevelSelect(jt.sceneId as SceneId, typeof jt.level === 'number' ? jt.level : undefined);
         } else if (jt.view === 'starmap') {
             this.showStarMap(getSceneForLevel(GameState.instance.save.currentLevel).id);
         } else if (jt.view === 'warehouse') {
@@ -2591,17 +2614,17 @@ export class GameController extends Component {
     // 2. 10 星域 × 20 关 选关页（LevelSelectLayer）
     // =========================================================================
 
-    private showLevelSelect(sceneId: SceneId): void {
-        this.navigateTo({ page: 'select', sceneId });
+    private showLevelSelect(sceneId: SceneId, focusLevel?: number): void {
+        this.navigateTo({ page: 'select', sceneId, focusLevel });
     }
 
-    private renderLevelSelect(sceneId: SceneId): void {
+    private renderLevelSelect(sceneId: SceneId, focusLevel?: number): void {
         this.selectedSceneId = sceneId;
         GameState.instance.phase = 'select';
         this.hideAllLayers();
         this.selectLayer.active = true;
         this.closeModal();
-        this.rebuildLevelSelectUI();
+        this.rebuildLevelSelectUI(focusLevel);
     }
 
     // =========================================================================
@@ -3273,7 +3296,7 @@ export class GameController extends Component {
         }
     }
 
-    private rebuildLevelSelectUI(): void {
+    private rebuildLevelSelectUI(focusLevel?: number): void {
         this.disposeWorldMapView();
         this.selectLayer.removeAllChildren();
         const mapCfg = getWorldMapConfig(this.selectedSceneId);
@@ -3292,7 +3315,8 @@ export class GameController extends Component {
                     onHome: this.getQuickHomeHandler(),
                     onEnterLevel: (lv) => this.startCampaignLevel(lv),
                     onLockedTap: (lv) => this.showUnlockLevelAdModal(lv),
-                }
+                },
+                focusLevel
             );
             return;
         }
@@ -3595,7 +3619,10 @@ export class GameController extends Component {
                 return;
             }
             this.showQuitBattleConfirmModal(() => {
-                void this.settleBattleExitIfNeeded('abandoned').finally(() => this.navigateBack());
+                // 先发起后台结算（捕获当前 session），再立即切页
+                const settle = this.settleBattleExitIfNeeded('abandoned');
+                this.navigateBack();
+                void settle;
             });
         }, 64).setPosition(-296, capsuleBarY);
         createIconButton(
@@ -3739,16 +3766,14 @@ export class GameController extends Component {
             this.playLayer,
             'SpeedPropBtn',
             'icon_prop_speed',
-            '加速',
+            '超频',
             propXs[4],
             propY,
-            () => {
-                this.speedMultiplier = this.speedMultiplier === 1 ? 2 : this.speedMultiplier === 2 ? 3 : 1;
-                this.refreshSpeedButton();
-            }
+            () => this.onUseOverclock()
         );
         this.speedPropNode = speedPropBtn.node;
         this.speedBtnLabel = speedPropBtn.badgeLabel;
+        this.overclockActiveRing = speedPropBtn.ringGfx;
         this.refreshSpeedButton();
 
         // 教学关专属提示条（替代道具栏，保持界面清爽聚焦）
@@ -3801,16 +3826,27 @@ export class GameController extends Component {
         return V2_STAMINA_RULES.levelCost;
     }
 
-    private async settleBattleExitIfNeeded(exitResult: 'failed' | 'abandoned' = 'abandoned'): Promise<void> {
+    /** 后台刷新服务端状态，回到首页时顺带刷新 HUD，不打断当前交互 */
+    private refreshHudAfterBackgroundSettle(): void {
+        void GameState.instance.refreshFromServer().then(() => {
+            if (GameState.instance.phase === 'home') this.refreshHomeHUD();
+        }).catch(() => {});
+    }
+
+    /** 后台结算：UI 立即响应，结算经顺序闸门串行发出，不阻塞回退/重开 */
+    private settleBattleExitIfNeeded(exitResult: 'failed' | 'abandoned' = 'abandoned'): Promise<void> {
         const ses = this.session;
-        if (!ses || ses.finished || !ses.sessionId || ses.isTutorial) return;
+        const sessionId = ses?.sessionId;
+        if (!ses || ses.finished || !sessionId || ses.isTutorial) return Promise.resolve();
         ses.finished = true;
-        try {
-            await ApiClient.finishBattle({ sessionId: ses.sessionId, result: exitResult });
-            await GameState.instance.refreshFromServer().catch(() => {});
-        } catch {
-            // 网络抖动不阻断退出
-        }
+        return this.settleGate.enqueue(async () => {
+            try {
+                await ApiClient.finishBattle({ sessionId, result: exitResult });
+                this.refreshHudAfterBackgroundSettle();
+            } catch {
+                // 网络抖动不阻断退出；下一局由 battle/start 权威校验
+            }
+        }).catch(() => {});
     }
 
     private showQuitBattleConfirmModal(onConfirm: () => void): void {
@@ -4147,6 +4183,8 @@ export class GameController extends Component {
         if (this.battleRequestPending) return;
         this.battleRequestPending = true;
         try {
+            // 保证上一局 battle/finish 先于本局 battle/start 落地
+            await this.settleGate.waitPending();
             const res = await ApiClient.startBattle({
                 mode,
                 levelOrWave,
@@ -4202,9 +4240,11 @@ export class GameController extends Component {
             seedOffset: meta?.seedOffset ?? 0,
         };
 
+        this.overclockRequestPending = false;
+        this.speedMultiplier = this.session.overclockActive ? 3 : 1;
+        this.board.setOverclockEarlyRelease(this.session.overclockActive);
         if (this.session.overclockActive) {
-            this.speedMultiplier = 3;
-            this.showToast('超频模块已激活：3× 极速 · 晶核/掉率 +20%', 2.4);
+            this.showToast('超频模块已激活：3× 极速 · 派空即释槽 · 晶核/掉率 +20%', 2.4);
         }
         this.refreshSpeedButton();
 
@@ -4362,15 +4402,115 @@ export class GameController extends Component {
         }
     }
 
+    private onUseOverclock(): void {
+        if (!this.session || this.session.finished || this.session.isTutorial || this.modalLayer.active) return;
+        if (this.overclockRequestPending) return;
+        if (this.session.overclockActive) {
+            this.showToast('超频生效中：3× 极速 · 派空即释槽 · 晶核/掉率 +20%');
+            return;
+        }
+        if (!this.session.sessionId) {
+            this.showToast('当前对局会话未就绪');
+            return;
+        }
+        if (this.magnetSelectMode) {
+            this.setMagnetSelectMode(false);
+        }
+
+        const gs = GameState.instance;
+        const sessionId = this.session.sessionId;
+        const applyActivated = (prefix: string): void => {
+            if (!this.session || this.session.finished || this.session.sessionId !== sessionId) return;
+            this.session.overclockActive = true;
+            this.session.usedPropCount += 1;
+            this.session.stuckShown = false;
+            this.speedMultiplier = 3;
+            this.board.setOverclockEarlyRelease(true);
+            AudioManager.playProp();
+            Platform.feedback.vibrate('light');
+            this.setPlayHint('超频已开启：3× 极速 · 派空即释槽 · 晶核/掉率 +20%', 3.0);
+            this.showToast(`${prefix} · 超频已开启（3× 极速 · 派空即释槽）`, 2.4);
+            this.refreshPropLabels();
+            this.redrawPlayScene();
+        };
+
+        if (gs.getBoosterCount('booster_overclock') > 0) {
+            this.overclockRequestPending = true;
+            void ApiClient.activateBattleBooster(sessionId, 'booster_overclock')
+                .then(async () => {
+                    applyActivated('消耗库存');
+                    await gs.refreshFromServer().catch(() => {});
+                    this.refreshPropLabels();
+                })
+                .catch((err: any) => {
+                    this.showToast(err instanceof ApiError ? err.message : '开启超频失败');
+                })
+                .finally(() => {
+                    this.overclockRequestPending = false;
+                });
+            return;
+        }
+
+        const quota = gs.checkAdQuota('booster_overclock');
+        if (!quota.ok) {
+            this.showToast(quota.message || '今日超频广告次数已用完');
+            return;
+        }
+        AdService.showRewardedAd(
+            'booster_overclock',
+            () => {
+                if (!this.session || this.session.finished || this.session.sessionId !== sessionId) return;
+                this.overclockRequestPending = true;
+                void ApiClient.claimAdReward({
+                    adScene: 'booster_overclock',
+                    requestId: ApiClient.genRequestId('ad_oc'),
+                    consumeImmediately: true,
+                    sessionId,
+                })
+                    .then(async () => {
+                        applyActivated(AdService.mockMode ? '免费领取' : '广告奖励');
+                        await gs.refreshFromServer().catch(() => {});
+                        this.refreshPropLabels();
+                    })
+                    .catch((err: any) => {
+                        this.showToast(err instanceof ApiError ? err.message : '超频激活失败');
+                    })
+                    .finally(() => {
+                        this.overclockRequestPending = false;
+                    });
+            },
+            (reason) => {
+                if (reason) this.showToast(reason);
+            }
+        );
+    }
+
     private refreshSpeedButton(): void {
-        const iconKey: UIIconType =
-            this.speedMultiplier === 1 ? 'speed_1' : this.speedMultiplier === 2 ? 'speed_2' : 'speed_3';
+        const active = Boolean(this.session?.overclockActive);
         if (this.speedBtnIconGfx) {
+            const iconKey: UIIconType = active ? 'speed_3' : 'speed_1';
             drawUIIcon(this.speedBtnIconGfx, iconKey, 46, '#FDE047');
         }
+        if (this.overclockActiveRing) {
+            this.overclockActiveRing.clear();
+            if (active && this.gameplayView) {
+                const bw = this.gameplayView.layout.propBtnW + 4;
+                const bh = this.gameplayView.layout.propBtnH + 4;
+                this.overclockActiveRing.strokeColor = new Color(253, 224, 71, 255);
+                this.overclockActiveRing.lineWidth = 4;
+                this.overclockActiveRing.roundRect(-bw / 2, -bh / 2, bw, bh, 18);
+                this.overclockActiveRing.stroke();
+            }
+        }
         if (this.speedBtnLabel) {
-            this.speedBtnLabel.string = `${this.speedMultiplier}×`;
-            this.speedBtnLabel.color = new Color().fromHEX(this.speedMultiplier > 1 ? '#FDE047' : '#FFFFFF');
+            if (active) {
+                this.speedBtnLabel.string = '3×';
+                this.speedBtnLabel.color = new Color().fromHEX('#FDE047');
+            } else {
+                const cnt = GameState.instance.getBoosterCount('booster_overclock');
+                this.speedBtnLabel.string = cnt > 0 ? `${cnt}` : '+';
+                this.speedBtnLabel.color = new Color().fromHEX(cnt > 0 ? '#FFFFFF' : '#FEF08A');
+            }
         }
     }
 
@@ -4736,13 +4876,41 @@ export class GameController extends Component {
         const stars = penalty === 0 ? 3 : penalty === 1 ? 2 : 1;
         const highEfficiency = this.board.slots.filter((s) => s === null).length >= 1;
         const prevEndlessUnlocked = GameState.instance.isEndlessUnlocked();
+        const token = ++this.winSettleToken;
 
-        const finalize = async () => {
+        // 教学关：立即完成并回首页，云结算在后台串行执行
+        if (ses.isTutorial) {
+            const gs = GameState.instance;
+            gs.completeTutorial();
+            if (this.tutorialPointerNode) this.tutorialPointerNode.active = false;
+            this.showHome();
+            this.showStoryModal();
+            this.showToast('教学完成！欢迎加入星河奇兵', 2.8);
+            this.enqueueVictorySettle(ses, stars, highEfficiency, token, prevEndlessUnlocked);
+            return;
+        }
+
+        // 同步段：立即弹出通关弹窗，奖励文案先占位，不等云端结算
+        const modal = this.showVictoryModal(ses, stars, null, prevEndlessUnlocked);
+        this.enqueueVictorySettle(ses, stars, highEfficiency, token, prevEndlessUnlocked, modal);
+    }
+
+    /** 后台串行结算；返回后原地回填弹窗奖励文案，不重复弹窗 */
+    private enqueueVictorySettle(
+        ses: PlaySession,
+        stars: number,
+        highEfficiency: boolean,
+        token: number,
+        prevEndlessUnlocked: boolean,
+        initialPanel?: Node
+    ): void {
+        void this.settleGate.enqueue(async () => {
             let settle: any = null;
-            if (ses.sessionId) {
+            const sessionId = ses.sessionId;
+            if (sessionId) {
                 try {
                     settle = await ApiClient.finishBattle({
-                        sessionId: ses.sessionId,
+                        sessionId,
                         result: 'won',
                         stars,
                         usedRevive: ses.usedRevive,
@@ -4753,7 +4921,7 @@ export class GameController extends Component {
                     this.showToast(err instanceof ApiError ? err.message : '结算同步失败，请稍后刷新', 2.8);
                 }
             }
-            await GameState.instance.refreshFromServer().catch(() => {});
+            this.refreshHudAfterBackgroundSettle();
             const gs = GameState.instance;
             Platform.rank.syncScore({
                 maxLevel: gs.save.maxClearedLevel,
@@ -4762,83 +4930,127 @@ export class GameController extends Component {
                 bestWave: gs.save.endlessBestWave,
             });
 
-            if (ses.isTutorial) {
-                gs.completeTutorial();
-                if (this.tutorialPointerNode) this.tutorialPointerNode.active = false;
-                this.showHome();
-                this.showStoryModal();
-                this.showToast('教学完成！欢迎加入星河奇兵', 2.8);
-                return;
-            }
+            if (this.winSettleToken !== token || !this.modalLayer.active) return;
+            if (initialPanel && this.activeWinPanel !== initialPanel) return;
 
             if (ses.mode === 'endless') {
-                const coresAwarded = settle?.coresAwarded ?? 0;
-                const panel = this.clearAndShowModal(
-                    560,
-                    496,
-                    `无尽第 ${ses.levelOrWave} 波通关！`,
-                    Colors.purple,
-                    () => this.navigateBack()
-                );
-
-                createLabel(
-                    'WinEndlessDesc',
-                    panel,
-                    `成功回收「${ses.patternName}」\n奖励：+${coresAwarded} 晶核\n历史最高：第 ${gs.save.endlessBestWave} 波`,
-                    22,
-                    Colors.textMain,
-                    false,
-                    480,
-                    118,
-                    true
-                ).node.setPosition(0, 104);
-
-                createButton('NextWaveBtn', panel, `挑战第 ${ses.levelOrWave + 1} 波`, 340, 74, Colors.primary, Colors.textMain, 26, () => {
-                    this.startEndlessWave(ses.levelOrWave + 1);
-                }, '#FFD08A', 'btn_primary', 'play').node.setPosition(0, -14);
-
-                if (Platform.caps.share) {
-                    createButton('WinEndlessShareBtn', panel, '分享战绩', 204, 60, Colors.success, Colors.textMain, 22, () => {
-                        this.onShareClick('win');
-                    }, '#6EE7B7', 'btn_success', 'share').node.setPosition(-112, -98);
-
-                    createButton('BackHomeBtn', panel, '返回首页', 204, 60, Colors.slotEmpty, Colors.textMain, 22, () => {
-                        this.showHome();
-                    }, Colors.cardBorder, 'btn_disabled', 'home').node.setPosition(112, -98);
-                } else {
-                    createButton('BackHomeBtn', panel, '返回首页', 240, 60, Colors.slotEmpty, Colors.textMain, 22, () => {
-                        this.showHome();
-                    }, Colors.cardBorder, 'btn_disabled', 'home').node.setPosition(0, -98);
-                }
-
-                if (Platform.caps.communityPost) {
-                    this.createUnderlinedLinkButton('WinEndlessGameClubBtn', panel, Platform.caps.communityPostLabel, 200, 40, () => {
-                        this.onGameClubClick('win');
-                    }).setPosition(0, -168);
+                const label = initialPanel?.getChildByName('WinEndlessDesc')?.getComponent(Label);
+                if (label && label.isValid) {
+                    label.string = settle
+                        ? `成功回收「${ses.patternName}」\n奖励：+${settle.coresAwarded ?? 0} 晶核\n历史最高：第 ${gs.save.endlessBestWave} 波`
+                        : `成功回收「${ses.patternName}」\n结算同步失败，请稍后刷新`;
                 }
                 return;
             }
 
-            const unlockedEndlessNow = !prevEndlessUnlocked && gs.isEndlessUnlocked();
-            const starStr = '★'.repeat(stars) + '☆'.repeat(3 - stars);
-            const coresAwarded = settle?.coresAwarded ?? 0;
-            const firstClearBonus = settle?.firstClearBonus ?? 0;
             const drops: Array<{ materialId: string; name: string; quantity: number }> = settle?.materialsDropped ?? [];
-            const pityUpdates: Array<{ materialId: string; name: string; missCount: number; nextChance: number; guaranteedIn: number }> = settle?.pityUpdates ?? [];
-            const hasDrops = drops.length > 0;
+            if (drops.length > 0) {
+                // 有掉落：补齐缩略图与掉落区（仅一次布局扩展，不重弹遮罩）
+                this.showVictoryModal(ses, stars, settle, prevEndlessUnlocked);
+                return;
+            }
+            const detailLb = initialPanel?.getChildByName('WinDetail')?.getComponent(Label);
+            if (detailLb && detailLb.isValid) {
+                detailLb.string = settle
+                    ? this.formatVictoryRewardLines(ses, stars, settle, prevEndlessUnlocked)
+                    : '结算同步失败，请稍后刷新';
+            }
+        }).catch(() => {});
+    }
 
-            const rewardLines: string[] = [
-                `晶核奖励：+${coresAwarded}${firstClearBonus > 0 ? `（含首通 +${firstClearBonus}）` : ''}${settle?.overclockApplied ? ' · 超频+20%' : ''}`,
-            ];
-            if (hasDrops) {
-                rewardLines.push(`掉落材料：${drops.map((d) => `${d.name}×${d.quantity}`).join('、')}`);
-            } else if (pityUpdates.length > 0) {
-                const p = pityUpdates[0];
-                rewardLines.push(`探测度提升：${p.name} 下次掉率 ${Math.round(p.nextChance * 100)}%（再探 ${p.guaranteedIn} 次必得）`);
+    private formatVictoryRewardLines(
+        ses: PlaySession,
+        stars: number,
+        settle: any,
+        prevEndlessUnlocked: boolean
+    ): string {
+        const gs = GameState.instance;
+        const coresAwarded = settle?.coresAwarded ?? 0;
+        const firstClearBonus = settle?.firstClearBonus ?? 0;
+        const drops: Array<{ name: string; quantity: number }> = settle?.materialsDropped ?? [];
+        const pityUpdates: Array<{ name: string; nextChance: number; guaranteedIn: number }> = settle?.pityUpdates ?? [];
+        const lines = [
+            `晶核奖励：+${coresAwarded}${firstClearBonus > 0 ? `（含首通 +${firstClearBonus}）` : ''}${settle?.overclockApplied ? ' · 超频+20%' : ''}`,
+        ];
+        if (drops.length > 0) {
+            lines.push(`掉落材料：${drops.map((d) => `${d.name}×${d.quantity}`).join('、')}`);
+        } else if (pityUpdates.length > 0) {
+            const p = pityUpdates[0];
+            lines.push(`探测度提升：${p.name} 下次掉率 ${Math.round(p.nextChance * 100)}%（再探 ${p.guaranteedIn} 次必得）`);
+        }
+        if (!prevEndlessUnlocked && gs.isEndlessUnlocked()) {
+            lines.push('已解锁【无尽裂隙】高难模式！');
+        }
+        return lines.join('\n');
+    }
+
+    /** 构造/更新通关弹窗；settle 为空时奖励区显示占位，不阻塞交互 */
+    private showVictoryModal(
+        ses: PlaySession,
+        stars: number,
+        settle: any,
+        prevEndlessUnlocked: boolean
+    ): Node {
+        const gs = GameState.instance;
+        const settlePending = settle === null;
+
+        if (ses.mode === 'endless') {
+            const coresAwarded = settle?.coresAwarded ?? 0;
+            const panel = this.clearAndShowModal(
+                560,
+                496,
+                `无尽第 ${ses.levelOrWave} 波通关！`,
+                Colors.purple,
+                () => this.navigateBack()
+            );
+
+            createLabel(
+                'WinEndlessDesc',
+                panel,
+                settlePending
+                    ? `成功回收「${ses.patternName}」\n奖励结算中…`
+                    : `成功回收「${ses.patternName}」\n奖励：+${coresAwarded} 晶核\n历史最高：第 ${gs.save.endlessBestWave} 波`,
+                22,
+                Colors.textMain,
+                false,
+                480,
+                118,
+                true
+            ).node.setPosition(0, 104);
+
+            createButton('NextWaveBtn', panel, `挑战第 ${ses.levelOrWave + 1} 波`, 340, 74, Colors.primary, Colors.textMain, 26, () => {
+                this.startEndlessWave(ses.levelOrWave + 1);
+            }, '#FFD08A', 'btn_primary', 'play').node.setPosition(0, -14);
+
+            if (Platform.caps.share) {
+                createButton('WinEndlessShareBtn', panel, '分享战绩', 204, 60, Colors.success, Colors.textMain, 22, () => {
+                    this.onShareClick('win');
+                }, '#6EE7B7', 'btn_success', 'share').node.setPosition(-112, -98);
+
+                createButton('BackHomeBtn', panel, '返回首页', 204, 60, Colors.slotEmpty, Colors.textMain, 22, () => {
+                    this.showHome();
+                }, Colors.cardBorder, 'btn_disabled', 'home').node.setPosition(112, -98);
+            } else {
+                createButton('BackHomeBtn', panel, '返回首页', 240, 60, Colors.slotEmpty, Colors.textMain, 22, () => {
+                    this.showHome();
+                }, Colors.cardBorder, 'btn_disabled', 'home').node.setPosition(0, -98);
             }
-            if (unlockedEndlessNow) {
-                rewardLines.push('已解锁【无尽裂隙】高难模式！');
+
+            if (Platform.caps.communityPost) {
+                this.createUnderlinedLinkButton('WinEndlessGameClubBtn', panel, Platform.caps.communityPostLabel, 200, 40, () => {
+                    this.onGameClubClick('win');
+                }).setPosition(0, -168);
             }
+            this.activeWinPanel = panel;
+            return panel;
+        }
+
+            const starStr = '★'.repeat(stars) + '☆'.repeat(3 - stars);
+            const drops: Array<{ materialId: string; name: string; quantity: number }> = settle?.materialsDropped ?? [];
+            const hasDrops = drops.length > 0;
+            const rewardLines = settlePending
+                ? ['奖励结算中…']
+                : this.formatVictoryRewardLines(ses, stars, settle, prevEndlessUnlocked).split('\n');
 
             const panelH = hasDrops ? 688 : 516;
             const panel = this.clearAndShowModal(
@@ -4928,10 +5140,10 @@ export class GameController extends Component {
                     this.onGameClubClick('win');
                 }).setPosition(0, clubY);
             }
-        };
 
-        void finalize();
-    }
+            this.activeWinPanel = panel;
+            return panel;
+        }
 
     /**
      * 绘制通关弹窗里的本关像素画缩略图（与关卡列表 WorldMapView.drawPixelArt 已通关节点完全一致：剔除主导背景字符，仅绘纯净前景像素）
@@ -5158,13 +5370,13 @@ export class GameController extends Component {
                 this.showStaminaRefillModal();
                 return;
             }
-            void this.settleBattleExitIfNeeded('failed').finally(() => {
-                if (mode === 'endless') {
-                    this.startEndlessWave(lv);
-                } else {
-                    this.startCampaignLevel(lv);
-                }
-            });
+            const settle = this.settleBattleExitIfNeeded('failed');
+            if (mode === 'endless') {
+                this.startEndlessWave(lv);
+            } else {
+                this.startCampaignLevel(lv);
+            }
+            void settle;
         };
 
         if (Platform.caps.share) {
@@ -5196,6 +5408,7 @@ export class GameController extends Component {
         onClose?: () => void
     ): Node {
         Platform.auth.unmountProfileAuthTrigger();
+        this.activeWinPanel = null;
         this.modalLayer.removeAllChildren();
         this.modalLayer.active = true;
 
@@ -5238,6 +5451,7 @@ export class GameController extends Component {
     }
 
     private closeModal(): void {
+        this.activeWinPanel = null;
         this.modalLayer.removeAllChildren();
         this.modalLayer.active = false;
         if (GameState.instance.phase === 'home') {
@@ -5365,7 +5579,9 @@ export class GameController extends Component {
                             return;
                         }
                         this.showQuitBattleConfirmModal(() => {
-                            void this.settleBattleExitIfNeeded('abandoned').finally(() => this.navigateHome());
+                            const settle = this.settleBattleExitIfNeeded('abandoned');
+                            this.navigateHome();
+                            void settle;
                         });
                     },
                     Colors.secondary,
@@ -5401,13 +5617,13 @@ export class GameController extends Component {
                         this.showStaminaRefillModal();
                         return;
                     }
-                    void this.settleBattleExitIfNeeded('abandoned').finally(() => {
-                        if (mode === 'endless') {
-                            this.startEndlessWave(lv);
-                        } else {
-                            this.startCampaignLevel(lv);
-                        }
-                    });
+                    const settle = this.settleBattleExitIfNeeded('abandoned');
+                    if (mode === 'endless') {
+                        this.startEndlessWave(lv);
+                    } else {
+                        this.startCampaignLevel(lv);
+                    }
+                    void settle;
                 },
                 Colors.secondary,
                 'btn_secondary',

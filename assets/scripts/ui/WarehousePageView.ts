@@ -418,8 +418,8 @@ export class WarehousePageView {
         ).node.setPosition(230, 0);
         yCursor -= 128;
 
-        // 4) 加速与超频模块
-        const boosterIds = ['booster_overclock', 'booster_build_speedup'] as const;
+        // 4) 工坊加速卡展示（超频模块已统一移至「道具与图鉴」页支持看广告领取）
+        const boosterIds = ['booster_build_speedup'] as const;
         for (const bid of boosterIds) {
             const def = V2_BOOSTERS[bid];
             const cnt = gs.getBoosterCount(bid);
@@ -517,6 +517,86 @@ export class WarehousePageView {
                                 AudioManager.playProp();
                                 Platform.feedback.vibrate('light');
                                 this.callbacks.onShowToast(`已获得【${d.title}】×1`);
+                                this.rebuild();
+                            }).catch((err: any) => {
+                                this.callbacks.onShowToast(err instanceof ApiError ? err.message : '领取失败');
+                            });
+                        },
+                        (reason) => {
+                            if (reason) this.callbacks.onShowToast(reason);
+                        }
+                    );
+                },
+                '#FFD08A',
+                'btn_primary'
+            ).node.setPosition(232, 0);
+
+            yCursor -= 146;
+        }
+
+        // 超频模块广告领取卡（与局内第 5 格「超频」按钮联动）
+        {
+            const ocDef = V2_BOOSTERS.booster_overclock;
+            const ocCnt = gs.getBoosterCount('booster_overclock');
+            const ocQuota = gs.checkAdQuota('booster_overclock');
+            const ocCard = createUINode('WhProp_booster_overclock', content, cardW, 134);
+            ocCard.setPosition(0, yCursor - 67);
+            drawRoundRect(ocCard, cardW, 134, 16, '#101E42F0', '#FDE047', 1.8);
+
+            const ot = createLabel(
+                'PTitle_booster_overclock',
+                ocCard,
+                `${ocDef.name}（持有 ${ocCnt} · 余 ${ocQuota.remaining}/${ocQuota.dailyLimit}）`,
+                21,
+                '#FDE047',
+                true,
+                444,
+                30
+            );
+            ot.horizontalAlign = Label.HorizontalAlign.LEFT;
+            ot.node.setPosition(-92, 24);
+
+            const od = createLabel(
+                'PDesc_booster_overclock',
+                ocCard,
+                ocDef.description,
+                17,
+                Colors.textSub,
+                false,
+                444,
+                48,
+                true
+            );
+            od.horizontalAlign = Label.HorizontalAlign.LEFT;
+            od.node.setPosition(-92, -20);
+
+            createButton(
+                'WhClaim_booster_overclock',
+                ocCard,
+                `${AdService.getActionTag()} +1`,
+                152,
+                60,
+                Colors.primary,
+                Colors.textMain,
+                21,
+                () => {
+                    const q = gs.checkAdQuota('booster_overclock');
+                    if (!q.ok) {
+                        this.callbacks.onShowToast(q.message || '今日领取次数已用完');
+                        return;
+                    }
+                    AdService.showRewardedAd(
+                        'booster_overclock',
+                        () => {
+                            void ApiClient.claimAdReward({
+                                adScene: 'booster_overclock',
+                                requestId: ApiClient.genRequestId('ad_oc_wh'),
+                            }).then(async () => {
+                                await gs.refreshFromServer();
+                                this.callbacks.onStateChanged();
+                                AudioManager.playProp();
+                                Platform.feedback.vibrate('light');
+                                this.callbacks.onShowToast(`已获得【${ocDef.name}】×1`);
                                 this.rebuild();
                             }).catch((err: any) => {
                                 this.callbacks.onShowToast(err instanceof ApiError ? err.message : '领取失败');

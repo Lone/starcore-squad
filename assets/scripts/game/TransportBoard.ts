@@ -104,6 +104,7 @@ export class TransportBoard {
     public customQueueXs: number[] | null = null;
     public deliveryTarget: { x: number; y: number } | null = null;
     public customTroughY: number | null = null;
+    public overclockEarlyRelease = false;
     private history: BoardSnapshot[] = [];
     private nextBotUid = 1;
     private cellMap = new Map<string, GeneratedCell>();
@@ -150,6 +151,7 @@ export class TransportBoard {
         this.runners = [];
         this.magnetEffects = [];
         this.undoRemaining = 2;
+        this.overclockEarlyRelease = false;
         this.history = [];
         this.queues = stage.queues.map((col) =>
             col.map((item) => ({
@@ -165,11 +167,41 @@ export class TransportBoard {
         this.revealFrontMystery();
     }
 
+    public setOverclockEarlyRelease(enabled: boolean): boolean {
+        this.overclockEarlyRelease = enabled;
+        if (enabled) {
+            return this.cleanupCompletedSlots();
+        }
+        return false;
+    }
+
     private pushSnapshot(): void {
+        const cellsSnap = this.cells.map((c) => ({ hp: c.hp, state: c.state }));
+        let snapRemoved = this.removedCount;
+        let snapDoneWork = this.doneWork;
+        const liveSlotBotIds = new Set<number>();
+        for (const s of this.slots) {
+            if (s) liveSlotBotIds.add(s.id);
+        }
+        // 超频提前释槽后，已派空槽位但仍在飞往晶核的在途机器人工作量需折算进快照，防止后续回溯丢失容量导致死档
+        for (const r of this.runners) {
+            if (r.state !== 'to_cell' || liveSlotBotIds.has(r.dockBotId)) continue;
+            const idx = this.cells.indexOf(r.targetCell);
+            if (idx < 0) continue;
+            const cs = cellsSnap[idx];
+            if (cs.state === 'removed') continue;
+            cs.hp -= 1;
+            snapDoneWork += 1;
+            if (cs.hp <= 0) {
+                cs.hp = 0;
+                cs.state = 'removed';
+                snapRemoved += 1;
+            }
+        }
         const snap: BoardSnapshot = {
-            cells: this.cells.map((c) => ({ hp: c.hp, state: c.state })),
-            removedCount: this.removedCount,
-            doneWork: this.doneWork,
+            cells: cellsSnap,
+            removedCount: snapRemoved,
+            doneWork: snapDoneWork,
             maxSlots: this.maxSlots,
             slots: this.slots.map((s) => (s ? { ...s } : null)),
             queues: this.queues.map((q) => q.map((item) => (item ? { ...item } : null))),
@@ -708,6 +740,9 @@ export class TransportBoard {
             });
             dispatched = true;
         }
+        if (dispatched && this.overclockEarlyRelease) {
+            this.cleanupCompletedSlots();
+        }
         return dispatched;
     }
 
@@ -796,13 +831,17 @@ export class TransportBoard {
         return { boardChanged, delivered };
     }
 
-    private cleanupCompletedSlots(): void {
+    private cleanupCompletedSlots(): boolean {
+        let cleared = false;
+        const isBotDone = (b: DockedBot): boolean =>
+            this.overclockEarlyRelease ? b.dispatchLeft <= 0 : b.remaining <= 0;
+
         for (let i = 0; i < this.slots.length; i++) {
             const bot = this.slots[i];
-            if (!bot || bot.remaining > 0) continue;
+            if (!bot || !isBotDone(bot)) continue;
             if (bot.linkId > 0) {
                 const partner = this.slots.find((s) => s && s.id !== bot.id && s.linkId === bot.linkId);
-                if (partner && partner.remaining > 0) {
+                if (partner && !isBotDone(partner)) {
                     continue;
                 }
                 if (partner) {
@@ -811,7 +850,9 @@ export class TransportBoard {
                 }
             }
             this.slots[i] = null;
+            cleared = true;
         }
+        return cleared;
     }
 
     public isVictory(): boolean {

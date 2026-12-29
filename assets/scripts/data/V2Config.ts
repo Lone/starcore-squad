@@ -25,6 +25,7 @@ export type AdScene =
     | 'prop_shuffle'
     | 'prop_extra_slot'
     | 'prop_magnet'
+    | 'booster_overclock'
     | 'revive_clear'
     | 'unlock_scene'
     | 'unlock_level'
@@ -50,6 +51,7 @@ export interface AdRuleDef {
     cooldownSeconds: number;
     staminaAmount?: number;
     propId?: PropId;
+    boosterId?: BoosterId;
     description?: string;
 }
 
@@ -323,7 +325,7 @@ export let V2_BOOSTERS: Record<BoosterId, BoosterDef> = {
     booster_overclock: {
         id: 'booster_overclock',
         name: '超频模块',
-        description: '本关搬运 3 倍极速，结算晶核 +20%、材料掉率 +20%。',
+        description: '本关搬运 3 倍极速、派空即释槽，结算晶核 +20%、材料掉率 +20%。',
         coreMultiplier: 1.2,
         dropRateBonus: 0.2,
         speedMultiplier: 3,
@@ -342,6 +344,7 @@ export let V2_AD_RULES: Record<AdScene, AdRuleDef> = {
     prop_shuffle: { scene: 'prop_shuffle', dailyLimit: 5, cooldownSeconds: 30, propId: 'shuffle', description: '领取 1 个重排道具' },
     prop_extra_slot: { scene: 'prop_extra_slot', dailyLimit: 5, cooldownSeconds: 30, propId: 'extra_slot', description: '领取 1 个加槽道具' },
     prop_magnet: { scene: 'prop_magnet', dailyLimit: 5, cooldownSeconds: 30, propId: 'magnet', description: '领取 1 个磁吸道具' },
+    booster_overclock: { scene: 'booster_overclock', dailyLimit: 5, cooldownSeconds: 30, boosterId: 'booster_overclock', description: '领取 1 个超频模块（或局内立即开启超频）' },
     revive_clear: { scene: 'revive_clear', dailyLimit: 10, cooldownSeconds: 15, description: '局内续命清空槽位继续挑战' },
     unlock_scene: { scene: 'unlock_scene', dailyLimit: 2, cooldownSeconds: 60, description: '提前永久解锁指定星域' },
     unlock_level: { scene: 'unlock_level', dailyLimit: 5, cooldownSeconds: 30, description: '永久提前开放已解锁星域中的指定后续关卡' },

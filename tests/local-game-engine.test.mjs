@@ -74,10 +74,10 @@ describe('LocalGameEngine standalone lifecycle', () => {
         assert.equal(l1Win.data.materialsDropped.length, 0);
         assert.equal(l1Win.data.pityUpdates[0].missCount, 1);
 
-        // Replay level 1 costs 5 stamina, idempotent requestId returns same session
+        // Replay level 1 costs 3 stamina, idempotent requestId returns same session
         const l1Replay = await engine.dispatch('battle/start', { mode: 'campaign', levelOrWave: 1, requestId: 'req_l1_r1' });
-        assert.equal(l1Replay.data.staminaCost, 5);
-        assert.equal(l1Replay.data.remainingStamina, 25);
+        assert.equal(l1Replay.data.staminaCost, 3);
+        assert.equal(l1Replay.data.remainingStamina, 27);
         const l1ReplayDup = await engine.dispatch('battle/start', { mode: 'campaign', levelOrWave: 1, requestId: 'req_l1_r1' });
         assert.equal(l1ReplayDup.data.replayed, true);
         assert.equal(l1ReplayDup.data.sessionId, l1Replay.data.sessionId);
