@@ -4243,6 +4243,7 @@ export class GameController extends Component {
         meta?: { sessionId?: string; staminaCost: number; overclockActive: boolean; seedOffset: number }
     ): void {
         this.closeModal();
+        this.gameplayView?.clearAnimations();
         void AdService.preloadScene('prop_magnet');
         this.board.loadStage(stage, this.boardCenterX, this.boardCenterY, this.boardMaxW, this.boardMaxH);
 
@@ -4459,10 +4460,19 @@ export class GameController extends Component {
         if (this.magnetSelectMode) {
             this.setMagnetSelectMode(false);
         }
-        const res = this.board.dispatchFromQueue(colIdx);
+        const landingDelay = this.gameplayView?.isReady() ? 0.22 * this.speedMultiplier : 0;
+        const res = this.board.dispatchFromQueue(colIdx, landingDelay);
         if (res.ok) {
             AudioManager.playDispatch();
-            this.board.stepStreamDispatch(0.2, this.dockY);
+            if (this.gameplayView?.isReady() && res.dispatched) {
+                this.gameplayView.triggerDispatchAnim(
+                    res.dispatched,
+                    res.shiftedCols || [],
+                    res.revealedMysteryCols || []
+                );
+            } else {
+                this.board.stepStreamDispatch(0.2, this.dockY);
+            }
             WechatAdapter.vibrateLight();
             this.refreshPropLabels();
             this.redrawPlayScene();
@@ -4502,6 +4512,7 @@ export class GameController extends Component {
             return;
         }
         if (this.board.useUndo()) {
+            this.gameplayView?.clearAnimations();
             this.session.stuckShown = false;
             AudioManager.playProp();
             WechatAdapter.vibrateLight();
@@ -4559,6 +4570,7 @@ export class GameController extends Component {
         const usedStock = GameState.instance.consumeProp(prop);
         const exec = (): void => {
             if (prop === 'shuffle') {
+                this.gameplayView?.clearAnimations();
                 this.board.useShuffleProp();
                 this.setPlayHint('队列已洗牌，急需颜色已调至前排！');
             } else if (prop === 'extra_slot') {
@@ -4775,6 +4787,7 @@ export class GameController extends Component {
     private handlePlayVictory(): void {
         if (!this.session || this.session.finished) return;
         this.session.finished = true;
+        this.gameplayView?.clearAnimations();
 
         const ses = this.session;
         AudioManager.playVictory();
@@ -6188,7 +6201,9 @@ export class GameController extends Component {
                 const nextCol = this.board.queues.findIndex((q) => q.length > 0 && q[0] !== null);
                 if (nextCol >= 0) {
                     const qp = this.board.getQueueItemWorldPos(nextCol, 0, this.queueTopY);
-                    const liftY = this.gameplayView?.isReady() ? this.gameplayView.layout.queueCardH / 2 + 12 : 42;
+                    const liftY = this.gameplayView?.isReady()
+                        ? this.gameplayView.layout.queueRowYs[0] + this.gameplayView.layout.queueRobotSizes[0] / 2 + 16
+                        : 42;
                     this.tutorialPointerNode.active = true;
                     this.tutorialPointerNode.setPosition(qp.x, qp.y + liftY + Math.sin(this.animTime * 6.5) * 6);
                 } else {
@@ -6199,6 +6214,7 @@ export class GameController extends Component {
             }
 
             const scaledDt = dt * this.speedMultiplier;
+            const uiAnimActive = this.gameplayView ? this.gameplayView.stepAnimations(dt) : false;
             const dispatched = this.board.stepStreamDispatch(scaledDt, this.dockY);
             const { boardChanged, delivered } = this.board.stepRunners(scaledDt, 280);
             const fxActive = this.board.stepMagnetEffects(dt);
@@ -6211,6 +6227,7 @@ export class GameController extends Component {
             }
 
             if (
+                uiAnimActive ||
                 dispatched ||
                 boardChanged ||
                 delivered > 0 ||
@@ -6223,7 +6240,7 @@ export class GameController extends Component {
 
             if (this.board.isVictory()) {
                 this.handlePlayVictory();
-            } else if (!this.modalLayer.active && this.board.isStuckFailure()) {
+            } else if (!this.modalLayer.active && !this.gameplayView?.hasActiveAnimations() && this.board.isStuckFailure()) {
                 this.handlePlayStuck();
             }
         }

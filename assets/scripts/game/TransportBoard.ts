@@ -12,6 +12,22 @@ export interface QueueBotItem {
     linkId: number;
 }
 
+export interface DispatchedBotEvent {
+    colIdx: number;
+    slotIndex: number;
+    dockBotId: number;
+    colorHex: string;
+    capacity: number;
+}
+
+export interface DispatchResult {
+    ok: boolean;
+    reason?: string;
+    dispatched?: DispatchedBotEvent[];
+    shiftedCols?: number[];
+    revealedMysteryCols?: number[];
+}
+
 export interface DockedBot {
     id: number;
     slotIndex: number;
@@ -387,7 +403,7 @@ export class TransportBoard {
         }
     }
 
-    public dispatchFromQueue(colIdx: number): { ok: boolean; reason?: string } {
+    public dispatchFromQueue(colIdx: number, landingDelay = 0): DispatchResult {
         const queue = this.queues[colIdx];
         if (!queue || queue.length === 0) return { ok: false };
 
@@ -410,15 +426,45 @@ export class TransportBoard {
                 return { ok: false, reason: '连体双机需要 2 个空闲调度槽位！' };
             }
             this.pushSnapshot();
+            const oldHeadIds = this.queues.map((q) => (q.length > 0 && q[0] ? q[0].id : -1));
+            const oldDepth1Mystery = this.queues.map((q) => Boolean(q.length > 1 && q[1]?.mystery));
             const itemA = this.queues[colIdx][0]!;
             const itemB = this.queues[partnerCol][0]!;
             this.queues[colIdx][0] = null;
             this.queues[partnerCol][0] = null;
-            this.slots[emptyIndices[0]] = this.createDocked(itemA, emptyIndices[0]);
-            this.slots[emptyIndices[1]] = this.createDocked(itemB, emptyIndices[1]);
+            this.slots[emptyIndices[0]] = this.createDocked(itemA, emptyIndices[0], landingDelay);
+            this.slots[emptyIndices[1]] = this.createDocked(itemB, emptyIndices[1], landingDelay);
+            const dispatched: DispatchedBotEvent[] = [
+                {
+                    colIdx,
+                    slotIndex: emptyIndices[0],
+                    dockBotId: itemA.id,
+                    colorHex: itemA.colorHex,
+                    capacity: itemA.capacity,
+                },
+                {
+                    colIdx: partnerCol,
+                    slotIndex: emptyIndices[1],
+                    dockBotId: itemB.id,
+                    colorHex: itemB.colorHex,
+                    capacity: itemB.capacity,
+                },
+            ];
             this.collapseAlignedQueues();
             this.revealFrontMystery();
-            return { ok: true };
+            const shiftedCols: number[] = [];
+            const revealedMysteryCols: number[] = [];
+            for (let c = 0; c < this.queues.length; c++) {
+                const q = this.queues[c];
+                const newHeadId = q.length > 0 && q[0] ? q[0].id : -1;
+                if (newHeadId !== -1 && newHeadId !== oldHeadIds[c]) {
+                    shiftedCols.push(c);
+                    if (oldDepth1Mystery[c]) {
+                        revealedMysteryCols.push(c);
+                    }
+                }
+            }
+            return { ok: true, dispatched, shiftedCols, revealedMysteryCols };
         }
 
         const emptyIdx = this.slots.findIndex((s) => s === null);
@@ -427,15 +473,38 @@ export class TransportBoard {
         }
 
         this.pushSnapshot();
+        const oldHeadIds = this.queues.map((q) => (q.length > 0 && q[0] ? q[0].id : -1));
+        const oldDepth1Mystery = this.queues.map((q) => Boolean(q.length > 1 && q[1]?.mystery));
         const item = queue[0]!;
         queue[0] = null;
-        this.slots[emptyIdx] = this.createDocked(item, emptyIdx);
+        this.slots[emptyIdx] = this.createDocked(item, emptyIdx, landingDelay);
+        const dispatched: DispatchedBotEvent[] = [
+            {
+                colIdx,
+                slotIndex: emptyIdx,
+                dockBotId: item.id,
+                colorHex: item.colorHex,
+                capacity: item.capacity,
+            },
+        ];
         this.collapseAlignedQueues();
         this.revealFrontMystery();
-        return { ok: true };
+        const shiftedCols: number[] = [];
+        const revealedMysteryCols: number[] = [];
+        for (let c = 0; c < this.queues.length; c++) {
+            const q = this.queues[c];
+            const newHeadId = q.length > 0 && q[0] ? q[0].id : -1;
+            if (newHeadId !== -1 && newHeadId !== oldHeadIds[c]) {
+                shiftedCols.push(c);
+                if (oldDepth1Mystery[c]) {
+                    revealedMysteryCols.push(c);
+                }
+            }
+        }
+        return { ok: true, dispatched, shiftedCols, revealedMysteryCols };
     }
 
-    private createDocked(item: QueueBotItem, slotIndex: number): DockedBot {
+    private createDocked(item: QueueBotItem, slotIndex: number, initialCooldown = 0): DockedBot {
         return {
             id: item.id,
             slotIndex,
@@ -445,7 +514,7 @@ export class TransportBoard {
             dispatchLeft: item.capacity,
             maxCapacity: item.capacity,
             linkId: item.linkId,
-            cooldown: 0,
+            cooldown: initialCooldown,
         };
     }
 

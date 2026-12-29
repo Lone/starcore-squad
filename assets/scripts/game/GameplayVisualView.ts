@@ -6,6 +6,7 @@ import {
     Node,
     Sprite,
     SpriteFrame,
+    UIOpacity,
     UITransform,
 } from 'cc';
 import { AudioManager } from '../core/AudioManager';
@@ -14,7 +15,7 @@ import { MAX_DOCK_SLOTS } from '../data/GameTypes';
 import { Colors } from '../ui/Theme';
 import { createLabel, createUINode } from '../ui/UIHelper';
 import { UIKit } from '../ui/UIKit';
-import { TransportBoard } from './TransportBoard';
+import { DispatchedBotEvent, TransportBoard } from './TransportBoard';
 
 export type GameplayUIKey =
     | 'board_ship_composite'
@@ -106,6 +107,9 @@ export interface GameplayLayoutMetrics {
     queueCardW: number;
     queueCardH: number;
     queueCentersX: number[];
+    queueRowYs: number[];
+    queueRobotSizes: number[];
+    queueDepthPillY: number;
     boardScale: number;
     boardShipW: number;
     boardShipH: number;
@@ -157,20 +161,47 @@ interface SlotView {
     button: Button;
 }
 
-interface QueueView {
+interface QueueStackItemView {
     root: Node;
-    cardSprite: Sprite;
-    chainSprite: Sprite;
+    opacity: UIOpacity;
+    discGfx: Graphics;
     robot: DualRobotNode;
     blindSprite: Sprite;
-    badgeRoot: Node;
-    badgeFill: Sprite;
-    badgeRim: Sprite;
-    badgeLabel: Label;
-    waitLabel: Label;
-    dots: Array<{ root: Node; sprite: Sprite }>;
+    blindTf: UITransform;
+    badgeRoot: Node | null;
+    badgeFill: Sprite | null;
+    badgeRim: Sprite | null;
+    badgeLabel: Label | null;
+    badgeTf: UITransform | null;
+    badgeFillTf: UITransform | null;
+    badgeRimTf: UITransform | null;
+}
+
+interface QueueView {
+    root: Node;
+    items: QueueStackItemView[];
+    waitRoot: Node;
+    depthPillGfx: Graphics;
     depthLabel: Label;
     button: Button;
+}
+
+interface ActiveJump {
+    dockBotId: number;
+    slotIndex: number;
+    colorHex: string;
+    startX: number;
+    startY: number;
+    endX: number;
+    endY: number;
+    elapsed: number;
+    duration: number;
+}
+
+interface JumpPoolNode {
+    root: Node;
+    discGfx: Graphics;
+    robot: DualRobotNode;
 }
 
 export interface RightPropBtnHandle {
@@ -185,6 +216,57 @@ function safeColor(hex: string): Color {
         return new Color().fromHEX(hex || '#38BDF8');
     } catch {
         return new Color(56, 189, 248, 255);
+    }
+}
+
+function isLightColor(hex: string): boolean {
+    const c = safeColor(hex);
+    return (0.299 * c.r + 0.587 * c.g + 0.114 * c.b) / 255 >= 0.62;
+}
+
+function drawColorDisc(
+    g: Graphics,
+    size: number,
+    colorHex: string,
+    mystery: boolean,
+    isFront: boolean,
+    pulseAlpha = 0
+): void {
+    g.clear();
+    const r = size * (isFront ? 0.52 : 0.50);
+
+    // Subtle soft ground shadow on bright silver runway
+    g.fillColor = new Color(15, 23, 42, isFront ? 58 : 42);
+    g.ellipse(0, -r * 0.24, r * 0.96, r * 0.80);
+    g.fill();
+
+    if (mystery) {
+        g.fillColor = new Color(30, 36, 52, 240);
+        g.circle(0, 0, r);
+        g.fill();
+        g.strokeColor = new Color(251, 191, 36, 250);
+        g.lineWidth = isFront ? 3.5 : 2.2;
+        g.circle(0, 0, r);
+        g.stroke();
+    } else {
+        const col = safeColor(colorHex);
+        col.a = 255;
+        g.fillColor = col;
+        g.circle(0, 0, r);
+        g.fill();
+
+        const light = isLightColor(colorHex);
+        g.strokeColor = light ? new Color(30, 41, 59, 235) : new Color(255, 255, 255, 245);
+        g.lineWidth = isFront ? 3.5 : 2.2;
+        g.circle(0, 0, r);
+        g.stroke();
+    }
+
+    if (isFront && pulseAlpha > 0) {
+        g.strokeColor = new Color(253, 224, 71, Math.round(pulseAlpha));
+        g.lineWidth = 3.2;
+        g.circle(0, 0, r + 5.5);
+        g.stroke();
     }
 }
 
@@ -204,12 +286,19 @@ export class GameplayVisualView {
     private slotsRoot: Node;
     private slotsBgSprite: Sprite;
     private queueRoot: Node;
-    private queueBgSprite: Sprite;
+    private queueLaneGfx: Graphics;
+    private queueLinksGfx: Graphics;
+    private jumpLayer: Node;
 
     private crystalPool: DualCrystalNode[] = [];
     private runnerPool: DualRobotNode[] = [];
+    private jumpPool: JumpPoolNode[] = [];
     private slotViews: SlotView[] = [];
     private queueViews: QueueView[] = [];
+    private activeJumps: ActiveJump[] = [];
+    private colAdvanceTimers: number[] = [-1, -1, -1, -1];
+    private colRevealMystery: boolean[] = [false, false, false, false];
+    private slotBounceTimers: number[] = new Array(MAX_DOCK_SLOTS).fill(0);
     private propIconBindings: Array<{ key: GameplayUIKey; sprite: Sprite }> = [];
     private propBgBindings: Sprite[] = [];
     private propBadgeBindings: Sprite[] = [];
@@ -224,9 +313,9 @@ export class GameplayVisualView {
         safeBottom: number
     ): GameplayLayoutMetrics {
         const panelW = Math.min(fullWidth - 32, 760);
-        const queueH = fullHeight >= 1380 ? 216 : 204;
+        const queueH = fullHeight >= 1380 ? 256 : 236;
         const slotsH = fullHeight >= 1380 ? 124 : 114;
-        const bottomPad = Math.max(safeBottom, 24);
+        const bottomPad = Math.max(12, Math.round(safeBottom * 0.4));
         const queueCenterY = -fullHeight / 2 + bottomPad + queueH / 2;
         const slotsCenterY = queueCenterY + queueH / 2 + 12 + slotsH / 2;
 
@@ -242,18 +331,21 @@ export class GameplayVisualView {
             slotCentersX.push(slotStartX + i * (slotW + slotGap));
         }
 
-        // 4 full-width queue cards (no panel title, no column labels!)
-        const qPadX = 16;
+        // 4 floating vertical-stack robot queue columns (no dark panel box, no titles)
+        const qPadX = 10;
         const qGap = 10;
         const qCount = 4;
         const queueCardW = Math.floor((panelW - qPadX * 2 - qGap * (qCount - 1)) / qCount);
-        const queueCardH = queueH - 24;
+        const queueCardH = queueH - 8;
         const qSpan = queueCardW * qCount + qGap * (qCount - 1);
         const qStartX = -qSpan / 2 + queueCardW / 2;
         const queueCentersX: number[] = [];
         for (let i = 0; i < qCount; i++) {
             queueCentersX.push(qStartX + i * (queueCardW + qGap));
         }
+        const queueRobotSizes = queueH >= 250 ? [86, 62, 48, 38] : [80, 58, 45, 36];
+        const queueRowYs = queueH >= 250 ? [82, 14, -36, -76] : [74, 11, -35, -72];
+        const queueDepthPillY = queueH >= 250 ? -112 : -105;
 
         // 5 horizontal prop buttons above the board
         const propGap = 10;
@@ -305,6 +397,9 @@ export class GameplayVisualView {
             queueCardW,
             queueCardH,
             queueCentersX,
+            queueRowYs,
+            queueRobotSizes,
+            queueDepthPillY,
             boardScale,
             boardShipW,
             boardShipH,
@@ -367,14 +462,17 @@ export class GameplayVisualView {
         this.slotsBgSprite.type = Sprite.Type.SLICED;
         this.buildSlots();
 
-        // Layer 7: Full-width 4-column queue panel (NO panel title, NO column headers)
+        // Layer 7: Floating 4-column vertical robot queue directly on bright silver runway
         this.queueRoot = createUINode('QueuePanelV2', parent, layout.panelW, layout.queueH);
         this.queueRoot.setPosition(0, layout.queueCenterY);
-        const qBgNode = createUINode('QueueBg', this.queueRoot, layout.panelW, layout.queueH);
-        this.queueBgSprite = qBgNode.addComponent(Sprite);
-        this.queueBgSprite.sizeMode = Sprite.SizeMode.CUSTOM;
-        this.queueBgSprite.type = Sprite.Type.SLICED;
+        const qLaneNode = createUINode('QueueLaneGfx', this.queueRoot, layout.panelW, layout.queueH);
+        this.queueLaneGfx = qLaneNode.addComponent(Graphics);
         this.buildQueues();
+        const qLinksNode = createUINode('QueueLinksGfx', this.queueRoot, layout.panelW, layout.queueH);
+        this.queueLinksGfx = qLinksNode.addComponent(Graphics);
+
+        // Layer 8: Topmost flying jump-to-slot robots
+        this.jumpLayer = createUINode('JumpAnimLayer', parent, fullWidth, fullHeight);
 
         // Start hidden until sprite frames finish loading so legacy fallback can show cleanly
         this.setVisible(false);
@@ -400,6 +498,91 @@ export class GameplayVisualView {
         this.fxOverlayGfx.node.active = visible;
         this.slotsRoot.active = visible;
         this.queueRoot.active = visible;
+        this.jumpLayer.active = visible;
+    }
+
+    public triggerDispatchAnim(
+        dispatched: DispatchedBotEvent[],
+        shiftedCols: number[],
+        revealedMysteryCols: number[]
+    ): void {
+        const endY = this.layout.slotsCenterY + 8;
+        const startY = this.layout.queueCenterY + this.layout.queueRowYs[0];
+        for (const ev of dispatched) {
+            this.activeJumps.push({
+                dockBotId: ev.dockBotId,
+                slotIndex: ev.slotIndex,
+                colorHex: ev.colorHex,
+                startX: this.layout.queueCentersX[ev.colIdx],
+                startY,
+                endX: this.layout.slotCentersX[ev.slotIndex],
+                endY,
+                elapsed: 0,
+                duration: 0.22,
+            });
+        }
+        for (const c of shiftedCols) {
+            if (c >= 0 && c < this.colAdvanceTimers.length) {
+                this.colAdvanceTimers[c] = 0;
+                this.colRevealMystery[c] = revealedMysteryCols.indexOf(c) >= 0;
+            }
+        }
+    }
+
+    public stepAnimations(dt: number): boolean {
+        let wasActive =
+            this.activeJumps.length > 0 ||
+            this.colAdvanceTimers.some((t) => t >= 0) ||
+            this.slotBounceTimers.some((t) => t > 0);
+
+        if (!wasActive) return false;
+
+        if (this.activeJumps.length > 0) {
+            const remaining: ActiveJump[] = [];
+            for (const j of this.activeJumps) {
+                j.elapsed += dt;
+                if (j.elapsed >= j.duration) {
+                    if (j.slotIndex >= 0 && j.slotIndex < this.slotBounceTimers.length) {
+                        this.slotBounceTimers[j.slotIndex] = 0.14;
+                    }
+                } else {
+                    remaining.push(j);
+                }
+            }
+            this.activeJumps = remaining;
+        }
+
+        for (let c = 0; c < this.colAdvanceTimers.length; c++) {
+            if (this.colAdvanceTimers[c] >= 0) {
+                this.colAdvanceTimers[c] += dt;
+                if (this.colAdvanceTimers[c] >= 0.18) {
+                    this.colAdvanceTimers[c] = -1;
+                    this.colRevealMystery[c] = false;
+                }
+            }
+        }
+
+        for (let i = 0; i < this.slotBounceTimers.length; i++) {
+            if (this.slotBounceTimers[i] > 0) {
+                this.slotBounceTimers[i] = Math.max(0, this.slotBounceTimers[i] - dt);
+            }
+        }
+
+        return true;
+    }
+
+    public hasActiveAnimations(): boolean {
+        return this.activeJumps.length > 0 || this.colAdvanceTimers.some((t) => t >= 0);
+    }
+
+    public clearAnimations(): void {
+        this.activeJumps = [];
+        this.colAdvanceTimers = [-1, -1, -1, -1];
+        this.colRevealMystery = [false, false, false, false];
+        this.slotBounceTimers = new Array(MAX_DOCK_SLOTS).fill(0);
+        for (const jp of this.jumpPool) {
+            jp.root.active = false;
+        }
     }
 
     public async loadAssets(): Promise<boolean> {
@@ -526,7 +709,6 @@ export class GameplayVisualView {
         const pg = this.frames.get('panel_glass_blue');
         if (pg) {
             this.slotsBgSprite.spriteFrame = pg;
-            this.queueBgSprite.spriteFrame = pg;
         }
 
         const sc = this.frames.get('slot_cell_bg');
@@ -545,20 +727,22 @@ export class GameplayVisualView {
             if (rm) sv.robot.armorSprite.spriteFrame = rm;
         }
 
-        const qn = this.frames.get('queue_card_normal');
-        const ch = this.frames.get('icon_chain_badge');
         const bb = this.frames.get('blind_box_cube');
         const bcf = this.frames.get('badge_count_circle');
         const bcr = this.frames.get('badge_count_rim');
 
         for (const qv of this.queueViews) {
-            if (qn) qv.cardSprite.spriteFrame = qn;
-            if (ch) qv.chainSprite.spriteFrame = ch;
-            if (rb) qv.robot.bodySprite.spriteFrame = rb;
-            if (rm) qv.robot.armorSprite.spriteFrame = rm;
-            if (bb) qv.blindSprite.spriteFrame = bb;
-            if (bcf) qv.badgeFill.spriteFrame = bcf;
-            if (bcr) qv.badgeRim.spriteFrame = bcr;
+            for (const it of qv.items) {
+                if (rb) it.robot.bodySprite.spriteFrame = rb;
+                if (rm) it.robot.armorSprite.spriteFrame = rm;
+                if (bb) it.blindSprite.spriteFrame = bb;
+                if (bcf && it.badgeFill) it.badgeFill.spriteFrame = bcf;
+                if (bcr && it.badgeRim) it.badgeRim.spriteFrame = bcr;
+            }
+        }
+        for (const jp of this.jumpPool) {
+            if (rb) jp.robot.bodySprite.spriteFrame = rb;
+            if (rm) jp.robot.armorSprite.spriteFrame = rm;
         }
 
         const pbg = this.frames.get('prop_btn_bg');
@@ -696,89 +880,156 @@ export class GameplayVisualView {
     }
 
     private buildQueues(): void {
-        const { queueCardW, queueCardH, queueCentersX } = this.layout;
+        const { queueCardW, queueH, queueCentersX, queueRowYs, queueRobotSizes, queueDepthPillY } = this.layout;
+        const laneG = this.queueLaneGfx;
+        laneG.clear();
+        for (let col = 0; col < 4; col++) {
+            const cx = queueCentersX[col];
+            const lw = queueCardW - 6;
+            const lh = queueH - 4;
+            laneG.fillColor = new Color(255, 255, 255, 88);
+            laneG.roundRect(cx - lw / 2, -lh / 2, lw, lh, 24);
+            laneG.fill();
+            laneG.strokeColor = new Color(148, 178, 214, 115);
+            laneG.lineWidth = 1.5;
+            laneG.roundRect(cx - lw / 2, -lh / 2, lw, lh, 24);
+            laneG.stroke();
+        }
+
         for (let col = 0; col < 4; col++) {
             const colIdx = col;
-            const root = createUINode(`QueueV2_${col}`, this.queueRoot, queueCardW, queueCardH);
+            const root = createUINode(`QueueV2_${col}`, this.queueRoot, queueCardW, queueH);
             root.setPosition(queueCentersX[col], 0);
 
-            const cardNode = createUINode(`QueueV2Card_${col}`, root, queueCardW, queueCardH);
-            const cardSprite = cardNode.addComponent(Sprite);
-            cardSprite.sizeMode = Sprite.SizeMode.CUSTOM;
-            cardSprite.type = Sprite.Type.SLICED;
+            // Build back-to-front (depth 3 -> 0) so front robot always renders on top
+            const items: QueueStackItemView[] = new Array(4);
+            for (let d = 3; d >= 0; d--) {
+                const sz = queueRobotSizes[d];
+                const itemRoot = createUINode(`QueueV2Item_${col}_${d}`, root, sz + 20, sz + 20);
+                itemRoot.setPosition(0, queueRowYs[d]);
+                const opacity = itemRoot.addComponent(UIOpacity);
 
-            const chainNode = createUINode(`QueueV2Chain_${col}`, root, 36, 36);
-            chainNode.setPosition(queueCardW / 2 - 22, queueCardH / 2 - 22);
-            const chainSprite = chainNode.addComponent(Sprite);
-            chainSprite.sizeMode = Sprite.SizeMode.CUSTOM;
-            chainNode.active = false;
+                const discNode = createUINode(`QueueV2Disc_${col}_${d}`, itemRoot, sz + 24, sz + 24);
+                const discGfx = discNode.addComponent(Graphics);
 
-            const botSize = Math.min(110, queueCardW - 36);
-            const robot = this.createDualRobotNode(root, `QueueV2Bot_${col}`, botSize);
-            robot.root.setPosition(0, 22);
+                const robot = this.createDualRobotNode(itemRoot, `QueueV2Bot_${col}_${d}`, sz);
+                robot.root.active = false;
 
-            const blindSize = Math.min(98, queueCardW - 44);
-            const blindNode = createUINode(`QueueV2Blind_${col}`, root, blindSize, blindSize);
-            blindNode.setPosition(0, 22);
-            const blindSprite = blindNode.addComponent(Sprite);
-            blindSprite.sizeMode = Sprite.SizeMode.CUSTOM;
-            blindNode.active = false;
+                const blindSz = Math.round(sz * 0.90);
+                const blindNode = createUINode(`QueueV2Blind_${col}_${d}`, itemRoot, blindSz, blindSz);
+                const blindSprite = blindNode.addComponent(Sprite);
+                blindSprite.sizeMode = Sprite.SizeMode.CUSTOM;
+                blindNode.active = false;
 
-            const badgeSize = 38;
-            const badgeRoot = createUINode(`QueueV2Badge_${col}`, root, badgeSize, badgeSize);
-            badgeRoot.setPosition(Math.round(queueCardW * 0.25), -14);
-            const bfNode = createUINode(`QueueV2BadgeFill_${col}`, badgeRoot, badgeSize, badgeSize);
-            const badgeFill = bfNode.addComponent(Sprite);
-            badgeFill.sizeMode = Sprite.SizeMode.CUSTOM;
-            const brNode = createUINode(`QueueV2BadgeRim_${col}`, badgeRoot, badgeSize, badgeSize);
-            const badgeRim = brNode.addComponent(Sprite);
-            badgeRim.sizeMode = Sprite.SizeMode.CUSTOM;
-            const badgeLabel = createLabel(`QueueV2BadgeTxt_${col}`, badgeRoot, '', 20, '#FFFFFF', true, badgeSize, badgeSize);
-            UIKit.bindFont(badgeLabel, 'rajdhani_bold');
+                let badgeRoot: Node | null = null;
+                let badgeFill: Sprite | null = null;
+                let badgeRim: Sprite | null = null;
+                let badgeLabel: Label | null = null;
+                let badgeTf: UITransform | null = null;
+                let badgeFillTf: UITransform | null = null;
+                let badgeRimTf: UITransform | null = null;
+                if (d === 0 || d === 1) {
+                    const bSz = d === 0 ? 38 : 24;
+                    const fontSz = d === 0 ? 19 : 13;
+                    badgeRoot = createUINode(`QueueV2Badge_${col}_${d}`, itemRoot, bSz, bSz);
+                    badgeRoot.setPosition(Math.round(sz * 0.36), -Math.round(sz * 0.28));
+                    badgeTf = badgeRoot.getComponent(UITransform)!;
 
-            const waitLabel = createLabel(`QueueV2Wait_${col}`, root, '待联动', 16, '#FBBF24', true, queueCardW - 12, 26);
-            waitLabel.node.setPosition(0, 18);
-            waitLabel.node.active = false;
+                    const bfNode = createUINode(`QueueV2BadgeFill_${col}_${d}`, badgeRoot, bSz, bSz);
+                    badgeFill = bfNode.addComponent(Sprite);
+                    badgeFill.sizeMode = Sprite.SizeMode.CUSTOM;
+                    badgeFillTf = bfNode.getComponent(UITransform)!;
 
-            // Horizontal row of 3 circular preview dots (NO mini robots, NO numbers on ?)
-            const dots: Array<{ root: Node; sprite: Sprite }> = [];
-            const dotSz = 32;
-            const dotGap = 8;
-            const dotStartX = -((3 - 1) * (dotSz + dotGap)) / 2;
-            for (let d = 0; d < 3; d++) {
-                const dNode = createUINode(`QueueV2Dot_${col}_${d}`, root, dotSz, dotSz);
-                dNode.setPosition(dotStartX + d * (dotSz + dotGap), -queueCardH / 2 + 28);
-                const dSp = dNode.addComponent(Sprite);
-                dSp.sizeMode = Sprite.SizeMode.CUSTOM;
-                dNode.active = false;
-                dots.push({ root: dNode, sprite: dSp });
+                    const brNode = createUINode(`QueueV2BadgeRim_${col}_${d}`, badgeRoot, bSz, bSz);
+                    badgeRim = brNode.addComponent(Sprite);
+                    badgeRim.sizeMode = Sprite.SizeMode.CUSTOM;
+                    badgeRimTf = brNode.getComponent(UITransform)!;
+
+                    badgeLabel = createLabel(
+                        `QueueV2BadgeTxt_${col}_${d}`,
+                        badgeRoot,
+                        '',
+                        fontSz,
+                        '#FFFFFF',
+                        true,
+                        bSz,
+                        bSz
+                    );
+                    UIKit.bindFont(badgeLabel, 'rajdhani_bold');
+                    badgeRoot.active = false;
+                }
+
+                itemRoot.active = false;
+                items[d] = {
+                    root: itemRoot,
+                    opacity,
+                    discGfx,
+                    robot,
+                    blindSprite,
+                    blindTf: blindNode.getComponent(UITransform)!,
+                    badgeRoot,
+                    badgeFill,
+                    badgeRim,
+                    badgeLabel,
+                    badgeTf,
+                    badgeFillTf,
+                    badgeRimTf,
+                };
             }
 
-            const depthLabel = createLabel(`QueueV2Depth_${col}`, root, '', 12, '#CBD5E1', true, 40, 18);
-            depthLabel.node.setPosition(-queueCardW / 2 + 24, queueCardH / 2 - 18);
+            // Linked-pair wait pill centered at depth 0
+            const waitRoot = createUINode(`QueueV2Wait_${col}`, root, 96, 36);
+            waitRoot.setPosition(0, queueRowYs[0]);
+            const waitGfxNode = createUINode(`QueueV2WaitBg_${col}`, waitRoot, 96, 36);
+            const waitGfx = waitGfxNode.addComponent(Graphics);
+            waitGfx.fillColor = new Color(15, 23, 42, 224);
+            waitGfx.roundRect(-44, -15, 88, 30, 15);
+            waitGfx.fill();
+            waitGfx.strokeColor = new Color(251, 191, 36, 240);
+            waitGfx.lineWidth = 2;
+            waitGfx.roundRect(-44, -15, 88, 30, 15);
+            waitGfx.stroke();
+            createLabel(`QueueV2WaitTxt_${col}`, waitRoot, '待联动', 15, '#FDE047', true, 84, 24);
+            waitRoot.active = false;
+
+            // +N remaining depth pill at bottom of column
+            const pillW = 48;
+            const pillH = queueH >= 250 ? 20 : 18;
+            const depthPillNode = createUINode(`QueueV2DepthPill_${col}`, root, pillW, pillH);
+            depthPillNode.setPosition(0, queueDepthPillY);
+            const depthPillGfx = depthPillNode.addComponent(Graphics);
+            depthPillGfx.clear();
+
+            const depthLabel = createLabel(`QueueV2Depth_${col}`, root, '', 12, '#F1F5F9', true, pillW, pillH);
+            depthLabel.node.setPosition(0, queueDepthPillY);
             depthLabel.node.active = false;
             UIKit.bindFont(depthLabel, 'rajdhani_bold');
 
             const button = root.addComponent(Button);
             button.transition = Button.Transition.SCALE;
-            button.zoomScale = 0.94;
+            button.zoomScale = 0.95;
             root.on(Button.EventType.CLICK, () => this.onQueueClick(colIdx));
 
             this.queueViews.push({
                 root,
-                cardSprite,
-                chainSprite,
-                robot,
-                blindSprite,
-                badgeRoot,
-                badgeFill,
-                badgeRim,
-                badgeLabel,
-                waitLabel,
-                dots,
+                items,
+                waitRoot,
+                depthPillGfx,
                 depthLabel,
                 button,
             });
+        }
+    }
+
+    private ensureJumpPool(count: number): void {
+        while (this.jumpPool.length < count) {
+            const idx = this.jumpPool.length;
+            const root = createUINode(`JumpBot_${idx}`, this.jumpLayer, 120, 120);
+            const discNode = createUINode(`JumpBotDisc_${idx}`, root, 120, 120);
+            const discGfx = discNode.addComponent(Graphics);
+            const robot = this.createDualRobotNode(root, `JumpBotSprite_${idx}`, 86);
+            root.active = false;
+            this.jumpPool.push({ root, discGfx, robot });
         }
     }
 
@@ -876,6 +1127,10 @@ export class GameplayVisualView {
 
         // 4. 6 Full-width slots (ZERO yellow link line between slots!)
         const pulse = 0.5 + 0.5 * Math.sin(pulsePhase * 7.5);
+        const flyingIds = new Set<number>();
+        for (const j of this.activeJumps) {
+            flyingIds.add(j.dockBotId);
+        }
         for (let i = 0; i < MAX_DOCK_SLOTS; i++) {
             const sv = this.slotViews[i];
             sv.ringGfx.clear();
@@ -883,6 +1138,7 @@ export class GameplayVisualView {
             if (i >= board.maxSlots) {
                 sv.glowSprite.node.active = false;
                 sv.robot.root.active = false;
+                sv.robot.root.setScale(1, 1, 1);
                 sv.lockSprite.node.active = true;
                 sv.label.node.active = !isTutorial;
                 sv.label.string = extraStock > 0 ? '解锁' : '广告解锁';
@@ -894,113 +1150,279 @@ export class GameplayVisualView {
             sv.lockSprite.node.active = false;
             const docked = board.slots[i];
             if (docked) {
-                const isMagCandidate = magnetSelectMode && docked.dispatchLeft > 0;
+                const isFlying = flyingIds.has(docked.id);
+                const isMagCandidate = magnetSelectMode && docked.dispatchLeft > 0 && !isFlying;
+                const slotCol = safeColor(docked.colorHex);
+                const hw = this.layout.slotW / 2 - 1;
+                const hh = this.layout.slotH / 2 - 1;
+
+                if (isFlying) {
+                    sv.glowSprite.node.active = false;
+                    sv.robot.root.active = false;
+                    sv.label.node.active = false;
+                    sv.button.interactable = false;
+                    // Subtle landing target outline
+                    sv.ringGfx.strokeColor = new Color(slotCol.r, slotCol.g, slotCol.b, 125);
+                    sv.ringGfx.lineWidth = 2;
+                    sv.ringGfx.roundRect(-hw, -hh, hw * 2, hh * 2, 16);
+                    sv.ringGfx.stroke();
+                    continue;
+                }
+
                 sv.glowSprite.node.active = true;
-                sv.glowSprite.color = safeColor(docked.colorHex);
+                sv.glowSprite.color = new Color(slotCol.r, slotCol.g, slotCol.b, 255);
+                sv.glowSprite.node.setScale(1.12, 1.12, 1);
                 sv.robot.root.active = true;
-                sv.robot.armorSprite.color = safeColor(docked.colorHex);
+                sv.robot.armorSprite.color = slotCol;
+
+                // Landing bounce squash-and-stretch
+                const bt = this.slotBounceTimers[i];
+                if (bt > 0) {
+                    const u = 1 - bt / 0.14;
+                    const wave = Math.sin(u * Math.PI);
+                    sv.robot.root.setScale(1 + 0.16 * wave, 1 - 0.14 * wave, 1);
+                } else {
+                    sv.robot.root.setScale(1, 1, 1);
+                }
+
                 sv.label.node.active = true;
                 sv.label.string = `×${docked.remaining}`;
                 sv.label.color = safeColor(Colors.textMain);
                 sv.button.interactable = isMagCandidate;
 
+                // Colored slot frame + bright hairline for dark colors
                 if (isMagCandidate) {
-                    const hw = this.layout.slotW / 2 + 2;
-                    const hh = this.layout.slotH / 2 + 2;
                     sv.ringGfx.strokeColor = new Color(253, 224, 71, Math.round(180 + 75 * pulse));
                     sv.ringGfx.lineWidth = 3.5 + 1.2 * pulse;
+                    sv.ringGfx.roundRect(-hw - 3, -hh - 3, (hw + 3) * 2, (hh + 3) * 2, 16);
+                    sv.ringGfx.stroke();
+                } else {
+                    sv.ringGfx.strokeColor = slotCol;
+                    sv.ringGfx.lineWidth = 3.2;
                     sv.ringGfx.roundRect(-hw, -hh, hw * 2, hh * 2, 16);
                     sv.ringGfx.stroke();
+                    if (!isLightColor(docked.colorHex)) {
+                        sv.ringGfx.strokeColor = new Color(255, 255, 255, 140);
+                        sv.ringGfx.lineWidth = 1.2;
+                        sv.ringGfx.roundRect(-hw + 2.5, -hh + 2.5, (hw - 2.5) * 2, (hh - 2.5) * 2, 13);
+                        sv.ringGfx.stroke();
+                    }
                 }
             } else {
                 sv.glowSprite.node.active = false;
                 sv.robot.root.active = false;
+                sv.robot.root.setScale(1, 1, 1);
                 sv.label.node.active = false;
                 sv.button.interactable = false;
             }
         }
 
-        // 5. 4 Full-width queue columns (NO panel title, NO column headers!)
-        const qNormal = this.frames.get('queue_card_normal');
-        const qActive = this.frames.get('queue_card_active');
-        const dotColorSf = this.frames.get('queue_dot_color');
-        const dotMysSf = this.frames.get('queue_dot_mystery');
+        // 5. Floating 4-column vertical shrinking robot stacks (Option B)
+        const { queueCentersX, queueRowYs, queueRobotSizes, queueDepthPillY } = this.layout;
         const emptySlots = board.slots.filter((s) => s === null).length;
+        const liveYs: number[][] = [
+            [queueRowYs[0], queueRowYs[1], queueRowYs[2], queueRowYs[3]],
+            [queueRowYs[0], queueRowYs[1], queueRowYs[2], queueRowYs[3]],
+            [queueRowYs[0], queueRowYs[1], queueRowYs[2], queueRowYs[3]],
+            [queueRowYs[0], queueRowYs[1], queueRowYs[2], queueRowYs[3]],
+        ];
 
         for (let colIdx = 0; colIdx < this.queueViews.length; colIdx++) {
             const qv = this.queueViews[colIdx];
             const q = board.queues[colIdx];
+            qv.depthPillGfx.clear();
+
             if (!q || q.length === 0) {
                 qv.root.active = false;
                 continue;
             }
             qv.root.active = true;
 
+            const advT = this.colAdvanceTimers[colIdx];
+            const advancing = advT >= 0;
+            const advU = advancing ? Math.min(1, advT / 0.18) : 1;
+            const advEase = 1 - Math.pow(1 - advU, 3);
+            const revealMys = advancing && this.colRevealMystery[colIdx];
+
             const front = q[0];
             if (!front) {
-                if (qNormal) qv.cardSprite.spriteFrame = qNormal;
-                qv.chainSprite.node.active = false;
-                qv.robot.root.active = false;
-                qv.blindSprite.node.active = false;
-                qv.badgeRoot.active = false;
-                qv.waitLabel.node.active = true;
+                qv.waitRoot.active = true;
                 qv.button.interactable = false;
             } else {
-                qv.waitLabel.node.active = false;
+                qv.waitRoot.active = false;
                 qv.button.interactable = true;
-                const isLinked = front.linkId > 0;
-                const partnerReady =
-                    isLinked &&
-                    emptySlots >= 2 &&
-                    board.queues.some((other, oi) => oi !== colIdx && other[0] && other[0].linkId === front.linkId);
-                const highlight = partnerReady || (!isLinked && emptySlots >= 1 && colIdx === 0);
-                if (highlight && qActive) {
-                    qv.cardSprite.spriteFrame = qActive;
-                } else if (qNormal) {
-                    qv.cardSprite.spriteFrame = qNormal;
-                }
-                qv.chainSprite.node.active = isLinked;
-
-                if (front.mystery) {
-                    qv.robot.root.active = false;
-                    qv.blindSprite.node.active = true;
-                    qv.badgeRoot.active = false;
-                } else {
-                    qv.blindSprite.node.active = false;
-                    qv.robot.root.active = true;
-                    qv.robot.armorSprite.color = safeColor(front.colorHex);
-                    qv.badgeRoot.active = true;
-                    qv.badgeFill.color = safeColor(front.colorHex);
-                    qv.badgeLabel.string = `${front.capacity}`;
-                }
             }
 
-            // Bottom horizontal preview row (depths 1..3; ? dots strictly hide color AND count)
-            for (let d = 0; d < 3; d++) {
-                const dot = qv.dots[d];
-                const sub = q[d + 1];
-                if (!sub) {
-                    dot.root.active = false;
+            const isLinkedFront = Boolean(front && front.linkId > 0);
+            const partnerReady =
+                isLinkedFront &&
+                emptySlots >= 2 &&
+                board.queues.some((other, oi) => oi !== colIdx && other[0] && other[0].linkId === front!.linkId);
+            const canTapFront = Boolean(front && (isLinkedFront ? partnerReady : emptySlots >= 1));
+
+            for (let d = 0; d < 4; d++) {
+                const itView = qv.items[d];
+                const item = q[d];
+                if (!item) {
+                    itView.root.active = false;
                     continue;
                 }
-                dot.root.active = true;
-                if (sub.mystery) {
-                    if (dotMysSf) dot.sprite.spriteFrame = dotMysSf;
-                    dot.sprite.color = new Color(255, 255, 255, 255);
+                itView.root.active = true;
+
+                let curY = queueRowYs[d];
+                let curSize = queueRobotSizes[d];
+                let curOp = 255;
+
+                if (advancing) {
+                    if (d < 3) {
+                        const fromY = queueRowYs[d + 1];
+                        const fromSize = queueRobotSizes[d + 1];
+                        curY = fromY + (queueRowYs[d] - fromY) * advEase;
+                        curSize = fromSize + (queueRobotSizes[d] - fromSize) * advEase;
+                    } else {
+                        const fromY = queueRowYs[3] - 26;
+                        const fromSize = queueRobotSizes[3] * 0.55;
+                        curY = fromY + (queueRowYs[3] - fromY) * advEase;
+                        curSize = fromSize + (queueRobotSizes[3] - fromSize) * advEase;
+                        curOp = Math.round(255 * advEase);
+                    }
+                }
+
+                liveYs[colIdx][d] = curY;
+                itView.root.setPosition(0, curY);
+                itView.opacity.opacity = curOp;
+
+                // Mystery horizontal flip-reveal when sliding into depth 0
+                let showAsMystery = item.mystery;
+                let flipScaleX = 1;
+                if (d === 0 && revealMys) {
+                    if (advU < 0.5) {
+                        showAsMystery = true;
+                        flipScaleX = Math.max(0.05, 1 - advU * 2);
+                    } else {
+                        showAsMystery = false;
+                        flipScaleX = Math.max(0.05, (advU - 0.5) * 2);
+                    }
+                }
+                itView.root.setScale(flipScaleX, 1, 1);
+
+                const pulseAlpha = d === 0 && canTapFront ? 120 + 135 * pulse : 0;
+                drawColorDisc(itView.discGfx, curSize, item.colorHex, showAsMystery, d === 0, pulseAlpha);
+
+                if (showAsMystery) {
+                    itView.robot.root.active = false;
+                    itView.blindSprite.node.active = true;
+                    const bSz = Math.round(curSize * 0.90);
+                    itView.blindTf.setContentSize(bSz, bSz);
+                    if (itView.badgeRoot) itView.badgeRoot.active = false;
                 } else {
-                    if (dotColorSf) dot.sprite.spriteFrame = dotColorSf;
-                    dot.sprite.color = safeColor(sub.colorHex);
+                    itView.blindSprite.node.active = false;
+                    itView.robot.root.active = true;
+                    this.resizeDualRobot(itView.robot, curSize);
+                    itView.robot.armorSprite.color = safeColor(item.colorHex);
+
+                    if (itView.badgeRoot && itView.badgeFill && itView.badgeLabel) {
+                        itView.badgeRoot.active = true;
+                        const bSz = Math.max(18, Math.round(curSize * (d === 0 ? 0.44 : 0.39)));
+                        itView.badgeRoot.setPosition(Math.round(curSize * 0.36), -Math.round(curSize * 0.28));
+                        if (itView.badgeTf) itView.badgeTf.setContentSize(bSz, bSz);
+                        if (itView.badgeFillTf) itView.badgeFillTf.setContentSize(bSz, bSz);
+                        if (itView.badgeRimTf) itView.badgeRimTf.setContentSize(bSz, bSz);
+                        itView.badgeFill.color = safeColor(item.colorHex);
+                        itView.badgeLabel.string = `${item.capacity}`;
+                        itView.badgeLabel.color = safeColor(isLightColor(item.colorHex) ? '#0F172A' : '#FFFFFF');
+                    }
                 }
             }
 
-            // Show subtle +N if more than 4 total items remain in this column
+            // Show dark-slate +N pill at bottom of column when more than 4 items remain
             const extraCount = q.length > 4 ? q.slice(4).filter((it) => it !== null).length : 0;
             if (extraCount > 0) {
+                const pw = 48;
+                const ph = this.layout.queueH >= 250 ? 20 : 18;
+                qv.depthPillGfx.fillColor = new Color(15, 23, 42, 220);
+                qv.depthPillGfx.roundRect(-pw / 2, -ph / 2, pw, ph, ph / 2);
+                qv.depthPillGfx.fill();
+                qv.depthPillGfx.strokeColor = new Color(255, 255, 255, 160);
+                qv.depthPillGfx.lineWidth = 1.2;
+                qv.depthPillGfx.roundRect(-pw / 2, -ph / 2, pw, ph, ph / 2);
+                qv.depthPillGfx.stroke();
                 qv.depthLabel.node.active = true;
+                qv.depthLabel.node.setPosition(0, queueDepthPillY);
                 qv.depthLabel.string = `+${extraCount}`;
             } else {
                 qv.depthLabel.node.active = false;
             }
+        }
+
+        // 6. Golden energy chains + double-ring lock clasps between linked adjacent columns (live animated Y!)
+        const lg = this.queueLinksGfx;
+        lg.clear();
+        for (let d = 0; d < 4; d++) {
+            const discR = queueRobotSizes[d] * (d === 0 ? 0.52 : 0.50);
+            for (let colIdx = 0; colIdx < board.queues.length - 1; colIdx++) {
+                const a = board.queues[colIdx][d];
+                const b = board.queues[colIdx + 1][d];
+                if (!a || !b || a.linkId <= 0 || a.linkId !== b.linkId) continue;
+
+                const ax = queueCentersX[colIdx] + discR * 0.72;
+                const bx = queueCentersX[colIdx + 1] - discR * 0.72;
+                const ay = liveYs[colIdx][d];
+                const by = liveYs[colIdx + 1][d];
+                const mx = (ax + bx) * 0.5;
+                const my = (ay + by) * 0.5;
+
+                lg.strokeColor = new Color(250, 204, 21, 245);
+                lg.lineWidth = d === 0 ? 4.5 : 3.2;
+                lg.moveTo(ax, ay);
+                lg.lineTo(bx, by);
+                lg.stroke();
+
+                const cw = d === 0 ? 22 : 16;
+                const ch = d === 0 ? 14 : 11;
+                lg.fillColor = new Color(15, 23, 42, 255);
+                lg.roundRect(mx - cw / 2, my - ch / 2, cw, ch, ch / 2);
+                lg.fill();
+                lg.strokeColor = new Color(253, 224, 71, 255);
+                lg.lineWidth = d === 0 ? 2.2 : 1.6;
+                lg.roundRect(mx - cw / 2, my - ch / 2, cw, ch, ch / 2);
+                lg.stroke();
+                lg.fillColor = new Color(253, 224, 71, 255);
+                lg.circle(mx - cw * 0.22, my, d === 0 ? 2.2 : 1.6);
+                lg.fill();
+                lg.circle(mx + cw * 0.22, my, d === 0 ? 2.2 : 1.6);
+                lg.fill();
+            }
+        }
+
+        // 7. Parabolic jump-to-slot flying robots
+        this.ensureJumpPool(this.activeJumps.length);
+        const startSize = queueRobotSizes[0];
+        const endSize = Math.min(72, this.layout.slotW - 22);
+        const arcH = 85;
+        for (let i = 0; i < this.jumpPool.length; i++) {
+            const jp = this.jumpPool[i];
+            if (i >= this.activeJumps.length) {
+                jp.root.active = false;
+                continue;
+            }
+            const j = this.activeJumps[i];
+            jp.root.active = true;
+            const u = Math.max(0, Math.min(1, j.elapsed / j.duration));
+            const e = 1 - Math.pow(1 - u, 2.2);
+            const x = j.startX + (j.endX - j.startX) * e;
+            const baseLineY = j.startY + (j.endY - j.startY) * e;
+            const y = baseLineY + 4 * arcH * u * (1 - u);
+            const sz = Math.round(startSize + (endSize - startSize) * e);
+
+            // Takeoff stretch -> landing prep
+            const stretch = Math.sin(u * Math.PI);
+            jp.root.setPosition(x, y);
+            jp.root.setScale(1 - 0.10 * stretch, 1 + 0.14 * stretch, 1);
+
+            drawColorDisc(jp.discGfx, sz, j.colorHex, false, true, 0);
+            this.resizeDualRobot(jp.robot, sz);
+            jp.robot.armorSprite.color = safeColor(j.colorHex);
         }
     }
 }
