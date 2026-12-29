@@ -18,7 +18,7 @@
 4. **双层可染色 2D 精灵（V2.2 晶核可读性升级）**：
    - 晶核：`crystal_tile_base.png` 重绘为饱满切面八角宝石（`78.1%` 不透明填充、中性高亮度灰白切面 `mean RGB ≈ 220.5`，无偏蓝底色）；`crystal_tile_specular.png` 重绘为克制的纯白左上高光边 + 单颗小星点（`3.7%` 占比），所有晶核/携带晶核 `Sprite` 强制关闭 `trim` 防止高光错位拉伸，`gemSize = 0.94 × cellSize`；
    - 机器人：`robot_body_base.png`（白机身/黑面罩/蓝眼/灰履带，**永不染色**）+ `robot_armor_mask.png`（局部肩/胸/头顶装甲白模遮罩，按 `colorHex` 染色），兼容全部 200 关动态色板。
-   - **高饱和亮色盘与格数优化**：`ResourceLevels.ts` 弃用原暗沉 `ZONE_COLOR_POOL`，改用 11 色高亮宝石色盘 `VIVID_GEM_PALETTE`，对前景暗色/撞色执行 `sanitizePaletteColors` 清洗，背景分区同步替换为高亮远色（前 25 关 `bgZones = 2`、后续与无尽 `bgZones = 3`）；网格递进调整为 `12×12（1~25关）→ 14×14（26~75关）→ 16×16（76~140关）→ 18×18（141~200关）`，无尽 `16×16 / 18×18`。
+   - **高饱和亮色盘与格数优化**：`ResourceLevels.ts` 弃用原暗沉 `ZONE_COLOR_POOL`，改用 11 色高亮宝石色盘 `VIVID_GEM_PALETTE`，对前景暗色/撞色执行 `sanitizePaletteColors` 清洗，背景分区同步替换为高亮远色（前 25 关 `bgZones = 2`、后续与无尽 `bgZones = 3`）；网格递进调整为 `12×12（1~25关）→ 14×14（26~75关）→ 16×16（76~140关）→ 18×18（141~200关）`，无尽 `16×16 / 18×18`。（注：此处为 V2.2 已接入状态；后续图底分层收窄版将把背景分区改为低彩度冷雾色并统一 `bgZones = 2`，详见第 7 节与 [crystal-figure-ground-narrowed-tech-design.md](./crystal-figure-ground-narrowed-tech-design.md)。）
 5. **棋盘上方横排 5 个道具按钮**：`回溯 (undo)`、`洗牌 (shuffle)`、`扩槽 (extra_slot)`、`磁铁 (magnet)`、`加速 (speed 1×/2×/3×)`，横排居中于棋盘上方（单键约 `129×66`，间距 `10`），左图标右中文标题、右上角橙色角标，教学关同位置替换为 `TutorialTipLabel`。
 6. **停机槽位无标题、满屏宽、动态调格宽、移除黄色连线**：去掉“六个槽位”标题，6 格等分铺满 `panelW = min(fullWidth - 32, 760)`；**移除槽位间黄色连线**（保留队列连锁徽章及底层联合派遣/共同离场逻辑）。
 7. **底部悬浮纵深队列（V2.1 / 可读性增强）**：去掉深蓝外框与深蓝列卡，4 列直接悬浮在 `bg_gameplay_day.jpg` 明亮的浅银白地面上（仅保留极轻薄的浅白磨砂跑道衬底），底部适度下探进安全区（`bottomPad = Math.max(12, Math.round(safeBottom * 0.4))`），高度 `262`（大屏）/ `242`（紧凑屏）。每列采用 4 层现版双层机器人精灵纵向递缩排列（大屏 `[86, 62, 48, 38]`，小屏 `[80, 58, 45, 36]`），**全部 4 层（`d=0..3`）** 均显示清晰容量角标（尺寸 `[38, 30, 26, 24]`、字号 `[20, 16, 15, 14]`，外移至右侧偏下避免被下方机器人遮挡，盲盒隐藏角标）；每个机器人背后配实色圆形光盘，光盘、角标外环与数字色均按明度自适应（深色系配亮白边+白字，浅色系配深海军蓝边+深字，盲盒保持黑金 `?`）；相邻列同排连锁双机绘制金色能量链与双环锁扣；超过 4 个时底部显示加大的深蓝亮边胶囊 `+N`（`68×26` / `68×24`，`18px` 加粗亮黄 `#FEF08A`）。
@@ -126,7 +126,7 @@
 
 ## 7. 结算展示与能量规则补充（2026-12-29）
 
-- **图底分层参考文档**：详见 [crystal-figure-ground-plan-v2.md](./crystal-figure-ground-plan-v2.md)（仅设计归档，暂未改造 `ResourceLevels.ts` 晶核色板与槽位数）。
+- **图底分层落地方案**：详见 [crystal-figure-ground-narrowed-tech-design.md](./crystal-figure-ground-narrowed-tech-design.md)（收窄版方案二，已确认、待实施；实施后 `ResourceLevels.ts` 外围背景分区由 V2.2 高亮色替换为两档低彩度冷雾色 `#8B96AD` / `#55697E`，内部封闭 `S` 独立为 `#3B455C`，前景高亮宝石色盘与槽位数不变；原始设计溯源见 [crystal-figure-ground-plan-v2.md](./crystal-figure-ground-plan-v2.md)）。
 - **通关弹窗像素画显隐与样式统一**：
   - 仅在本次结算有物品掉落（`materialsDropped.length > 0`）时展示像素画缩略图及「获得『xxx』掉落物品」标题；无掉落（及无尽模式）隐藏缩略图并自动收紧弹窗高度。
   - 缩略图改为直接读取 `getCampaignLevel(level)`，采用与关卡列表 `WorldMapView.drawPixelArt(..., 'cleared')` 一致的风格（剔除外边界主导背景字符 `bgSym`，仅绘纯净前景像素，深蓝底 `#1E3A5FF0` + 金边 `#FBBF24`），去除旧版裂纹/残缺效果。
