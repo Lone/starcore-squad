@@ -40,24 +40,25 @@ const {
     canSolveStage,
 } = await import('../assets/scripts/data/ResourceLevels.ts');
 
-const MIST_LIGHT = '#B5B9DC';
-const MIST_DEEP = '#7C9CB2';
-const INNER_MIST = '#4B5D7A';
+const MIST_LIGHT = '#788292';
+const MIST_DEEP = '#1E222A';
+const INNER_MIST = '#464E5C';
 const STALE_COLORS = [
     '#64748B', '#7B84A8', '#5F7D8B', '#475569',
     '#8B96AD', '#55697E', '#3B455C',
+    '#B5B9DC', '#7C9CB2', '#4B5D7A',
 ];
 
 describe('ResourceLevels 图底饱和度分层', () => {
-    it('外围连通背景分成两档冷雾色且关卡可解', () => {
+    it('外围连通背景分成中性钛灰与曜石炭黑两档且关卡可解', () => {
         for (const lv of [1, 2, 3, 4, 26]) {
             const stage = generateCampaignStage(lv);
             const counts = new Map();
             for (const cell of stage.cells) {
                 counts.set(cell.colorHex, (counts.get(cell.colorHex) || 0) + 1);
             }
-            assert.ok((counts.get(MIST_LIGHT) || 0) >= 8, `第 ${lv} 关缺少浅雾紫蓝分区`);
-            assert.ok((counts.get(MIST_DEEP) || 0) >= 8, `第 ${lv} 关缺少深雾青蓝分区`);
+            assert.ok((counts.get(MIST_LIGHT) || 0) >= 8, `第 ${lv} 关缺少钛金属灰分区`);
+            assert.ok((counts.get(MIST_DEEP) || 0) >= 8, `第 ${lv} 关缺少曜石炭黑分区`);
             for (const stale of STALE_COLORS) {
                 assert.equal(counts.has(stale), false, `第 ${lv} 关残留旧背景色 ${stale}`);
             }
@@ -74,5 +75,18 @@ describe('ResourceLevels 图底饱和度分层', () => {
         const innerCells = stage.cells.filter((cell) => cell.colorHex === INNER_MIST);
         assert.ok(innerCells.length > 0, '机甲头面罩应存在独立内部封闭色');
         assert.equal(new Set(innerCells.map((cell) => cell.colorId)).size, 1);
+    });
+
+    it('主线初始槽位按网格尺寸递进（<16x16 为 3 槽，16x16 为 4 槽，18x18 为 5 槽）且均可解', () => {
+        for (const lv of [1, 2, 3, 5, 10, 20, 25, 26, 40, 50, 60, 75, 76, 100, 140, 141, 180, 200]) {
+            const stage = generateCampaignStage(lv);
+            const expectedSlots = stage.rows < 16 ? 3 : stage.rows === 16 ? 4 : 5;
+            assert.equal(stage.initialSlots, expectedSlots, `第 ${lv} 关（${stage.rows}×${stage.cols}）槽位数应为 ${expectedSlots}`);
+            assert.equal(
+                canSolveStage(stage.rows, stage.cols, stage.cells, stage.queues, stage.initialSlots, 450),
+                true,
+                `第 ${lv} 关（${stage.initialSlots} 槽）不可解`
+            );
+        }
     });
 });

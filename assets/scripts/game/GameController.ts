@@ -2985,7 +2985,7 @@ export class GameController extends Component {
                         kind: 'rule_slot',
                         name: '停机调度槽',
                         tag: '4~6 槽',
-                        desc: '普通关 4 槽、困难关与无尽模式 5 槽；使用扩槽道具最多可升至 6 槽。槽满且无目标则挑战失败。',
+                        desc: '12×12/14×14 关卡初始开放 3 槽、16×16 开放 4 槽、18×18 开放 5 槽；点击锁定槽位可扩充至最多 6 槽。槽满且无目标则挑战失败。',
                         border: '#A78BFA',
                     },
                     {

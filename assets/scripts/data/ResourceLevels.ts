@@ -66,12 +66,12 @@ const VIVID_GEM_PALETTE = [
 
 // 外围背景：低彩度冷雾色，浅雾紫蓝 / 深雾青蓝形成明度 + 冷暖分层（两区 RGB 距离 77）
 const MIST_ZONE_PALETTE = [
-    '#B5B9DC', // 浅雾紫蓝（S 36% / L 79%，亮度 0.736）
-    '#7C9CB2', // 深雾青蓝（S 26% / L 59%，亮度 0.584）
+    '#788292', // 钛金属灰（外围浅区，中性低彩度，S 10% / L 52%）
+    '#1E222A', // 曜石炭黑（外围深区，与浅区 RGB 距离 154）
 ];
 
-// 图案内部封闭背景（面罩/舷窗/孔洞）：独立色号、统一不劈色，亮度高于旧深灰避免发黑
-const INNER_MIST_HEX = '#4B5D7A'; // S 24% / L 39%，亮度 0.357
+// 图案内部封闭背景（面罩/舷窗/孔洞）：独立色号、统一不劈色
+const INNER_MIST_HEX = '#464E5C'; // 精钢灰（中性低彩度，S 13% / L 32%）
 
 function createRng(seed: number): () => number {
     let s = seed >>> 0;
@@ -116,7 +116,7 @@ function getCampaignTune(levelNumber: number): StageTune {
     const isBoss = pos === 10;
 
     const gridSize = lv <= 25 ? 12 : lv <= 75 ? 14 : lv <= 140 ? 16 : 18;
-    const initialSlots = lv <= 50 ? 4 : 5;
+    const initialSlots = gridSize < 16 ? 3 : gridSize === 16 ? 4 : 5;
 
     const baseMinCap = Math.round(5 + 2 * t + (isBoss ? -1 : 0));
     const baseMaxCap = Math.round(12 + 12 * t + (isBoss ? -2 : pos === 1 ? 2 : 0));
