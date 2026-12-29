@@ -116,6 +116,18 @@ flowchart LR
 
 > 同步在 `assets/scripts/data/V2Config.ts` 补齐 `CraftRecipeDef` 与 `V2_CRAFT_RECIPES`（镜像云函数 11 条配方），并在 `applyRemoteConfigSummary` 中接收服务端 `recipes`。
 
+#### 基地建设与工坊条件缺口提示及弹窗引导（`BaseRequirementHelper.ts`）
+- **纯逻辑评估模块**：[BaseRequirementHelper.ts](../assets/scripts/core/BaseRequirementHelper.ts)（零 `cc` 依赖，配套单测 `tests/base-requirement-helper.test.mjs`），提供 `evaluateBuildingUpgrade` 与 `evaluateCraftStart` 两个评估入口及 `resolveCoresGuideAction` / `resolveMaterialGuide` 智能引导决策。
+- **解锁口径一致性**：建筑解锁进度 `clearedLevels` 按实际通关的不同关卡数（`Object.keys(gs.save.levelStars).length`）统计，与服务端 `getTotalClearedLevels` 保持严格一致。
+- **三态按钮与零无效请求**：
+  - 「建筑建设」与「研究与工坊」按钮区分三态：**已满级 / 今日已满**（置灰仅 Toast）、**满足全部条件**（亮橙主按钮直接提交请求）、**条件不足**（琥珀描边提示态，点击不发起无效网络请求，直接拉起统一引导弹窗）。
+  - 建筑卡片上的材料芯片点击也复用 `resolveMaterialGuide`，避免盲跳尚未解锁的星域。
+- **防死路引导优先级**（弹窗内未满足项排前、`已满足` 项排后，动态计算高度并支持滚动）：
+  - 通关数不足 → 「前往闯关」（聚焦当前可挑战关卡）；
+  - 晶核不足 → ① 中央能源核心有待领产出（弹窗内一键「领取产出」）→ ② 有可领任务奖励（「领任务奖」）→ ③ 「前往闯关」；
+  - 材料不足 → ① 无尽材料（「无尽裂隙」）→ ② 优先已解锁关卡/已解锁星域掉落关（「前往第 N 关」）→ ③ 能源研究站已满足合成等级（「前往合成」切至工坊 Tab）→ ④ 「前往星图」聚焦目标星域；
+  - 工坊前置建筑等级不足 / 队列已满且可扩槽 → 切回「建筑建设」Tab 并自动滚动高亮对应建筑（若有已完成成品则提示在顶部队列免费领取）。
+
 ---
 
 ## 3.3 全局页面路由治理（`NavigationRouter`）

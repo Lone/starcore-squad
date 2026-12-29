@@ -12,9 +12,18 @@ import {
     Vec2,
 } from 'cc';
 import { AudioManager } from '../core/AudioManager';
+import {
+    evaluateBuildingUpgrade,
+    evaluateCraftStart,
+    resolveMaterialGuide,
+    type BaseGuideAction,
+    type BaseRequirementEvaluation,
+    type BaseRequirementSnapshot,
+} from '../core/BaseRequirementHelper';
 import { GameState } from '../core/GameState';
 import { SceneId } from '../data/GameTypes';
 import {
+    getBuildingDef,
     getItemDisplayName,
     getMaterialDef,
     getQualityColor,
@@ -34,6 +43,8 @@ export interface BasePageCallbacks {
     onTabChange?: (tab: BaseSubTab) => void;
     onShowToast: (msg: string, duration?: number) => void;
     onJumpToLevel: (sceneId: SceneId, level: number) => void;
+    onShowRequirementModal: (evaluation: BaseRequirementEvaluation) => void;
+    onExecuteGuideAction?: (action: BaseGuideAction) => void;
     onStateChanged: () => void;
 }
 
@@ -106,6 +117,66 @@ export class BasePageView {
         if (this.activeTab === tab) return;
         this.activeTab = tab;
         this.rebuild();
+    }
+
+    public focusBuilding(buildingId: string): void {
+        this.activeTab = 'buildings';
+        this.highlightBuildingId = buildingId;
+        this.callbacks.onTabChange?.('buildings');
+        this.rebuild();
+    }
+
+    public triggerEnergyCoreClaim(): void {
+        const gs = GameState.instance;
+        const coreState = gs.getBuildingState('energy_core');
+        const pendingCores = coreState?.pendingYield?.pendingCores || 0;
+        const pendingPacks = coreState?.pendingYield?.pendingStaminaPacks || 0;
+        const canClaim = pendingCores > 0 || pendingPacks > 0;
+        if (!canClaim || this.busy) {
+            if (!canClaim) this.callbacks.onShowToast('能源核心正在积蓄中，稍后再来领取');
+            return;
+        }
+        this.busy = true;
+        void ApiClient.claimBuilding('energy_core').then(async (res) => {
+            await gs.refreshFromServer();
+            this.callbacks.onStateChanged();
+            this.callbacks.onShowToast(`已领取 ${res.claimedCores} 晶核、${res.claimedStaminaPacks} 能量包`);
+            this.rebuild();
+        }).catch((err: any) => {
+            this.callbacks.onShowToast(err instanceof ApiError ? err.message : '领取失败');
+        }).finally(() => {
+            this.busy = false;
+        });
+    }
+
+    private buildRequirementSnapshot(): BaseRequirementSnapshot {
+        const gs = GameState.instance;
+        const coreState = gs.getBuildingState('energy_core');
+        return {
+            // 与服务端 getTotalClearedLevels 口径一致：按实际通关不同关卡数计数
+            clearedLevels: Object.keys(gs.save.levelStars).length,
+            currentLevel: gs.save.currentLevel,
+            cores: gs.cores,
+            pendingEnergyCores: coreState?.pendingYield?.pendingCores || 0,
+            claimableMissionCount: gs.redDots.claimableMissionCount || 0,
+            getMaterialCount: (materialId) => gs.getMaterialCount(materialId),
+            isSceneUnlocked: (sceneId) => gs.isSceneUnlocked(sceneId),
+            isLevelUnlocked: (level) => gs.isLevelUnlocked(level),
+            getBuildingLevel: (buildingId) => gs.getBuildingState(buildingId)?.level ?? 0,
+            getBuildingQueueInfo: (buildingId) => {
+                const st = gs.getBuildingState(buildingId);
+                const lv = st?.level ?? 0;
+                const bDef = getBuildingDef(buildingId);
+                const maxSlots = bDef?.levels.find((l) => l.level === lv)?.queueSlots ?? 1;
+                return {
+                    usedSlots: st?.craftQueue?.length ?? 0,
+                    maxSlots,
+                    readyCount: st?.readyCraftCount ?? 0,
+                };
+            },
+            getDailyCraftUsed: (buildingId, recipeId) =>
+                gs.getBuildingState(buildingId)?.dailyCraftCounts?.[recipeId] ?? 0,
+        };
     }
 
     public dispose(): void {
@@ -242,6 +313,7 @@ export class BasePageView {
 
     private buildBuildingsContent(content: Node, viewW: number, viewH: number, sv?: ScrollView): void {
         const gs = GameState.instance;
+        const snapshot = this.buildRequirementSnapshot();
         const cardW = 660;
         let yCursor = -12;
         let highlightOffsetY: number | null = null;
@@ -293,23 +365,7 @@ export class BasePageView {
             canClaim ? Colors.warning : Colors.slotEmpty,
             canClaim ? '#1E1B18' : Colors.textSub,
             21,
-            () => {
-                if (!canClaim || this.busy) {
-                    if (!canClaim) this.callbacks.onShowToast('能源核心正在积蓄中，稍后再来领取');
-                    return;
-                }
-                this.busy = true;
-                void ApiClient.claimBuilding('energy_core').then(async (res) => {
-                    await gs.refreshFromServer();
-                    this.callbacks.onStateChanged();
-                    this.callbacks.onShowToast(`已领取 ${res.claimedCores} 晶核、${res.claimedStaminaPacks} 能量包`);
-                    this.rebuild();
-                }).catch((err: any) => {
-                    this.callbacks.onShowToast(err instanceof ApiError ? err.message : '领取失败');
-                }).finally(() => {
-                    this.busy = false;
-                });
-            },
+            () => this.triggerEnergyCoreClaim(),
             canClaim ? '#FEF08A' : Colors.cardBorder
         ).node.setPosition(230, 0);
 
@@ -419,35 +475,55 @@ export class BasePageView {
                     btn.zoomScale = 0.94;
                     chip.on(Button.EventType.CLICK, () => {
                         AudioManager.playClick();
-                        const firstLv = matDef?.dropLevels[0] || 1;
-                        const firstScene = (matDef?.sourceScenes[0] || 'star_mine') as SceneId;
-                        this.callbacks.onJumpToLevel(firstScene, firstLv);
+                        const guide = resolveMaterialGuide(snapshot, mc.itemId);
+                        if (guide.action) {
+                            if (this.callbacks.onExecuteGuideAction) {
+                                this.callbacks.onExecuteGuideAction(guide.action);
+                            } else if (guide.action.type === 'level') {
+                                this.callbacks.onJumpToLevel(guide.action.sceneId, guide.action.level);
+                            } else {
+                                this.callbacks.onShowToast(guide.sourceHint);
+                            }
+                        } else {
+                            this.callbacks.onShowToast(guide.sourceHint);
+                        }
                     });
                     chipX += chipW + 10;
                 }
             }
 
-            // 右侧建造 / 升级按钮
-            const canUpg = !isMax && !locked;
+            // 右侧建造 / 升级按钮（三态：已满级置灰 / 可操作亮橙 / 条件不足提示态可点击弹窗引导）
+            const evalRes = evaluateBuildingUpgrade(snapshot, def);
             const btnTxt = isMax
                 ? '已满级'
-                : locked
-                    ? '未解锁'
-                    : `${lv === 0 ? '建造' : '升级'}\n${nextCfg?.upgradeCores ?? 0} 晶核`;
+                : evalRes.ready
+                    ? `${lv === 0 ? '建造' : '升级'}\n${nextCfg?.upgradeCores ?? 0} 晶核`
+                    : locked
+                        ? '未解锁\n查看条件'
+                        : `缺${evalRes.missingCount}项\n${nextCfg?.upgradeCores ?? 0} 晶核`;
+            const btnBg = isMax ? Colors.slotEmpty : evalRes.ready ? Colors.primary : '#1B315E';
+            const btnTextHex = isMax ? Colors.textSub : evalRes.ready ? Colors.textMain : '#FEF08A';
+            const btnBorder = isMax ? Colors.cardBorder : evalRes.ready ? '#FFD08A' : '#F59E0B';
+            const btnSkin = isMax ? 'btn_disabled' : evalRes.ready ? 'btn_primary' : undefined;
             createButton(
                 `BldUpg_${def.id}`,
                 card,
                 btnTxt,
                 152,
                 74,
-                canUpg ? Colors.primary : Colors.slotEmpty,
-                Colors.textMain,
+                btnBg,
+                btnTextHex,
                 19,
                 () => {
-                    if (!canUpg || this.busy) {
-                        this.callbacks.onShowToast(isMax ? '已达到最高等级' : def.unlockDescription);
+                    if (isMax) {
+                        this.callbacks.onShowToast('已达到最高等级');
                         return;
                     }
+                    if (!evalRes.ready) {
+                        this.callbacks.onShowRequirementModal(evalRes);
+                        return;
+                    }
+                    if (this.busy) return;
                     this.busy = true;
                     void ApiClient.upgradeBuilding(def.id).then(async () => {
                         await gs.refreshFromServer();
@@ -460,8 +536,8 @@ export class BasePageView {
                         this.busy = false;
                     });
                 },
-                canUpg ? '#FFD08A' : Colors.cardBorder,
-                canUpg ? 'btn_primary' : 'btn_disabled'
+                btnBorder,
+                btnSkin
             ).node.setPosition(232, 16);
 
             yCursor -= cardH + 12;
@@ -511,6 +587,7 @@ export class BasePageView {
 
     private buildCraftContent(content: Node, viewW: number, viewH: number): void {
         const gs = GameState.instance;
+        const snapshot = this.buildRequirementSnapshot();
         const cardW = 660;
         let yCursor = -12;
         const nowMs = ServerClock.nowMs();
@@ -667,22 +744,37 @@ export class BasePageView {
                 costLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
                 costLbl.node.setPosition(-90, -20);
 
-                const canStart = !bLocked && !limitHit;
-                const btnText = bLocked ? `需 Lv.${r.minBuildingLevel}` : limitHit ? '今日已满' : '开始制造';
+                const evalRes = evaluateCraftStart(snapshot, r);
+                const btnText = limitHit
+                    ? '今日已满'
+                    : evalRes.ready
+                        ? '开始制造'
+                        : bLocked
+                            ? `需 Lv.${r.minBuildingLevel}`
+                            : `缺${evalRes.missingCount}项`;
+                const btnBg = limitHit ? Colors.slotEmpty : evalRes.ready ? Colors.primary : '#1B315E';
+                const btnTextHex = limitHit ? Colors.textSub : evalRes.ready ? Colors.textMain : '#FEF08A';
+                const btnBorder = limitHit ? Colors.cardBorder : evalRes.ready ? '#FFD08A' : '#F59E0B';
+                const btnSkin = limitHit ? 'btn_disabled' : evalRes.ready ? 'btn_primary' : undefined;
                 createButton(
                     `StartCraft_${r.id}`,
                     card,
                     btnText,
                     150,
                     58,
-                    canStart ? Colors.primary : Colors.slotEmpty,
-                    Colors.textMain,
+                    btnBg,
+                    btnTextHex,
                     18,
                     () => {
-                        if (!canStart || this.busy) {
-                            this.callbacks.onShowToast(bLocked ? `请先将${sec.id === 'research_lab' ? '能源研究站' : '战术补给工坊'}升至 Lv.${r.minBuildingLevel}` : '今日制造次数已达上限');
+                        if (limitHit) {
+                            this.callbacks.onShowToast('今日制造次数已达上限');
                             return;
                         }
+                        if (!evalRes.ready) {
+                            this.callbacks.onShowRequirementModal(evalRes);
+                            return;
+                        }
+                        if (this.busy) return;
                         this.busy = true;
                         void ApiClient.startCraft(r.id).then(async () => {
                             await gs.refreshFromServer();
@@ -695,8 +787,8 @@ export class BasePageView {
                             this.busy = false;
                         });
                     },
-                    canStart ? '#FFD08A' : Colors.cardBorder,
-                    canStart ? 'btn_primary' : 'btn_disabled'
+                    btnBorder,
+                    btnSkin
                 ).node.setPosition(232, 0);
 
                 yCursor -= rowH + 10;

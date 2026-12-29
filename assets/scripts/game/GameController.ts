@@ -23,6 +23,7 @@ import {
 import { AdService } from '../core/AdService';
 import { BattleSettleGate } from '../core/BattleSettleGate';
 import { AudioManager } from '../core/AudioManager';
+import type { BaseGuideAction, BaseRequirementEvaluation } from '../core/BaseRequirementHelper';
 import { BundleLoader } from '../core/BundleLoader';
 import { GameState, InventoryPropKey, ServerEndlessNodeStage } from '../core/GameState';
 import { NavigationRouter, type RouteEntry } from '../core/NavigationRouter';
@@ -1558,6 +1559,8 @@ export class GameController extends Component {
                 onTabChange: (tab) => this.router.updateCurrent({ tab }),
                 onShowToast: (msg, dur) => this.showToast(msg, dur),
                 onJumpToLevel: (sceneId, level) => this.showLevelSelect(sceneId, level),
+                onShowRequirementModal: (evaluation) => this.showBaseRequirementModal(evaluation),
+                onExecuteGuideAction: (action) => this.executeBaseGuideAction(action),
                 onStateChanged: () => this.refreshHomeHUD(),
             },
             initialTab,
@@ -1571,6 +1574,167 @@ export class GameController extends Component {
                 }
             });
         }
+    }
+
+    private executeBaseGuideAction(action: BaseGuideAction): void {
+        this.closeModal();
+        switch (action.type) {
+            case 'level':
+                this.showLevelSelect(action.sceneId, action.level);
+                break;
+            case 'starmap':
+                this.showStarMap(action.sceneId);
+                break;
+            case 'endless':
+                this.onEndlessEntryClick(action.materialId);
+                break;
+            case 'mission':
+                this.showMission();
+                break;
+            case 'base_building':
+                if (GameState.instance.phase === 'base' && this.basePageView) {
+                    this.basePageView.focusBuilding(action.buildingId);
+                    this.router.updateCurrent({ tab: 'buildings', highlightBuildingId: action.buildingId });
+                } else {
+                    this.showBase('buildings', action.buildingId);
+                }
+                break;
+            case 'base_craft':
+                if (GameState.instance.phase === 'base' && this.basePageView) {
+                    this.basePageView.setActiveTab('craft');
+                    this.router.updateCurrent({ tab: 'craft' });
+                } else {
+                    this.showBase('craft');
+                }
+                break;
+            case 'claim_energy_core':
+                this.basePageView?.triggerEnergyCoreClaim();
+                break;
+        }
+    }
+
+    private showBaseRequirementModal(evaluation: BaseRequirementEvaluation): void {
+        if (evaluation.toastOnly) {
+            this.showToast(evaluation.toastOnly);
+            return;
+        }
+        const items = evaluation.items;
+        const panelW = 616;
+        const rowW = panelW - 48;
+        const rowH = 96;
+        const rowGap = 10;
+        const contentRawH = items.length * rowH + Math.max(0, items.length - 1) * rowGap;
+        const maxListH = Math.max(220, Math.min(540, this.fullHeight - 360));
+        const useScroll = contentRawH > maxListH;
+        const listH = Math.min(contentRawH, maxListH);
+        const headerH = 128; // 标题 + 副标题
+        const footerH = 92;  // 底部确认按钮
+        const panelH = headerH + listH + footerH;
+
+        const panel = this.clearAndShowModal(panelW, panelH, evaluation.modalTitle, Colors.warning);
+        const summaryLbl = createLabel(
+            'BaseReqSummary',
+            panel,
+            evaluation.summary,
+            19,
+            '#BAE6FD',
+            false,
+            panelW - 60,
+            34
+        );
+        summaryLbl.node.setPosition(0, panelH / 2 - 96);
+
+        const listTopY = panelH / 2 - headerH;
+        const listCenterY = listTopY - listH / 2;
+
+        let listParent: Node;
+        if (useScroll) {
+            const scrollNode = createUINode('BaseReqScroll', panel, rowW, listH);
+            scrollNode.setPosition(0, listCenterY);
+            const sv = scrollNode.addComponent(ScrollView);
+            sv.horizontal = false;
+            sv.vertical = true;
+            sv.elastic = true;
+            sv.inertia = true;
+
+            const vp = createUINode('Viewport', scrollNode, rowW, listH);
+            vp.addComponent(Mask).type = Mask.Type.GRAPHICS_RECT;
+
+            const content = createUINode('Content', vp, rowW, contentRawH);
+            content.getComponent(UITransform)!.setAnchorPoint(new Vec2(0.5, 1));
+            content.setPosition(0, listH / 2);
+            sv.content = content;
+            listParent = content;
+        } else {
+            const box = createUINode('BaseReqList', panel, rowW, listH);
+            box.getComponent(UITransform)!.setAnchorPoint(new Vec2(0.5, 1));
+            box.setPosition(0, listTopY);
+            listParent = box;
+        }
+
+        items.forEach((item, idx) => {
+            const row = createUINode(`BaseReqItem_${item.key}`, listParent, rowW, rowH);
+            row.setPosition(0, -idx * (rowH + rowGap) - rowH / 2);
+
+            if (item.met) {
+                drawRoundRect(row, rowW, rowH, 14, '#0F2438DD', '#34D399', 1.2);
+                const tLbl = createLabel(`Title_${idx}`, row, `✓ ${item.title}`, 20, '#6EE7B7', true, rowW - 140, 28);
+                tLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
+                tLbl.node.setPosition(-54, 18);
+
+                const dLbl = createLabel(`Detail_${idx}`, row, item.detail, 16, '#94A3B8', false, rowW - 140, 38, true);
+                dLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
+                dLbl.node.setPosition(-54, -18);
+
+                const badge = createUINode(`Badge_${idx}`, row, 88, 34);
+                badge.setPosition(rowW / 2 - 62, 0);
+                drawRoundRect(badge, 88, 34, 10, '#064E3BCC', '#34D399', 1.2);
+                createLabel(`BadgeTxt_${idx}`, badge, '已满足', 16, '#6EE7B7', true, 80, 26);
+            } else {
+                const hasAction = Boolean(item.action);
+                const textW = hasAction ? rowW - 182 : rowW - 40;
+                const textCenterX = hasAction ? -70 : 0;
+
+                drawRoundRect(row, rowW, rowH, 14, '#1A1935F0', '#FB7185', 1.6);
+                const tLbl = createLabel(`Title_${idx}`, row, `✗ ${item.title}`, 21, '#FDA4AF', true, textW, 28);
+                tLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
+                tLbl.node.setPosition(textCenterX, 20);
+
+                const dLbl = createLabel(`Detail_${idx}`, row, item.detail, 16, '#E2E8F0', false, textW, 44, true);
+                dLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
+                dLbl.node.setPosition(textCenterX, -18);
+
+                if (item.action) {
+                    const act = item.action;
+                    createButton(
+                        `GuideBtn_${item.key}`,
+                        row,
+                        act.label,
+                        132,
+                        50,
+                        Colors.primary,
+                        Colors.textMain,
+                        18,
+                        () => this.executeBaseGuideAction(act),
+                        '#FFD08A',
+                        'btn_primary'
+                    ).node.setPosition(rowW / 2 - 82, 0);
+                }
+            }
+        });
+
+        createButton(
+            'BaseReqCloseBtn',
+            panel,
+            '我知道了',
+            190,
+            54,
+            '#1E3A8A',
+            Colors.textMain,
+            21,
+            () => this.closeModal(),
+            '#38BDF8'
+        ).node.setPosition(0, -panelH / 2 + 46);
     }
 
     private resolveDefaultMissionTab(): MissionSubTab {
