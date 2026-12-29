@@ -45,7 +45,7 @@ flowchart LR
 | 集合名 | 文档 `_id` | 核心内容 | 建议索引 / 权限 |
 | :--- | :--- | :--- | :--- |
 | `players` | `openid` | 单玩家全量聚合文档：`user`、`account`、`levels`（Record）、`sceneUnlocks`（Record）、`inventory`（分类计数）、`dropPities`（关卡+材料连续未掉落数）、`buildings`、`missions`、`adQuotas` | 仅云函数读写（默认「所有用户不可读写」/仅创建者不可直接写） |
-| `battle_sessions` | `sessionId` | 单次进关票据：`openid`、`mode`、`sceneId`、`levelOrWave`、`staminaCost`、`boosterId`、`status`(`playing`/`won`/`failed`)、`requestId`、`createdAt`、`finishedAt` | 建议给 `requestId` 建唯一或普通索引；仅云函数读写 |
+| `battle_sessions` | `sessionId` | 单次进关票据：`openid`、`mode`、`sceneId`、`levelOrWave`、`staminaCost`、`boosterId`、`status`(`playing`/`won`/`failed`/`abandoned`)、`requestId`、`createdAt`、`finishedAt` | 建议给 `requestId` 建唯一或普通索引；仅云函数读写 |
 | `idempotency_logs` | `${openid}_${requestId}` | 写接口幂等去重：`action`、`response`、`createdAt` | 仅云函数读写 |
 
 > **部署前置条件**：在微信开发者工具「云开发控制台 → 数据库」中手动创建上述 **3 个集合**：`players`、`battle_sessions`、`idempotency_logs`（数据库权限建议设为「仅管理员可读写」或云函数安全规则拒绝客户端直写）。
@@ -158,7 +158,7 @@ flowchart LR
 
 ## 5. 核心经济与规则速查
 
-- **能量**（字段名 `stamina`）：初始上限 `30`（随中央能源核心升至 `35/40/45/50`），每 `6 分钟`自然恢复 `1` 点；教学与 `1~3` 关免费；常规关预扣 `5` 点，失败退还 `3` 点。
+- **能量**（字段名 `stamina`）：初始上限 `30`（随中央能源核心升至 `35/40/45/50`），每 `6 分钟`自然恢复 `1` 点；教学与第 `1~3` 关首通免费（已通关重复刷关同样扣 `3` 点）；常规关、无尽关及重开一律预扣 `3` 点，失败与中途退出均不退还（`FAIL_STAMINA_REFUND = 0`）。
 - **渐进保底（PRD）**：
   - 普通材料：`[55%, 85%, 100%]`（最多 3 把必出）
   - 优秀材料：`[35%, 60%, 85%, 100%]`（最多 4 把必出）
@@ -178,7 +178,7 @@ flowchart LR
    - `battle_sessions`
    - `idempotency_logs`
 4. 在文件树右键 `cloudfunctions/xhqb-api` → **上传并部署：云端安装依赖（不上传 node_modules）**（或通过 `wechatide cloud_fn_deploy` / `tcb fn deploy` 部署，禁止 `tcb deploy`）。
-5. 真机预览/体验版验证：登录拉取状态、闯关扣能量和失败退还、材料掉落保底、基地领产出与升级、微信好友榜展示。
+5. 真机预览/体验版验证：登录拉取状态、闯关/重开扣 3 点能量与退出不退还、材料掉落保底、基地领产出与升级、微信好友榜展示。
 
 ### 6.2 Cocos MCP + 微信开发者工具日常编译联调闭环
 1. **单测校验**：`node --test tests/*.test.mjs`；云函数变动时同步执行 `node --test build-templates/wechatgame/cloudfunctions/xhqb-api/test/engine.test.js`。

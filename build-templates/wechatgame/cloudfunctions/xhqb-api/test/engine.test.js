@@ -84,33 +84,33 @@ describe('xhqb-api cloud function engine', () => {
       );
     }
 
-    // 4. Level 4 costs 5 stamina, fail refunds 0 (remains 25), 30m regen restores to 30
+    // 4. Level 4 costs 3 stamina, fail refunds 0 (remains 27), 18m regen restores to 30
     const s4f = await dispatch('battle/start', { mode: 'campaign', levelOrWave: 4, requestId: 's4_fail' }, ctx());
-    assert.equal(s4f.data.staminaCost, 5);
-    assert.equal(s4f.data.remainingStamina, 25);
+    assert.equal(s4f.data.staminaCost, 3);
+    assert.equal(s4f.data.remainingStamina, 27);
     const f4f = await dispatch('battle/finish', { sessionId: s4f.data.sessionId, result: 'failed' }, ctx());
     assert.equal(f4f.data.result, 'failed');
     assert.equal(f4f.data.staminaRefunded, 0);
-    assert.equal(f4f.data.currentStamina, 25);
-    currentNow = new Date(currentNow.getTime() + 30 * 60 * 1000);
+    assert.equal(f4f.data.currentStamina, 27);
+    currentNow = new Date(currentNow.getTime() + 18 * 60 * 1000);
     const stRegen = await dispatch('player/state', {}, ctx());
     assert.equal(stRegen.data.state.account.stamina, 30);
 
     // 4b. Abandoned exit also refunds 0 stamina
     const s4a = await dispatch('battle/start', { mode: 'campaign', levelOrWave: 4, requestId: 's4_abandon' }, ctx());
-    assert.equal(s4a.data.staminaCost, 5);
-    assert.equal(s4a.data.remainingStamina, 25);
+    assert.equal(s4a.data.staminaCost, 3);
+    assert.equal(s4a.data.remainingStamina, 27);
     const f4a = await dispatch('battle/finish', { sessionId: s4a.data.sessionId, result: 'abandoned' }, ctx());
     assert.equal(f4a.data.result, 'abandoned');
     assert.equal(f4a.data.staminaRefunded, 0);
-    assert.equal(f4a.data.currentStamina, 25);
-    currentNow = new Date(currentNow.getTime() + 30 * 60 * 1000);
+    assert.equal(f4a.data.currentStamina, 27);
+    currentNow = new Date(currentNow.getTime() + 18 * 60 * 1000);
     await dispatch('player/state', {}, ctx());
 
-    // 5. Repeat clear on cleared level 1 costs 5 stamina, increments seedOffset, and gives 0 firstClearBonus
+    // 5. Repeat clear on cleared level 1 costs 3 stamina, increments seedOffset, and gives 0 firstClearBonus
     const rep = await dispatch('battle/start', { mode: 'campaign', levelOrWave: 1, requestId: 'lv1_rep' }, ctx());
-    assert.equal(rep.data.staminaCost, 5);
-    assert.equal(rep.data.remainingStamina, 25);
+    assert.equal(rep.data.staminaCost, 3);
+    assert.equal(rep.data.remainingStamina, 27);
     assert.equal(rep.data.seedOffset, 1);
     const repF = await dispatch('battle/finish', { sessionId: rep.data.sessionId, result: 'won', stars: 2 }, ctx());
     assert.equal(repF.data.isFirstClear, false);
