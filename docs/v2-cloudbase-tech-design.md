@@ -138,9 +138,10 @@ flowchart LR
 彻底移除服务端排行榜接口，全部走微信托管数据 API：
 
 ### 4.1 主域上报（`wx.setUserCloudStorage`）
-在胜利结算后及打开榜单页时调用 `WechatAdapter.syncCloudRankData()`，写入 3 个键值：
+在胜利结算后及打开榜单页时调用 `Platform.rank.syncScore(stats, onDone)`，写入 4 个键值（上报成功回调中若仍在榜单页则自动发送 `refresh: true` 重绘）：
 - `max_level`：最高已通关卡编号（字符串整数）
 - `total_stars`：累计星级总数（字符串整数）
+- `total_cores`：累计晶核数量（字符串整数）
 - `endless_wave`：无尽裂隙最高波次（字符串整数）
 
 ### 4.2 主域 → 开放数据域消息（`openDataContext.postMessage`）
@@ -149,8 +150,8 @@ flowchart LR
 - `{ type: 'clear' }`：离开榜单页时清空画布
 
 ### 4.3 渲染与兼容
-- 子域仅使用标准 2D `sharedCanvas.getContext('2d')` 绘制，兼容微信与鸿蒙微信。
-- 主域使用 Cocos `Texture2D`（`uploadData` / `reset` + `ImageAsset`）绑定 `sharedCanvas` 到 `Sprite`，在 `phase === 'rank'` 期间按 ~15 FPS 刷新。
+- 子域仅使用标准 2D `sharedCanvas.getContext('2d')` 绘制，兼容微信与鸿蒙微信；**禁止在开放数据域内修改 `sharedCanvas.width/height`**（仅主域允许调整尺寸）。
+- 主域使用 Cocos `ImageAsset` + `Texture2D`（`packable = false`）绑定 `sharedCanvas` 到 `Sprite`，在 `phase === 'rank'` 期间按 ~15 FPS 调用 `rankSharedImg.reset(sc)` + `rankSharedTex.uploadData(sc)` 原地刷新像素。**严禁在尺寸未变时每帧调用 `Texture2D.reset()`**：Cocos 3.8.8 下 `reset()` 会重建 `_gfxTexture` 但不更新 `_textureHash` / `batcher2D` `DescriptorSet` 缓存，导致 `Sprite` 一直采样首帧空白纹理。
 - 浏览器预览环境无 `wx.getOpenDataContext`，自动降级为本人战绩卡提示。
 
 ---

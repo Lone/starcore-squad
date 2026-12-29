@@ -111,7 +111,7 @@ export class BasePlatformAdapter implements IPlatformAdapter {
     };
 
     public readonly rank: IPlatformRank = {
-        syncScore: (stats) => this.syncScore(stats),
+        syncScore: (stats, onDone) => this.syncScore(stats, onDone),
         getOpenDataContext: () => this.getOpenDataContext(),
         getSharedCanvas: () => this.getSharedCanvas(),
         postOpenDataMessage: (msg) => this.postOpenDataMessage(msg),
@@ -268,7 +268,7 @@ export class BasePlatformAdapter implements IPlatformAdapter {
     }
 
     // --- rank ---
-    protected syncScore(_stats: RankScorePayload): boolean {
+    protected syncScore(_stats: RankScorePayload, _onDone?: (ok: boolean) => void): boolean {
         return false;
     }
 

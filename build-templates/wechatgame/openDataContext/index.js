@@ -98,12 +98,13 @@ function truncateText(text, maxLen) {
 
 function draw() {
   if (!ctx) return;
-  if (sharedCanvas.width !== viewWidth) sharedCanvas.width = viewWidth;
-  if (sharedCanvas.height !== viewHeight) sharedCanvas.height = viewHeight;
+  // 微信禁止在开放数据域修改 sharedCanvas 尺寸，仅读取主域设置的宽高
+  const w = sharedCanvas.width || viewWidth;
+  const h = sharedCanvas.height || viewHeight;
 
-  ctx.clearRect(0, 0, viewWidth, viewHeight);
+  ctx.clearRect(0, 0, w, h);
   ctx.fillStyle = '#0E1938';
-  ctx.fillRect(0, 0, viewWidth, viewHeight);
+  ctx.fillRect(0, 0, w, h);
 
   ctx.textBaseline = 'middle';
 
@@ -111,7 +112,7 @@ function draw() {
     ctx.fillStyle = '#94A3B8';
     ctx.font = 'bold 22px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('正在拉取微信好友战绩...', viewWidth / 2, viewHeight / 2);
+    ctx.fillText('正在拉取微信好友战绩...', w / 2, h / 2);
     return;
   }
 
@@ -119,7 +120,7 @@ function draw() {
     ctx.fillStyle = '#FB7185';
     ctx.font = '20px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(loadError, viewWidth / 2, viewHeight / 2);
+    ctx.fillText(loadError, w / 2, h / 2);
     return;
   }
 
@@ -128,7 +129,7 @@ function draw() {
     ctx.fillStyle = '#94A3B8';
     ctx.font = '20px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('暂无好友上榜，快分享给好友一起闯关！', viewWidth / 2, viewHeight / 2);
+    ctx.fillText('暂无好友上榜，快分享给好友一起闯关！', w / 2, h / 2);
     return;
   }
 
@@ -137,15 +138,15 @@ function draw() {
   const padX = 12;
   const padTop = 12;
   const totalContentH = padTop * 2 + entries.length * rowH + Math.max(0, entries.length - 1) * gap;
-  const maxScroll = Math.max(0, totalContentH - viewHeight);
+  const maxScroll = Math.max(0, totalContentH - h);
   if (scrollOffset < 0) scrollOffset = 0;
   if (scrollOffset > maxScroll) scrollOffset = maxScroll;
 
-  const rowW = viewWidth - padX * 2;
+  const rowW = w - padX * 2;
 
   for (let i = 0; i < entries.length; i++) {
     const y = padTop + i * (rowH + gap) - scrollOffset;
-    if (y + rowH < 0 || y > viewHeight) continue;
+    if (y + rowH < 0 || y > h) continue;
 
     const e = entries[i];
     const rank = i + 1;
@@ -232,7 +233,8 @@ function fetchFriendsAndDraw() {
       friendRawList = (res && Array.isArray(res.data)) ? res.data : [];
       draw();
     },
-    fail: () => {
+    fail: (err) => {
+      try { console.warn('[ODC]getFriendCloudStorage fail', err && err.errMsg ? err.errMsg : err); } catch (e) { /* ignore */ }
       loading = false;
       loadError = '好友数据拉取失败，请稍后重试';
       draw();

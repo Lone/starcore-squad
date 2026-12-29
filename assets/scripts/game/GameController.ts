@@ -162,9 +162,12 @@ export class GameController extends Component {
     private homeHudTickTimer = 0;
     private battleRequestPending = false;
     private appShowUnsub: (() => void) | null = null;
+    private rankSharedImg: ImageAsset | null = null;
     private rankSharedTex: Texture2D | null = null;
     private rankSharedSf: SpriteFrame | null = null;
     private rankSharedRefreshTimer = 0;
+    private rankSharedViewW = 0;
+    private rankSharedViewH = 0;
     private rankTouchLastY = 0;
     private homeLevelHintPillNode!: Node;
     private homeLevelHintSpriteNode!: Node;
@@ -1402,20 +1405,40 @@ export class GameController extends Component {
             this.rankSharedTex.destroy();
             this.rankSharedTex = null;
         }
+        if (this.rankSharedImg) {
+            this.rankSharedImg.destroy();
+            this.rankSharedImg = null;
+        }
+        this.rankSharedViewW = 0;
+        this.rankSharedViewH = 0;
     }
 
     private uploadRankSharedCanvas(): void {
         const sc = Platform.rank.getSharedCanvas();
-        if (!sc || !this.rankSharedTex || !this.rankSharedTex.isValid) return;
+        if (!sc || !this.rankSharedTex || !this.rankSharedTex.isValid || !this.rankSharedImg) return;
+        const scW = Math.max(1, sc.width || this.rankSharedViewW || 620);
+        const scH = Math.max(1, sc.height || this.rankSharedViewH || 640);
         try {
-            this.rankSharedTex.reset({
-                width: Math.max(1, sc.width || 620),
-                height: Math.max(1, sc.height || 640),
-                format: Texture2D.PixelFormat.RGBA8888,
-            });
+            // 严禁在尺寸未变时调用 Texture2D.reset()：Cocos 3.8.8 下 reset() 会重建 _gfxTexture
+            // 但不更新 _textureHash / batcher2D DescriptorSet 缓存，导致 Sprite 一直采样首帧空白纹理。
+            this.rankSharedImg.reset(sc);
+            if (this.rankSharedTex.width !== scW || this.rankSharedTex.height !== scH) {
+                const oldTex = this.rankSharedTex;
+                const nextTex = new Texture2D();
+                nextTex.image = this.rankSharedImg;
+                if (nextTex.width !== scW || nextTex.height !== scH) {
+                    nextTex.create(scW, scH);
+                }
+                this.rankSharedTex = nextTex;
+                if (this.rankSharedSf && this.rankSharedSf.isValid) {
+                    this.rankSharedSf.texture = nextTex;
+                    this.rankSharedSf.packable = false;
+                }
+                oldTex.destroy();
+            }
             this.rankSharedTex.uploadData(sc);
-        } catch {
-            // 忽略低版本兼容抖动
+        } catch (err) {
+            try { console.warn('[RANK]UPLOAD_FAIL', err); } catch { /* ignore */ }
         }
     }
 
@@ -3165,13 +3188,27 @@ export class GameController extends Component {
         this.rankLayer.active = true;
         this.closeModal();
         const gs = GameState.instance;
-        Platform.rank.syncScore({
-            maxLevel: gs.save.maxClearedLevel,
-            totalStars: gs.getTotalStars(),
-            totalCores: gs.cores,
-            bestWave: gs.save.endlessBestWave,
-        });
         this.rebuildRankUI(true);
+        Platform.rank.syncScore(
+            {
+                maxLevel: gs.save.maxClearedLevel,
+                totalStars: gs.getTotalStars(),
+                totalCores: gs.cores,
+                bestWave: gs.save.endlessBestWave,
+            },
+            (ok) => {
+                if (ok && GameState.instance.phase === 'rank' && this.rankSharedViewW > 0 && this.rankSharedViewH > 0) {
+                    Platform.rank.postOpenDataMessage({
+                        type: 'renderRank',
+                        tab: this.rankTab,
+                        width: this.rankSharedViewW,
+                        height: this.rankSharedViewH,
+                        selfNickName: GameState.instance.save.userProfile?.nickName || '',
+                        refresh: true,
+                    });
+                }
+            }
+        );
     }
 
     private tryLoadRankAvatar(avatarUrl: string, targetSprite: Sprite, fallbackNode: Node): void {
@@ -3270,17 +3307,21 @@ export class GameController extends Component {
         if (sharedCanvas) {
             const viewW = 632;
             const viewH = listH - 24;
+            // 仅允许在主域调整 sharedCanvas 尺寸，开放数据域内禁止修改
             sharedCanvas.width = viewW;
             sharedCanvas.height = viewH;
+            this.rankSharedViewW = viewW;
+            this.rankSharedViewH = viewH;
 
+            this.rankSharedImg = new ImageAsset(sharedCanvas);
             this.rankSharedTex = new Texture2D();
-            this.rankSharedTex.reset({
-                width: viewW,
-                height: viewH,
-                format: Texture2D.PixelFormat.RGBA8888,
-            });
+            this.rankSharedTex.image = this.rankSharedImg;
+            if (this.rankSharedTex.width !== viewW || this.rankSharedTex.height !== viewH) {
+                this.rankSharedTex.create(viewW, viewH);
+            }
             this.rankSharedSf = new SpriteFrame();
             this.rankSharedSf.texture = this.rankSharedTex;
+            this.rankSharedSf.packable = false;
 
             const canvasNode = createUINode('OpenDataRankView', rankPanel, viewW, viewH);
             const sp = canvasNode.addComponent(Sprite);

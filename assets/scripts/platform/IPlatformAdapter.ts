@@ -73,7 +73,7 @@ export interface IPlatformAuth {
 }
 
 export interface IPlatformRank {
-    syncScore(stats: RankScorePayload): boolean;
+    syncScore(stats: RankScorePayload, onDone?: (ok: boolean) => void): boolean;
     getOpenDataContext(): any;
     getSharedCanvas(): any;
     postOpenDataMessage(msg: Record<string, unknown>): boolean;

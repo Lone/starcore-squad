@@ -861,7 +861,7 @@ export class WechatPlatformAdapter extends BasePlatformAdapter {
     }
 
     // --- rank ---
-    protected syncScore(stats: RankScorePayload): boolean {
+    protected syncScore(stats: RankScorePayload, onDone?: (ok: boolean) => void): boolean {
         if (!this.hasWx || typeof this.wxRef.setUserCloudStorage !== 'function') {
             return false;
         }
@@ -875,9 +875,11 @@ export class WechatPlatformAdapter extends BasePlatformAdapter {
                 ],
                 success: () => {
                     try { console.log('[RANK]CLOUD_SYNC_OK'); } catch { /* ignore */ }
+                    onDone?.(true);
                 },
                 fail: (err: any) => {
                     try { console.log('[RANK]CLOUD_SYNC_FAIL', (err && err.errMsg) || ''); } catch { /* ignore */ }
+                    onDone?.(false);
                 },
             });
             return true;
