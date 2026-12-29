@@ -16,6 +16,7 @@ export type GamePhase =
     | 'base'
     | 'starmap'
     | 'select'
+    | 'endless'
     | 'mission'
     | 'warehouse'
     | 'playing'
@@ -131,6 +132,44 @@ export interface ServerRedDots {
     claimableMissionCount: number;
 }
 
+export interface ServerEndlessDrop {
+    materialId: string;
+    name: string;
+    quality: 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';
+    isSpecial: boolean;
+    baseChance: number;
+    missCount: number;
+    effectiveChance: number;
+    guaranteedIn: number;
+    isTaskTarget: boolean;
+}
+
+export interface ServerEndlessNodeStage {
+    slotIndex: number;
+    nodeId: string;
+    patternLevel: number;
+    seed: number;
+    tier: 'normal' | 'hard' | 'nightmare';
+    gridSize: number;
+    initialSlots: number;
+    mysteryRatio: number;
+    iceRatio: number;
+    linkedPairs: number;
+    rewardCores: number;
+    cleared: boolean;
+    clearedAt: string | null;
+    drops: ServerEndlessDrop[];
+}
+
+export interface ServerEndlessGroupState {
+    dayKey: string;
+    roundIndex: number;
+    refreshCount: number;
+    allCleared: boolean;
+    nextAutoRefreshAt: string;
+    stages: ServerEndlessNodeStage[];
+}
+
 export interface ServerPlayerState {
     user: { id: string; nickName: string; avatarUrl: string };
     account: ServerAccountState;
@@ -142,6 +181,7 @@ export interface ServerPlayerState {
     buildings: ServerBuildingState[];
     missions: ServerMissionState[];
     dailyBonus?: ServerDailyBonusState;
+    endlessGroup?: ServerEndlessGroupState;
     adQuotas: ServerAdQuota[];
     redDots: ServerRedDots;
 }
@@ -511,6 +551,14 @@ export class GameState {
 
     public addCarriedCores(_count: number): void {
         // 服务端权威结算
+    }
+
+    public getEndlessGroup(): ServerEndlessGroupState | null {
+        return this.serverState?.endlessGroup ?? null;
+    }
+
+    public getEndlessPity(materialId: string): number {
+        return this.getPityForLevel(0, materialId);
     }
 
     public completeTutorial(): void {

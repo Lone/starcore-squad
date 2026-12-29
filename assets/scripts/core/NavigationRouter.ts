@@ -13,11 +13,12 @@ export type RouteEntry =
     | { page: 'base'; tab?: 'buildings' | 'craft'; highlightBuildingId?: string }
     | { page: 'starmap'; focusSceneId?: string }
     | { page: 'select'; sceneId: string; focusLevel?: number }
+    | { page: 'endless'; highlightMaterialId?: string }
     | { page: 'mission'; tab?: 'construction' | 'daily' }
     | { page: 'warehouse'; tab?: 'materials' | 'stamina' | 'props'; selectedMaterialId?: string }
     | { page: 'codex' }
     | { page: 'rank'; tab?: 'level' | 'stars' | 'endless' }
-    | { page: 'play'; mode: 'campaign' | 'endless'; levelOrWave: number; isTutorial?: boolean };
+    | { page: 'play'; mode: 'campaign' | 'endless'; levelOrWave: number; endlessNodeId?: string; isTutorial?: boolean };
 
 export type RoutePage = RouteEntry['page'];
 

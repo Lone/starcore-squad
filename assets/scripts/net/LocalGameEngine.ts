@@ -39,6 +39,27 @@ const OVERCLOCK_CORE_MULTIPLIER = 1.2;
 const OVERCLOCK_DROP_BONUS = 0.2;
 const SCENE_UNLOCK_PREV_CLEARED = 15;
 
+const ENDLESS_TIER_CONFIGS: Record<
+    'normal' | 'hard' | 'nightmare',
+    {
+        tier: 'normal' | 'hard' | 'nightmare';
+        label: string;
+        gridSize: number;
+        initialSlots: number;
+        mysteryRatio: number;
+        iceRatio: number;
+        linkedPairs: number;
+        rewardCores: number;
+        normalPool: 'uncommon' | 'uncommon_or_rare' | 'rare';
+        normalChance: number;
+        specialChance: number;
+    }
+> = {
+    normal: { tier: 'normal', label: '普通裂隙', gridSize: 14, initialSlots: 5, mysteryRatio: 0.2, iceRatio: 0.1, linkedPairs: 1, rewardCores: 85, normalPool: 'uncommon', normalChance: 0.45, specialChance: 0.25 },
+    hard: { tier: 'hard', label: '困难裂隙', gridSize: 16, initialSlots: 4, mysteryRatio: 0.3, iceRatio: 0.15, linkedPairs: 2, rewardCores: 125, normalPool: 'uncommon_or_rare', normalChance: 0.4, specialChance: 0.4 },
+    nightmare: { tier: 'nightmare', label: '深渊裂隙', gridSize: 18, initialSlots: 4, mysteryRatio: 0.35, iceRatio: 0.2, linkedPairs: 3, rewardCores: 180, normalPool: 'rare', normalChance: 0.4, specialChance: 0.55 },
+};
+
 interface MissionTemplate {
     id: string;
     category: 'construction' | 'daily';
@@ -60,6 +81,7 @@ interface MissionTemplate {
     targetMaterialId?: string;
     targetQuality?: string;
     requiredMinClearedLevels?: number;
+    requiredEndlessUnlocked?: boolean;
     requiredSceneId?: string;
     requiredBuildingId?: string;
     rewardCores: number;
@@ -93,7 +115,10 @@ const DAILY_MISSION_POOL: MissionTemplate[] = [
     { id: 'daily_collect_mech_common', category: 'daily', tier: 1, title: '补给合金齿轮', description: '在星际矿场第 5、11、15 关获取 1 个合金齿轮组。', eventType: 'collect_material', target: 1, targetMaterialId: 'mat_mech_common', requiredMinClearedLevels: 4, requiredSceneId: 'star_mine', rewardCores: 95, rewardItems: [{ itemType: 'material', itemId: 'mat_energy_common', quantity: 1 }], jumpTarget: { view: 'select', sceneId: 'star_mine', level: 5 } },
     { id: 'daily_craft_1', category: 'daily', tier: 2, title: '工坊加工委托', description: '在能源研究站或战术补给工坊完成 1 次加工/制造。', eventType: 'craft_item', target: 1, requiredBuildingId: 'research_lab', rewardCores: 120, rewardItems: [{ itemType: 'booster', itemId: 'booster_overclock', quantity: 1 }], jumpTarget: { view: 'base', buildingId: 'research_lab' } },
     { id: 'daily_clear_4_mid', category: 'daily', tier: 2, title: '深度星域推进', description: '今日成功通关任意 4 个星域关卡。', eventType: 'clear_level', target: 4, requiredMinClearedLevels: 15, rewardCores: 140, rewardItems: [{ itemType: 'stamina_pack', itemId: 'stamina_pack_small', quantity: 1 }], jumpTarget: { view: 'starmap' } },
-    { id: 'daily_endless_1', category: 'daily', tier: 3, title: '无尽裂隙试炼', description: '今日在无尽远征中完成 1 波挑战。', eventType: 'endless_clear', target: 1, requiredMinClearedLevels: ENDLESS_UNLOCK_LEVEL, rewardCores: 180, rewardItems: [{ itemType: 'material', itemId: 'mat_crystal_uncommon', quantity: 1 }], jumpTarget: { view: 'starmap' } },
+    { id: 'daily_endless_1', category: 'daily', tier: 3, title: '无尽裂隙试炼', description: '今日在无尽裂隙中通关任意 1 个裂隙关卡。', eventType: 'endless_clear', target: 1, requiredMinClearedLevels: ENDLESS_UNLOCK_LEVEL, requiredEndlessUnlocked: true, rewardCores: 180, rewardItems: [{ itemType: 'material', itemId: 'mat_crystal_uncommon', quantity: 1 }], jumpTarget: { view: 'endless' } },
+    { id: 'daily_collect_rift_shard', category: 'daily', tier: 3, title: '裂隙星晶采集', description: '前往无尽裂隙收集 1 个裂隙星晶。', eventType: 'collect_material', target: 1, targetMaterialId: 'mat_rift_shard', requiredMinClearedLevels: ENDLESS_UNLOCK_LEVEL, requiredEndlessUnlocked: true, rewardCores: 220, rewardItems: [{ itemType: 'stamina_pack', itemId: 'stamina_pack_medium', quantity: 1 }], jumpTarget: { view: 'endless', materialId: 'mat_rift_shard' } },
+    { id: 'daily_collect_void_core', category: 'daily', tier: 3, title: '虚空碎片回收', description: '前往无尽裂隙收集 1 个虚空核心碎片。', eventType: 'collect_material', target: 1, targetMaterialId: 'mat_void_core', requiredMinClearedLevels: ENDLESS_UNLOCK_LEVEL, requiredEndlessUnlocked: true, rewardCores: 240, rewardItems: [{ itemType: 'booster', itemId: 'booster_overclock', quantity: 1 }], jumpTarget: { view: 'endless', materialId: 'mat_void_core' } },
+    { id: 'daily_collect_astral_essence', category: 'daily', tier: 3, title: '星渊暗质采样', description: '前往无尽裂隙收集 1 个星渊暗质。', eventType: 'collect_material', target: 1, targetMaterialId: 'mat_astral_essence', requiredMinClearedLevels: ENDLESS_UNLOCK_LEVEL, requiredEndlessUnlocked: true, rewardCores: 240, rewardItems: [{ itemType: 'prop', itemId: 'magnet', quantity: 1 }], jumpTarget: { view: 'endless', materialId: 'mat_astral_essence' } },
     { id: 'daily_use_overclock', category: 'daily', tier: 2, title: '极速超频调度', description: '今日在局内激活 1 次「超频」模块。', eventType: 'use_overclock', target: 1, requiredBuildingId: 'supply_workshop', rewardCores: 125, rewardItems: [{ itemType: 'stamina_pack', itemId: 'stamina_pack_small', quantity: 1 }], jumpTarget: { view: 'starmap' } },
     { id: 'daily_collect_uncommon', category: 'daily', tier: 2, title: '采集优秀材料', description: '今日通关获取任意 1 个优秀品质材料。', eventType: 'collect_material', targetQuality: 'uncommon', target: 1, requiredMinClearedLevels: 18, rewardCores: 150, rewardItems: [{ itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 1 }], jumpTarget: { view: 'select', sceneId: 'cyber_city', level: 24 } },
     { id: 'daily_clear_6_high', category: 'daily', tier: 3, title: '星域强袭行动', description: '今日成功通关任意 6 个星域关卡。', eventType: 'clear_level', target: 6, requiredMinClearedLevels: 35, rewardCores: 190, rewardItems: [{ itemType: 'booster', itemId: 'booster_overclock', quantity: 1 }], jumpTarget: { view: 'starmap' } },
@@ -161,6 +186,13 @@ function getDayKey(date: Date): string {
     const m = String(d.getUTCMonth() + 1).padStart(2, '0');
     const day = String(d.getUTCDate()).padStart(2, '0');
     return `${y}-${m}-${day}`;
+}
+
+function getNextMidnightShanghaiIso(date: Date): string {
+    const shanghaiMs = date.getTime() + 8 * 3600 * 1000;
+    const d = new Date(shanghaiMs);
+    const nextUtcMs = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1, 0, 0, 0) - 8 * 3600 * 1000;
+    return new Date(nextUtcMs).toISOString();
 }
 
 function genId(prefix: string): string {
@@ -498,6 +530,7 @@ export class LocalGameEngine {
         const reachable = DAILY_MISSION_POOL.filter((m) => {
             if (existingIds.has(m.id)) return false;
             if (m.requiredMinClearedLevels !== undefined && cleared < m.requiredMinClearedLevels) return false;
+            if (m.requiredEndlessUnlocked && this.getSceneClearedCount(doc, 'star_mine') < ENDLESS_UNLOCK_LEVEL) return false;
             if (m.requiredSceneId && !this.isSceneUnlocked(doc, m.requiredSceneId)) return false;
             if (m.requiredBuildingId && (doc.buildings[m.requiredBuildingId]?.level || 0) < 1) return false;
             return true;
@@ -614,6 +647,201 @@ export class LocalGameEngine {
         return newlyClaimable;
     }
 
+    private getActiveEndlessTargetMaterials(doc: any, dayKey: string): string[] {
+        const targets: string[] = [];
+        for (const m of Object.values(doc.missions || {}) as any[]) {
+            if (!m || m.category !== 'daily' || m.periodKey !== dayKey || m.status !== 'active') continue;
+            const tmpl = MISSION_MAP.get(m.missionId);
+            if (!tmpl || tmpl.eventType !== 'collect_material' || !tmpl.targetMaterialId) continue;
+            const mat = MATERIAL_MAP.get(tmpl.targetMaterialId);
+            if (mat && mat.sourceEndless && !targets.includes(mat.id)) {
+                targets.push(mat.id);
+            }
+        }
+        return targets;
+    }
+
+    private getActiveDailyMissionTargets(doc: any, dayKey: string): { materialIds: Set<string>; qualities: Set<string> } {
+        const materialIds = new Set<string>();
+        const qualities = new Set<string>();
+        for (const m of Object.values(doc.missions || {}) as any[]) {
+            if (!m || m.category !== 'daily' || m.periodKey !== dayKey || m.status !== 'active') continue;
+            const tmpl = MISSION_MAP.get(m.missionId);
+            if (!tmpl || tmpl.eventType !== 'collect_material') continue;
+            if (tmpl.targetMaterialId) materialIds.add(tmpl.targetMaterialId);
+            if (tmpl.targetQuality) qualities.add(tmpl.targetQuality);
+        }
+        return { materialIds, qualities };
+    }
+
+    private rollEndlessNodeStage(
+        doc: any,
+        slotIndex: number,
+        tierKey: 'normal' | 'hard' | 'nightmare',
+        dayKey: string,
+        roundIndex: number,
+        refreshCount: number,
+        usedPatterns: Set<number>
+    ): any {
+        const cfg = ENDLESS_TIER_CONFIGS[tierKey] || ENDLESS_TIER_CONFIGS.normal;
+        let patternLevel = 1 + (Math.floor(this.rngFn() * TOTAL_CAMPAIGN_LEVELS) % TOTAL_CAMPAIGN_LEVELS);
+        let guard = 0;
+        while (usedPatterns.has(patternLevel) && guard < 40) {
+            patternLevel = 1 + (Math.floor(this.rngFn() * TOTAL_CAMPAIGN_LEVELS) % TOTAL_CAMPAIGN_LEVELS);
+            guard += 1;
+        }
+        usedPatterns.add(patternLevel);
+
+        const uncommonMats = V2_MATERIALS.filter((m) => m.enabled && !m.sourceEndless && m.quality === 'uncommon');
+        const rareMats = V2_MATERIALS.filter((m) => m.enabled && !m.sourceEndless && m.quality === 'rare');
+        const specialMats = V2_MATERIALS.filter((m) => m.enabled && m.sourceEndless);
+
+        const normalPool = cfg.normalPool === 'rare'
+            ? rareMats
+            : cfg.normalPool === 'uncommon_or_rare'
+                ? [...uncommonMats, ...rareMats]
+                : uncommonMats;
+
+        const drops: Array<{ materialId: string; baseChance: number; isSpecial: boolean }> = [];
+        if (normalPool.length > 0) {
+            const nMat = normalPool[Math.floor(this.rngFn() * normalPool.length) % normalPool.length];
+            drops.push({ materialId: nMat.id, baseChance: cfg.normalChance, isSpecial: false });
+        }
+        if (specialMats.length > 0) {
+            const sMat = specialMats[Math.floor(this.rngFn() * specialMats.length) % specialMats.length];
+            drops.push({ materialId: sMat.id, baseChance: cfg.specialChance, isSpecial: true });
+        }
+
+        const nodeId = `${dayKey}_r${roundIndex}_f${refreshCount}_s${slotIndex}`;
+        return {
+            slotIndex,
+            nodeId,
+            patternLevel,
+            seed: stableHash(`${doc.user?.id || 'local'}:${nodeId}:${patternLevel}`),
+            tier: cfg.tier,
+            gridSize: cfg.gridSize,
+            initialSlots: cfg.initialSlots,
+            mysteryRatio: cfg.mysteryRatio,
+            iceRatio: cfg.iceRatio,
+            linkedPairs: cfg.linkedPairs,
+            rewardCores: cfg.rewardCores,
+            drops,
+            cleared: false,
+            clearedAt: null,
+        };
+    }
+
+    private enforceEndlessMissionTargets(doc: any, group: any, dayKey: string): void {
+        const targets = this.getActiveEndlessTargetMaterials(doc, dayKey);
+        if (targets.length === 0) return;
+        const targetSet = new Set(targets);
+        const rank: Record<string, number> = { nightmare: 0, hard: 1, normal: 2 };
+        const uncleared = (group.stages as any[])
+            .filter((s) => !s.cleared)
+            .sort((a, b) => (rank[a.tier] ?? 9) - (rank[b.tier] ?? 9));
+        if (uncleared.length === 0) return;
+
+        for (const matId of targets) {
+            let count = uncleared.filter((s) => (s.drops || []).some((d: any) => d.materialId === matId)).length;
+            const minNeeded = Math.min(2, uncleared.length);
+            for (const st of uncleared) {
+                if (count >= minNeeded) break;
+                if ((st.drops || []).some((d: any) => d.materialId === matId)) continue;
+                const cfg = ENDLESS_TIER_CONFIGS[st.tier as 'normal' | 'hard' | 'nightmare'] || ENDLESS_TIER_CONFIGS.normal;
+                const replaceIdx = (st.drops || []).findIndex((d: any) => d.isSpecial && !targetSet.has(d.materialId));
+                if (replaceIdx >= 0) {
+                    st.drops[replaceIdx] = { materialId: matId, baseChance: cfg.specialChance, isSpecial: true };
+                } else {
+                    st.drops.push({ materialId: matId, baseChance: cfg.specialChance, isSpecial: true });
+                }
+                count += 1;
+            }
+        }
+    }
+
+    private generateFreshEndlessGroup(doc: any, dayKey: string, roundIndex: number): any {
+        const restTiers: Array<'normal' | 'hard'> = ['hard', 'hard', 'normal', 'normal'];
+        for (let i = restTiers.length - 1; i > 0; i--) {
+            const j = Math.floor(this.rngFn() * (i + 1)) % (i + 1);
+            const tmp = restTiers[i];
+            restTiers[i] = restTiers[j];
+            restTiers[j] = tmp;
+        }
+        const slotTiers: Array<'normal' | 'hard' | 'nightmare'> = ['nightmare', ...restTiers];
+        const usedPatterns = new Set<number>();
+        const stages = slotTiers.map((tierKey, idx) =>
+            this.rollEndlessNodeStage(doc, idx, tierKey, dayKey, roundIndex, 0, usedPatterns)
+        );
+        const group = { dayKey, roundIndex, refreshCount: 0, stages };
+        this.enforceEndlessMissionTargets(doc, group, dayKey);
+        return group;
+    }
+
+    private ensureEndlessGroup(doc: any, now: Date): any {
+        const dk = getDayKey(now);
+        if (
+            !doc.endlessGroup ||
+            doc.endlessGroup.dayKey !== dk ||
+            !Array.isArray(doc.endlessGroup.stages) ||
+            doc.endlessGroup.stages.length !== 5
+        ) {
+            doc.endlessGroup = this.generateFreshEndlessGroup(doc, dk, 1);
+            return doc.endlessGroup;
+        }
+        this.enforceEndlessMissionTargets(doc, doc.endlessGroup, dk);
+        return doc.endlessGroup;
+    }
+
+    private formatEndlessGroupPayload(doc: any, now: Date): any {
+        const group = this.ensureEndlessGroup(doc, now);
+        const dk = getDayKey(now);
+        const { materialIds, qualities } = this.getActiveDailyMissionTargets(doc, dk);
+        const stages = (group.stages as any[]).map((st) => ({
+            slotIndex: st.slotIndex,
+            nodeId: st.nodeId,
+            patternLevel: st.patternLevel,
+            seed: st.seed,
+            tier: st.tier,
+            gridSize: st.gridSize,
+            initialSlots: st.initialSlots,
+            mysteryRatio: st.mysteryRatio,
+            iceRatio: st.iceRatio,
+            linkedPairs: st.linkedPairs,
+            rewardCores: st.rewardCores,
+            cleared: Boolean(st.cleared),
+            clearedAt: st.clearedAt || null,
+            drops: (st.drops || []).map((d: any) => {
+                const mat = MATERIAL_MAP.get(d.materialId);
+                const curve = mat?.pityCurve || [0.4, 0.7, 1.0];
+                const missCount = doc.dropPities[`0:${d.materialId}`] || 0;
+                const curveChance = curve[Math.min(missCount, curve.length - 1)];
+                const effectiveChance = Math.min(1, Math.max(d.baseChance || 0, curveChance));
+                const isTaskTarget = Boolean(
+                    materialIds.has(d.materialId) || (mat && qualities.has(mat.quality))
+                );
+                return {
+                    materialId: d.materialId,
+                    name: mat?.name || d.materialId,
+                    quality: mat?.quality || 'epic',
+                    isSpecial: Boolean(d.isSpecial),
+                    baseChance: d.baseChance,
+                    missCount,
+                    effectiveChance,
+                    guaranteedIn: Math.max(1, curve.length - missCount),
+                    isTaskTarget,
+                };
+            }),
+        }));
+        return {
+            dayKey: group.dayKey,
+            roundIndex: group.roundIndex,
+            refreshCount: group.refreshCount || 0,
+            allCleared: stages.every((s) => s.cleared),
+            nextAutoRefreshAt: getNextMidnightShanghaiIso(now),
+            stages,
+        };
+    }
+
     private formatStatePayload(doc: any, now: Date): any {
         this.syncBuildingUnlocks(doc);
         this.ensureMissions(doc, now);
@@ -710,6 +938,7 @@ export class LocalGameEngine {
             }));
 
         const dailyBonus = this.computeDailyBonusState(doc, now);
+        const endlessGroup = this.formatEndlessGroupPayload(doc, now);
         const claimableMissionCount =
             missions.filter((m) => m.status === 'claimable').length + (dailyBonus.status === 'claimable' ? 1 : 0);
         const coreSt = buildings.find((b) => b.buildingId === 'energy_core');
@@ -744,6 +973,7 @@ export class LocalGameEngine {
             buildings,
             missions,
             dailyBonus,
+            endlessGroup,
             adQuotas,
             redDots: {
                 base: hasBaseClaimable,
@@ -886,6 +1116,8 @@ export class LocalGameEngine {
             let sceneId = 'star_mine';
             let staminaCost = LEVEL_STAMINA_COST;
             let clearCount = 0;
+            let endlessNodeId: string | null = null;
+            let endlessSlotIndex: number | null = null;
 
             if (mode === 'campaign') {
                 if (levelOrWave > TOTAL_CAMPAIGN_LEVELS) {
@@ -907,6 +1139,21 @@ export class LocalGameEngine {
                 if (this.getSceneClearedCount(doc, 'star_mine') < ENDLESS_UNLOCK_LEVEL) {
                     throw new LocalEngineError('ENDLESS_LOCKED', '请先通关星际矿场全部 20 关');
                 }
+                this.ensureMissions(doc, now);
+                const group = this.ensureEndlessGroup(doc, now);
+                const reqNodeId = payload.endlessNodeId ? String(payload.endlessNodeId) : '';
+                const targetStage = reqNodeId
+                    ? group.stages.find((s: any) => s.nodeId === reqNodeId)
+                    : group.stages.find((s: any) => s.slotIndex === levelOrWave - 1 && !s.cleared)
+                        || group.stages.find((s: any) => !s.cleared);
+                if (!targetStage) {
+                    throw new LocalEngineError('ENDLESS_NODE_NOT_FOUND', '裂隙关卡不存在或已刷新');
+                }
+                if (targetStage.cleared) {
+                    throw new LocalEngineError('ENDLESS_NODE_CLEARED', '本轮该裂隙已通关，请挑战其他节点');
+                }
+                endlessNodeId = targetStage.nodeId;
+                endlessSlotIndex = targetStage.slotIndex;
                 staminaCost = LEVEL_STAMINA_COST;
             }
 
@@ -934,6 +1181,8 @@ export class LocalGameEngine {
                 mode,
                 sceneId,
                 levelOrWave,
+                endlessNodeId,
+                endlessSlotIndex,
                 staminaCost,
                 boosterId,
                 status: 'playing',
@@ -948,6 +1197,7 @@ export class LocalGameEngine {
                 mode,
                 sceneId,
                 levelOrWave,
+                endlessNodeId: endlessNodeId || undefined,
                 staminaCost,
                 boosterId,
                 remainingStamina: doc.account.stamina,
@@ -1115,12 +1365,54 @@ export class LocalGameEngine {
                 }
                 claimableMissions.push(...this.advanceMissions(doc, { type: 'clear_level', amount: 1 }, now));
             } else {
-                baseCores = 65 + Math.min(20, session.levelOrWave) * 5;
+                const group = this.ensureEndlessGroup(doc, now);
+                const stage = session.endlessNodeId
+                    ? group.stages.find((s: any) => s.nodeId === session.endlessNodeId)
+                    : group.stages.find((s: any) => s.slotIndex === session.endlessSlotIndex);
+                baseCores = stage ? stage.rewardCores : 100;
                 perfBonus = payload.usedRevive ? 0 : 15;
-                if (session.levelOrWave > doc.account.endlessBestWave) {
-                    doc.account.endlessBestWave = session.levelOrWave;
+                if (stage && !stage.cleared) {
+                    stage.cleared = true;
+                    stage.clearedAt = now.toISOString();
                 }
-                doc.account.endlessCurrentWave = Math.max(doc.account.endlessCurrentWave, session.levelOrWave + 1);
+                const drops = stage?.drops || [];
+                for (const d of drops) {
+                    const mat = MATERIAL_MAP.get(d.materialId);
+                    if (!mat) continue;
+                    const pityKey = `0:${mat.id}`;
+                    const missCount = doc.dropPities[pityKey] || 0;
+                    const curve = mat.pityCurve || [0.4, 0.7, 1.0];
+                    const baseRoll = Math.max(d.baseChance || 0, curve[Math.min(missCount, curve.length - 1)]);
+                    const effChance = Math.min(1, baseRoll + dropBonus);
+                    if (this.rngFn() < effChance) {
+                        this.addInvQty(doc, 'material', mat.id, 1);
+                        materialsDropped.push({ materialId: mat.id, name: mat.name, quantity: 1 });
+                        doc.dropPities[pityKey] = 0;
+                        pityUpdates.push({
+                            materialId: mat.id,
+                            name: mat.name,
+                            missCount: 0,
+                            nextChance: Math.max(d.baseChance || 0, curve[0]),
+                            guaranteedIn: curve.length,
+                        });
+                        claimableMissions.push(
+                            ...this.advanceMissions(doc, { type: 'collect_material', amount: 1, materialId: mat.id }, now)
+                        );
+                    } else {
+                        const nextMiss = missCount + 1;
+                        doc.dropPities[pityKey] = nextMiss;
+                        const nextChance = Math.max(d.baseChance || 0, curve[Math.min(nextMiss, curve.length - 1)]);
+                        pityUpdates.push({
+                            materialId: mat.id,
+                            name: mat.name,
+                            missCount: nextMiss,
+                            nextChance,
+                            guaranteedIn: Math.max(1, curve.length - nextMiss),
+                        });
+                    }
+                }
+                doc.account.endlessBestWave = (doc.account.endlessBestWave || 0) + 1;
+                doc.account.endlessCurrentWave = doc.account.endlessBestWave + 1;
                 claimableMissions.push(...this.advanceMissions(doc, { type: 'endless_clear', amount: 1 }, now));
             }
 
@@ -1525,7 +1817,24 @@ export class LocalGameEngine {
                 } else if (adScene === 'revive_clear') {
                     grant = { revived: true };
                 } else if (adScene === 'endless_refresh') {
-                    grant = { refreshed: true };
+                    this.ensureMissions(doc, now);
+                    const group = this.ensureEndlessGroup(doc, now);
+                    if ((group.stages as any[]).every((s) => s.cleared)) {
+                        throw new LocalEngineError('ENDLESS_ALL_CLEARED', '本轮 5 关已全通，请免费开启新一轮');
+                    }
+                    const nextRefresh = (group.refreshCount || 0) + 1;
+                    const usedPatterns = new Set<number>(
+                        (group.stages as any[]).filter((s) => s.cleared).map((s) => s.patternLevel)
+                    );
+                    let refreshedCount = 0;
+                    group.stages = (group.stages as any[]).map((st) => {
+                        if (st.cleared) return st;
+                        refreshedCount += 1;
+                        return this.rollEndlessNodeStage(doc, st.slotIndex, st.tier, group.dayKey, group.roundIndex, nextRefresh, usedPatterns);
+                    });
+                    group.refreshCount = nextRefresh;
+                    this.enforceEndlessMissionTargets(doc, group, group.dayKey);
+                    grant = { refreshed: true, refreshCount: nextRefresh, refreshedCount };
                 } else if (adScene === 'unlock_scene') {
                     const sc = getSceneById(String(payload.targetSceneId || ''));
                     if (!sc || !SCENES.some((s) => s.id === payload.targetSceneId)) {
@@ -1568,6 +1877,23 @@ export class LocalGameEngine {
                 };
             });
             return { ...result, replayed };
+        }
+
+        if (action === 'endless/next_round') {
+            const { result } = this.runIdempotent(doc, String(payload.requestId || ''), 'endless_next_round', now, () => {
+                if (this.getSceneClearedCount(doc, 'star_mine') < ENDLESS_UNLOCK_LEVEL) {
+                    throw new LocalEngineError('ENDLESS_LOCKED', '请先通关星际矿场全部 20 关');
+                }
+                this.ensureMissions(doc, now);
+                const cur = this.ensureEndlessGroup(doc, now);
+                if (!(cur.stages as any[]).every((s) => s.cleared)) {
+                    throw new LocalEngineError('ENDLESS_ROUND_INCOMPLETE', '请先通关当前全部 5 个裂隙关卡');
+                }
+                doc.endlessGroup = this.generateFreshEndlessGroup(doc, getDayKey(now), (cur.roundIndex || 1) + 1);
+                this.persist(now);
+                return this.formatEndlessGroupPayload(doc, now);
+            });
+            return result;
         }
 
         throw new LocalEngineError('UNKNOWN_ACTION', `暂不支持的操作: ${action}`);

@@ -19,6 +19,7 @@ export type CloudEnvelope<T> = ServiceEnvelope<T>;
 export interface StartBattlePayload {
     mode: 'campaign' | 'endless';
     levelOrWave: number;
+    endlessNodeId?: string;
     boosterId?: 'booster_overclock';
     requestId: string;
 }
@@ -28,6 +29,7 @@ export interface StartBattleResult {
     mode: 'campaign' | 'endless';
     sceneId: string;
     levelOrWave: number;
+    endlessNodeId?: string;
     staminaCost: number;
     boosterId: string | null;
     remainingStamina?: number;
@@ -238,6 +240,12 @@ class ApiClientImpl {
 
     public claimAdReward(body: AdRewardPayload): Promise<any> {
         return this.invoke<any>('ad/reward', body as unknown as Record<string, unknown>);
+    }
+
+    public nextEndlessRound(
+        requestId = this.genRequestId('enext')
+    ): Promise<{ roundIndex: number; stages: any[] }> {
+        return this.invoke('endless/next_round', { requestId });
     }
 }
 

@@ -18,6 +18,13 @@ import { BundleLoader } from '../core/BundleLoader';
 import { GameState } from '../core/GameState';
 import { getCampaignLevel, PixelArtLevelDef } from '../data/PixelArtLibrary';
 import { WorldMapSceneConfig } from '../data/WorldMapConfig';
+import {
+    clampMapCamera,
+    computeMapScaleBounds,
+    computePinchZoomTransform,
+    computeWheelZoomTransform,
+    screenToMapLocal,
+} from './MapCameraMath';
 import { createGlobalPageHeader, createLabel, createRegionNameplate, createUINode, drawRoundRect } from './UIHelper';
 import { UIKit } from './UIKit';
 
@@ -88,7 +95,12 @@ export class WorldMapView {
     private activeTouchId: number | null = null;
     private activeTouches = new Map<number, Vec2>();
     private multiTouchActive = false;
-    private readonly baseScale: number;
+    private readonly minScale: number;
+    private readonly defaultScale: number;
+    private readonly maxScale: number;
+    private curScale: number;
+    private lastPinchDist = 0;
+    private lastPinchMid = new Vec2();
     private readonly initialFocusLevel?: number;
 
     constructor(
@@ -109,11 +121,11 @@ export class WorldMapView {
         this.safeBottom = safeBottom;
         this.callbacks = callbacks;
         this.initialFocusLevel = initialFocusLevel;
-        this.baseScale = Math.max(
-            1,
-            this.viewW / this.config.worldWidth,
-            this.viewH / this.config.worldHeight
-        );
+        const bounds = computeMapScaleBounds(viewW, viewH, config.worldWidth, config.worldHeight);
+        this.minScale = bounds.minScale;
+        this.defaultScale = bounds.defaultScale;
+        this.maxScale = bounds.maxScale;
+        this.curScale = this.defaultScale;
 
         this.build();
         void this.loadAssetsAsync();
@@ -126,19 +138,8 @@ export class WorldMapView {
         };
     }
 
-    private getMaxPan(): { maxX: number; maxY: number } {
-        return {
-            maxX: Math.max(0, (this.config.worldWidth * this.baseScale - this.viewW) * 0.5),
-            maxY: Math.max(0, (this.config.worldHeight * this.baseScale - this.viewH) * 0.5),
-        };
-    }
-
-    private clampCamera(x: number, y: number): { x: number; y: number } {
-        const { maxX, maxY } = this.getMaxPan();
-        return {
-            x: Math.max(-maxX, Math.min(maxX, x)),
-            y: Math.max(-maxY, Math.min(maxY, y)),
-        };
+    private clampCamera(x: number, y: number, scale = this.curScale): { x: number; y: number } {
+        return clampMapCamera(x, y, scale, this.viewW, this.viewH, this.config.worldWidth, this.config.worldHeight);
     }
 
     private build(): void {
@@ -147,7 +148,7 @@ export class WorldMapView {
 
         this.viewportNode = createUINode('WorldMapViewport', this.parent, this.viewW, this.viewH);
         this.mapContainer = createUINode('WorldMapContainer', this.viewportNode, cfg.worldWidth, cfg.worldHeight);
-        this.mapContainer.setScale(this.baseScale, this.baseScale, 1);
+        this.mapContainer.setScale(this.curScale, this.curScale, 1);
 
         // 1) 背景切片层（2×2 切块，+1px 消除 WebGL1 接缝）
         const bgLayer = createUINode('BgTilesLayer', this.mapContainer, cfg.worldWidth, cfg.worldHeight);
@@ -548,12 +549,17 @@ export class WorldMapView {
                     this.cancelPressedNode();
                 }
             } else if (id !== this.activeTouchId) {
-                // 第二指落下时锁定主触点，不覆盖 lastTouchUi/dragStartUi，避免画面跳变与误触
+                // 第二指落下时进入双指缩放模式，记录初始双指距离与中点
                 this.multiTouchActive = true;
                 this.dragMoved = true;
                 this.velX = 0;
                 this.velY = 0;
                 this.cancelPressedNode();
+                if (this.activeTouches.size >= 2) {
+                    const pts = Array.from(this.activeTouches.values());
+                    this.lastPinchDist = Math.max(1, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+                    this.lastPinchMid.set((pts[0].x + pts[1].x) * 0.5, (pts[0].y + pts[1].y) * 0.5);
+                }
             }
         });
 
@@ -565,6 +571,46 @@ export class WorldMapView {
                 stored.set(loc.x, loc.y);
             } else {
                 this.activeTouches.set(id, new Vec2(loc.x, loc.y));
+            }
+
+            if (this.activeTouches.size >= 2) {
+                const pts = Array.from(this.activeTouches.values());
+                const nextDist = Math.max(1, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+                const nextMidX = (pts[0].x + pts[1].x) * 0.5;
+                const nextMidY = (pts[0].y + pts[1].y) * 0.5;
+                if (this.lastPinchDist > 0) {
+                    const vis = view.getVisibleSize();
+                    const tr = computePinchZoomTransform({
+                        camX: this.camX,
+                        camY: this.camY,
+                        curScale: this.curScale,
+                        minScale: this.minScale,
+                        maxScale: this.maxScale,
+                        prevDist: this.lastPinchDist,
+                        nextDist,
+                        prevMidX: this.lastPinchMid.x,
+                        prevMidY: this.lastPinchMid.y,
+                        nextMidX,
+                        nextMidY,
+                        visW: vis.width,
+                        visH: vis.height,
+                        viewW: this.viewW,
+                        viewH: this.viewH,
+                        worldW: this.config.worldWidth,
+                        worldH: this.config.worldHeight,
+                    });
+                    this.curScale = tr.scale;
+                    this.camX = tr.x;
+                    this.camY = tr.y;
+                    this.mapContainer.setScale(this.curScale, this.curScale, 1);
+                    this.mapContainer.setPosition(this.camX, this.camY);
+                }
+                this.lastPinchDist = nextDist;
+                this.lastPinchMid.set(nextMidX, nextMidY);
+                this.dragMoved = true;
+                this.velX = 0;
+                this.velY = 0;
+                return;
             }
 
             if (!this.dragging || id !== this.activeTouchId) return;
@@ -598,6 +644,10 @@ export class WorldMapView {
         const finishTouch = (e: EventTouch, isCancel: boolean) => {
             const id = e.getID();
             this.activeTouches.delete(id);
+
+            if (this.activeTouches.size < 2) {
+                this.lastPinchDist = 0;
+            }
 
             if (id !== this.activeTouchId) {
                 if (this.activeTouches.size === 0) {
@@ -650,6 +700,39 @@ export class WorldMapView {
         };
         this.viewportNode.on(Node.EventType.TOUCH_END, (e: EventTouch) => finishTouch(e, false));
         this.viewportNode.on(Node.EventType.TOUCH_CANCEL, (e: EventTouch) => finishTouch(e, true));
+
+        // 桌面/浏览器预览支持鼠标滚轮缩放
+        this.viewportNode.on(Node.EventType.MOUSE_WHEEL, (e: any) => {
+            const scrollY = typeof e.getScrollY === 'function' ? e.getScrollY() : 0;
+            if (!scrollY) return;
+            const loc = typeof e.getUILocation === 'function' ? e.getUILocation() : { x: 0, y: 0 };
+            const vis = view.getVisibleSize();
+            const factor = scrollY > 0 ? 1.1 : 1 / 1.1;
+            const tr = computeWheelZoomTransform({
+                camX: this.camX,
+                camY: this.camY,
+                curScale: this.curScale,
+                factor,
+                anchorX: loc.x,
+                anchorY: loc.y,
+                visW: vis.width,
+                visH: vis.height,
+                minScale: this.minScale,
+                maxScale: this.maxScale,
+                viewW: this.viewW,
+                viewH: this.viewH,
+                worldW: this.config.worldWidth,
+                worldH: this.config.worldHeight,
+            });
+            this.curScale = tr.scale;
+            this.camX = tr.x;
+            this.camY = tr.y;
+            this.focusing = false;
+            this.velX = 0;
+            this.velY = 0;
+            this.mapContainer.setScale(this.curScale, this.curScale, 1);
+            this.mapContainer.setPosition(this.camX, this.camY);
+        });
     }
 
     private triggerNodeTap(hit: LevelNodeRuntime): void {
@@ -664,8 +747,9 @@ export class WorldMapView {
     private handleTap(e: EventTouch): void {
         const loc = e.getUILocation();
         const vis = view.getVisibleSize();
-        const localX = (loc.x - vis.width * 0.5 - this.camX) / this.baseScale;
-        const localY = (loc.y - vis.height * 0.5 - this.camY) / this.baseScale;
+        const pt = screenToMapLocal(loc.x, loc.y, vis.width, vis.height, this.camX, this.camY, this.curScale);
+        const localX = pt.x;
+        const localY = pt.y;
 
         let hit: LevelNodeRuntime | null = null;
         let bestDist = Infinity;
@@ -684,7 +768,7 @@ export class WorldMapView {
     public focusLevel(level: number, animated: boolean): void {
         const rt = this.nodeMap.get(level);
         if (!rt) return;
-        const clamped = this.clampCamera(-rt.x * this.baseScale, -rt.y * this.baseScale);
+        const clamped = this.clampCamera(-rt.x * this.curScale, -rt.y * this.curScale, this.curScale);
         if (!animated) {
             this.camX = clamped.x;
             this.camY = clamped.y;

@@ -99,4 +99,15 @@ describe('NavigationRouter', () => {
         assert.equal(r.back().highlightBuildingId, 'research_lab');
         assert.equal(r.back().tab, 'daily');
     });
+
+    it('routes endless rift map -> play -> back to endless rift cleanly', () => {
+        const r = new NavigationRouter();
+        r.push({ page: 'warehouse', tab: 'materials', selectedMaterialId: 'mat_rift_shard' });
+        r.push({ page: 'endless', highlightMaterialId: 'mat_rift_shard' });
+        assert.equal(r.needsQuickHome(), true);
+        r.push({ page: 'play', mode: 'endless', levelOrWave: 1, endlessNodeId: '2026-12-29_r1_f0_s0' });
+        const back = r.back();
+        assert.equal(back.page, 'endless');
+        assert.equal(back.highlightMaterialId, 'mat_rift_shard');
+    });
 });

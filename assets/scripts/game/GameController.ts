@@ -24,7 +24,7 @@ import { AdService } from '../core/AdService';
 import { BattleSettleGate } from '../core/BattleSettleGate';
 import { AudioManager } from '../core/AudioManager';
 import { BundleLoader } from '../core/BundleLoader';
-import { GameState, InventoryPropKey } from '../core/GameState';
+import { GameState, InventoryPropKey, ServerEndlessNodeStage } from '../core/GameState';
 import { NavigationRouter, type RouteEntry } from '../core/NavigationRouter';
 import { ApiClient, ApiError } from '../net/ApiClient';
 import { ServerClock } from '../net/ServerClock';
@@ -57,7 +57,7 @@ import {
     TOTAL_CAMPAIGN_LEVELS,
 } from '../data/GameTypes';
 import { getCampaignLevel, PixelArtLevelDef } from '../data/PixelArtLibrary';
-import { generateCampaignStage, generateEndlessStage, generateTutorialStage } from '../data/ResourceLevels';
+import { generateCampaignStage, generateEndlessNodeStage, generateEndlessStage, generateTutorialStage } from '../data/ResourceLevels';
 import { getStarMapNode, STAR_MAP_NODES } from '../data/StarMapConfig';
 import { Platform } from '../platform/Platform';
 import { DEFAULT_COMMUNITY_CONTENT, SHARE_IMAGES } from '../platform/PlatformConfig';
@@ -66,6 +66,7 @@ import { getWorldMapConfig } from '../data/WorldMapConfig';
 import { ParallaxController } from '../ui/ParallaxController';
 import { attachCommonPageBackground, createButton, createGlobalBackButton, createGlobalPageHeader, createIconButton, createLabel, createUINode, drawRoundRect } from '../ui/UIHelper';
 import { WorldMapView } from '../ui/WorldMapView';
+import { EndlessMapView } from '../ui/EndlessMapView';
 import { BasePageView, BaseSubTab } from '../ui/BasePageView';
 import { MissionPageView, MissionSubTab } from '../ui/MissionPageView';
 import { WarehousePageView, WarehouseSubTab } from '../ui/WarehousePageView';
@@ -80,6 +81,8 @@ interface PlaySession {
     mode: PlayMode;
     sceneId: SceneId;
     levelOrWave: number;
+    endlessNodeId?: string;
+    endlessNodeConfig?: ServerEndlessNodeStage;
     patternName: string;
     finished: boolean;
     stuckShown: boolean;
@@ -99,6 +102,7 @@ export class GameController extends Component {
     private baseLayer!: Node;
     private starMapLayer!: Node;
     private selectLayer!: Node;
+    private endlessLayer!: Node;
     private missionLayer!: Node;
     private warehouseLayer!: Node;
     private codexLayer!: Node;
@@ -253,6 +257,8 @@ export class GameController extends Component {
     // 选关 / 图鉴 / 榜单页状态
     private selectedSceneId: SceneId = 'star_mine';
     private worldMapView: WorldMapView | null = null;
+    private endlessMapView: EndlessMapView | null = null;
+    private endlessRefreshPending = false;
     private selectContentNode!: Node;
     private rankTab: 'level' | 'stars' | 'endless' = 'level';
     private rankAvatarSf: SpriteFrame | null = null;
@@ -335,6 +341,8 @@ export class GameController extends Component {
         this.starMapLayer.active = false;
         this.selectLayer = createUINode('LevelSelectLayer', this.rootNode, this.fullWidth, this.fullHeight);
         this.selectLayer.active = false;
+        this.endlessLayer = createUINode('EndlessLayer', this.rootNode, this.fullWidth, this.fullHeight);
+        this.endlessLayer.active = false;
         this.missionLayer = createUINode('MissionLayer', this.rootNode, this.fullWidth, this.fullHeight);
         this.missionLayer.active = false;
         this.warehouseLayer = createUINode('WarehouseLayer', this.rootNode, this.fullWidth, this.fullHeight);
@@ -1364,6 +1372,13 @@ export class GameController extends Component {
         }
     }
 
+    private disposeEndlessMapView(): void {
+        if (this.endlessMapView) {
+            this.endlessMapView.dispose();
+            this.endlessMapView = null;
+        }
+    }
+
     private disposeRankSharedCanvas(): void {
         if (Platform.rank.getOpenDataContext()) {
             Platform.rank.postOpenDataMessage({ type: 'clear' });
@@ -1423,6 +1438,7 @@ export class GameController extends Component {
         this.disposeRankSharedCanvas();
         this.starMapParallax.stop();
         this.disposeWorldMapView();
+        this.disposeEndlessMapView();
         this.basePageView?.dispose();
         this.basePageView = null;
         this.missionPageView?.dispose();
@@ -1436,10 +1452,12 @@ export class GameController extends Component {
         this.disposeRankSharedCanvas();
         this.starMapParallax.stop();
         this.disposeWorldMapView();
+        this.disposeEndlessMapView();
         this.homeLayer.active = false;
         this.baseLayer.active = false;
         this.starMapLayer.active = false;
         this.selectLayer.active = false;
+        this.endlessLayer.active = false;
         this.missionLayer.active = false;
         this.warehouseLayer.active = false;
         this.codexLayer.active = false;
@@ -1485,6 +1503,9 @@ export class GameController extends Component {
                 break;
             case 'select':
                 this.renderLevelSelect(entry.sceneId as SceneId, entry.focusLevel);
+                break;
+            case 'endless':
+                this.renderEndless(entry.highlightMaterialId);
                 break;
             case 'mission':
                 this.renderMission(entry.tab ?? this.resolveDefaultMissionTab());
@@ -1634,6 +1655,7 @@ export class GameController extends Component {
                 onSelectMaterial: (matId) => this.router.updateCurrent({ selectedMaterialId: matId }),
                 onShowToast: (msg, dur) => this.showToast(msg, dur),
                 onJumpToScene: (sceneId) => this.showLevelSelect(sceneId),
+                onGoEndless: (matId) => this.onEndlessEntryClick(matId),
                 onOpenCodex: () => this.showCodex(),
                 onStateChanged: () => this.refreshHomeHUD(),
             },
@@ -1917,6 +1939,8 @@ export class GameController extends Component {
             this.showLevelSelect(jt.sceneId as SceneId, typeof jt.level === 'number' ? jt.level : undefined);
         } else if (jt.view === 'starmap') {
             this.showStarMap(getSceneForLevel(GameState.instance.save.currentLevel).id);
+        } else if (jt.view === 'endless') {
+            this.onEndlessEntryClick(typeof jt.materialId === 'string' ? jt.materialId : undefined);
         } else if (jt.view === 'warehouse') {
             this.showWarehouse('materials');
         } else {
@@ -1924,7 +1948,7 @@ export class GameController extends Component {
         }
     }
 
-    private onEndlessEntryClick(): void {
+    private onEndlessEntryClick(highlightMaterialId?: string): void {
         const gs = GameState.instance;
         if (!gs.isEndlessUnlocked()) {
             const done = gs.getSceneClearedCount('star_mine');
@@ -1932,7 +1956,7 @@ export class GameController extends Component {
             createLabel(
                 'EndlessLockDesc',
                 panel,
-                `完成第 1 个场景【星际矿场】全部 ${ENDLESS_UNLOCK_LEVEL} 关后开启高难无尽循环模式！\n\n当前进度：${done} / ${ENDLESS_UNLOCK_LEVEL} 关`,
+                `完成第 1 个场景【星际矿场】全部 ${ENDLESS_UNLOCK_LEVEL} 关后开启高难无尽裂隙！\n\n当前进度：${done} / ${ENDLESS_UNLOCK_LEVEL} 关`,
                 24,
                 Colors.textSub,
                 false,
@@ -1945,7 +1969,217 @@ export class GameController extends Component {
             }, '#FFD08A', 'btn_primary', 'play').node.setPosition(0, -118);
             return;
         }
-        this.startEndlessWave(gs.save.endlessCurrentWave);
+        this.showEndlessPage(highlightMaterialId);
+    }
+
+    private showEndlessPage(highlightMaterialId?: string): void {
+        this.navigateTo({ page: 'endless', highlightMaterialId });
+    }
+
+    private renderEndless(highlightMaterialId?: string): void {
+        GameState.instance.phase = 'endless';
+        this.session = null;
+        this.hideAllLayers();
+        this.endlessLayer.active = true;
+        this.endlessLayer.removeAllChildren();
+        this.closeModal();
+
+        const capsuleBarY = this.fullHeight / 2 - this.capsuleCenterFromTop;
+        const safeBottom = Math.max(UITokens.safeArea.bottomMin, this.safeBottom);
+        this.disposeEndlessMapView();
+        this.endlessMapView = new EndlessMapView(
+            this.endlessLayer,
+            this.fullWidth,
+            this.fullHeight,
+            capsuleBarY,
+            safeBottom,
+            {
+                onBack: () => this.navigateBack(),
+                onHome: this.getQuickHomeHandler(),
+                onOpenRank: () => {
+                    this.rankTab = 'endless';
+                    this.showRank();
+                },
+                onSelectStage: (stage) => this.showEndlessNodeDetailModal(stage),
+                onAdRefresh: () => this.onEndlessAdRefresh(highlightMaterialId),
+                onNextRound: () => this.onEndlessNextRound(highlightMaterialId),
+            },
+            highlightMaterialId
+        );
+
+        // 若本地尚未同步到 endlessGroup，拉取一次最新状态并原地重绘
+        if (!GameState.instance.getEndlessGroup()) {
+            void GameState.instance.refreshFromServer().then(() => {
+                if (GameState.instance.phase === 'endless') {
+                    this.renderEndless(highlightMaterialId);
+                }
+            }).catch(() => {});
+        }
+    }
+
+    private showEndlessNodeDetailModal(stage: ServerEndlessNodeStage): void {
+        const tierTitle = stage.tier === 'nightmare' ? '深渊裂隙' : stage.tier === 'hard' ? '困难裂隙' : '普通裂隙';
+        const tierColor = stage.tier === 'nightmare' ? '#E879F9' : stage.tier === 'hard' ? '#F59E0B' : '#38BDF8';
+        const pattern = getCampaignLevel(stage.patternLevel);
+        const dropCount = stage.drops.length;
+        const panelH = Math.max(540, 468 + dropCount * 66);
+        const panel = this.clearAndShowModal(576, panelH, `${tierTitle} · ${pattern.name}`, tierColor);
+
+        // 顶部缩略图 + 规格参数
+        this.createVictoryThumbnail('EndlessNodeThumb', panel, 118, pattern).setPosition(-182, panelH / 2 - 142);
+        const mechParts: string[] = [];
+        if (stage.mysteryRatio > 0) mechParts.push(`盲盒 ${Math.round(stage.mysteryRatio * 100)}%`);
+        if (stage.iceRatio > 0) mechParts.push(`冰封 ${Math.round(stage.iceRatio * 100)}%`);
+        if (stage.linkedPairs > 0) mechParts.push(`连体 ${stage.linkedPairs} 对`);
+
+        const specLb = createLabel(
+            'EndlessSpecTxt',
+            panel,
+            `棋盘规格：${stage.gridSize}×${stage.gridSize} · 初始 ${stage.initialSlots} 槽\n机关词缀：${mechParts.join(' / ') || '无'}\n通关奖励：+${stage.rewardCores} 晶核（无复活+15）`,
+            18,
+            '#E2E8F0',
+            false,
+            344,
+            106,
+            true
+        );
+        specLb.horizontalAlign = Label.HorizontalAlign.LEFT;
+        specLb.lineHeight = 30;
+        specLb.node.setPosition(68, panelH / 2 - 142);
+
+        // 掉落列表标题
+        const listTopY = panelH / 2 - 228;
+        const dtLb = createLabel('EndlessDropTitle', panel, '可能掉落（含实时保底概率）', 20, '#FDE047', true, 520, 30);
+        dtLb.horizontalAlign = Label.HorizontalAlign.LEFT;
+        dtLb.node.setPosition(0, listTopY);
+
+        let rowY = listTopY - 46;
+        for (const d of stage.drops) {
+            const qCol = getQualityColor(d.quality);
+            const card = createUINode(`EDrop_${d.materialId}`, panel, 518, 56);
+            card.setPosition(0, rowY);
+            drawRoundRect(
+                card,
+                518,
+                56,
+                12,
+                d.isTaskTarget ? '#3B1D06F2' : '#0F1C3DF2',
+                d.isTaskTarget ? '#FDE047' : qCol,
+                d.isTaskTarget ? 2.2 : 1.5
+            );
+            const nameTxt = `${getQualityLabel(d.quality)} · ${d.name}${d.isSpecial ? '（特殊）' : ''}`;
+            const nl = createLabel('DName', card, nameTxt, 18, qCol, true, 300, 28);
+            nl.horizontalAlign = Label.HorizontalAlign.LEFT;
+            nl.node.setPosition(-96, 0);
+
+            if (d.isTaskTarget) {
+                const tb = createUINode('DTaskTag', card, 62, 24);
+                tb.setPosition(80, 0);
+                drawRoundRect(tb, 62, 24, 12, '#7C2D12', '#FDE047', 1.4);
+                createLabel('DTxt', tb, '任务', 14, '#FEF08A', true, 56, 20);
+            }
+
+            const chancePct = Math.round(d.effectiveChance * 100);
+            const pl = createLabel(
+                'DProb',
+                card,
+                `${chancePct}%（${d.guaranteedIn}次必出）`,
+                16,
+                '#6EE7B7',
+                true,
+                156,
+                28
+            );
+            pl.horizontalAlign = Label.HorizontalAlign.RIGHT;
+            pl.node.setPosition(170, 0);
+            rowY -= 64;
+        }
+
+        const btnY = -panelH / 2 + 64;
+        if (stage.cleared) {
+            createLabel(
+                'EndlessClearedTip',
+                panel,
+                '本轮已征服该裂隙，通关全部 5 关可免费开启新一轮',
+                17,
+                '#6EE7B7',
+                true,
+                500,
+                28
+            ).node.setPosition(0, btnY + 56);
+            createButton('EndlessCloseBtn', panel, '返回地图', 280, 64, Colors.slotEmpty, Colors.textMain, 22, () => {
+                this.closeModal();
+            }, Colors.cardBorder, 'btn_disabled').node.setPosition(0, btnY);
+        } else {
+            createButton(
+                'EndlessStartBtn',
+                panel,
+                '开始挑战（消耗 3 能量）',
+                360,
+                68,
+                Colors.primary,
+                Colors.textMain,
+                22,
+                () => {
+                    this.closeModal();
+                    this.startEndlessNode(stage);
+                },
+                '#FFD08A',
+                'btn_primary',
+                'play'
+            ).node.setPosition(0, btnY);
+        }
+    }
+
+    private onEndlessAdRefresh(highlightMaterialId?: string): void {
+        if (this.endlessRefreshPending) return;
+        const gs = GameState.instance;
+        const group = gs.getEndlessGroup();
+        if (group?.allCleared) {
+            this.onEndlessNextRound(highlightMaterialId);
+            return;
+        }
+        const quota = gs.checkAdQuota('endless_refresh');
+        if (!quota.ok) {
+            this.showToast(quota.message || '今日刷新次数已用完');
+            return;
+        }
+        this.endlessRefreshPending = true;
+        AdService.showRewardedAd(
+            'endless_refresh',
+            () => {
+                void ApiClient.claimAdReward({
+                    adScene: 'endless_refresh',
+                    requestId: ApiClient.genRequestId('ad_eref'),
+                }).then(async (res) => {
+                    await gs.refreshFromServer();
+                    this.showToast(`已刷新 ${res?.grant?.refreshedCount ?? ''} 个未挑战裂隙`);
+                    if (gs.phase === 'endless') this.renderEndless(highlightMaterialId);
+                }).catch((err: any) => {
+                    this.showToast(err instanceof ApiError ? err.message : '刷新失败');
+                }).finally(() => {
+                    this.endlessRefreshPending = false;
+                });
+            },
+            (reason) => {
+                this.endlessRefreshPending = false;
+                if (reason) this.showToast(reason);
+            }
+        );
+    }
+
+    private onEndlessNextRound(highlightMaterialId?: string): void {
+        if (this.endlessRefreshPending) return;
+        this.endlessRefreshPending = true;
+        void ApiClient.nextEndlessRound().then(async () => {
+            await GameState.instance.refreshFromServer();
+            this.showToast('已开启新一轮无尽裂隙！');
+            if (GameState.instance.phase === 'endless') this.renderEndless(highlightMaterialId);
+        }).catch((err: any) => {
+            this.showToast(err instanceof ApiError ? err.message : '开启失败');
+        }).finally(() => {
+            this.endlessRefreshPending = false;
+        });
     }
 
     // =========================================================================
@@ -4174,11 +4408,16 @@ export class GameController extends Component {
         void this.requestAndEnterBattle('endless', clamped, false);
     }
 
+    private startEndlessNode(stage: ServerEndlessNodeStage): void {
+        void this.requestAndEnterBattle('endless', stage.slotIndex + 1, false, undefined, stage);
+    }
+
     private async requestAndEnterBattle(
         mode: PlayMode,
         levelOrWave: number,
         isTutorial: boolean,
-        boosterId?: 'booster_overclock'
+        boosterId?: 'booster_overclock',
+        endlessStage?: ServerEndlessNodeStage
     ): Promise<void> {
         if (this.battleRequestPending) return;
         this.battleRequestPending = true;
@@ -4188,19 +4427,22 @@ export class GameController extends Component {
             const res = await ApiClient.startBattle({
                 mode,
                 levelOrWave,
+                endlessNodeId: endlessStage?.nodeId,
                 boosterId,
                 requestId: ApiClient.genRequestId('bstart'),
             });
             const stage = isTutorial
                 ? generateTutorialStage()
                 : mode === 'endless'
-                    ? generateEndlessStage(levelOrWave)
+                    ? (endlessStage ? generateEndlessNodeStage(endlessStage) : generateEndlessStage(levelOrWave))
                     : generateCampaignStage(levelOrWave, res.seedOffset || 0);
             this.enterPlayStage(stage, isTutorial, {
                 sessionId: res.sessionId,
                 staminaCost: res.staminaCost,
                 overclockActive: res.boosterId === 'booster_overclock',
                 seedOffset: res.seedOffset || 0,
+                endlessNodeId: res.endlessNodeId || endlessStage?.nodeId,
+                endlessNodeConfig: endlessStage,
             });
             void GameState.instance.refreshFromServer().catch(() => {});
         } catch (err: any) {
@@ -4217,7 +4459,14 @@ export class GameController extends Component {
     private enterPlayStage(
         stage: ReturnType<typeof generateCampaignStage>,
         isTutorial = false,
-        meta?: { sessionId?: string; staminaCost: number; overclockActive: boolean; seedOffset: number }
+        meta?: {
+            sessionId?: string;
+            staminaCost: number;
+            overclockActive: boolean;
+            seedOffset: number;
+            endlessNodeId?: string;
+            endlessNodeConfig?: ServerEndlessNodeStage;
+        }
     ): void {
         this.closeModal();
         this.gameplayView?.clearAnimations();
@@ -4228,6 +4477,8 @@ export class GameController extends Component {
             mode: stage.mode,
             sceneId: stage.sceneId,
             levelOrWave: stage.levelOrWave,
+            endlessNodeId: meta?.endlessNodeId,
+            endlessNodeConfig: meta?.endlessNodeConfig,
             patternName: stage.patternName,
             finished: false,
             stuckShown: false,
@@ -4252,6 +4503,7 @@ export class GameController extends Component {
             page: 'play',
             mode: stage.mode,
             levelOrWave: stage.levelOrWave,
+            endlessNodeId: meta?.endlessNodeId,
             isTutorial,
         };
         if (GameState.instance.phase === 'playing') {
@@ -4934,10 +5186,15 @@ export class GameController extends Component {
             if (initialPanel && this.activeWinPanel !== initialPanel) return;
 
             if (ses.mode === 'endless') {
+                const drops: Array<{ materialId: string; name: string; quantity: number }> = settle?.materialsDropped ?? [];
+                if (drops.length > 0) {
+                    this.showVictoryModal(ses, stars, settle, prevEndlessUnlocked);
+                    return;
+                }
                 const label = initialPanel?.getChildByName('WinEndlessDesc')?.getComponent(Label);
                 if (label && label.isValid) {
                     label.string = settle
-                        ? `成功回收「${ses.patternName}」\n奖励：+${settle.coresAwarded ?? 0} 晶核\n历史最高：第 ${gs.save.endlessBestWave} 波`
+                        ? `成功回收「${ses.patternName}」\n奖励：+${settle.coresAwarded ?? 0} 晶核${settle.overclockApplied ? ' · 超频+20%' : ''}\n累计征服：${gs.save.endlessBestWave} 裂隙`
                         : `成功回收「${ses.patternName}」\n结算同步失败，请稍后刷新`;
                 }
                 return;
@@ -4996,50 +5253,70 @@ export class GameController extends Component {
 
         if (ses.mode === 'endless') {
             const coresAwarded = settle?.coresAwarded ?? 0;
+            const drops: Array<{ materialId: string; name: string; quantity: number }> = settle?.materialsDropped ?? [];
+            const hasDrops = drops.length > 0;
+            const panelH = hasDrops ? 640 : 496;
             const panel = this.clearAndShowModal(
                 560,
-                496,
-                `无尽第 ${ses.levelOrWave} 波通关！`,
+                panelH,
+                '裂隙征服成功！',
                 Colors.purple,
                 () => this.navigateBack()
             );
 
-            createLabel(
+            if (hasDrops) {
+                const pattern = getCampaignLevel(ses.endlessNodeConfig?.patternLevel ?? 1);
+                this.createVictoryThumbnail('WinEndlessThumb', panel, 138, pattern).setPosition(0, 174);
+            }
+
+            const dropText = hasDrops
+                ? `\n掉落材料：${drops.map((d) => `${d.name}×${d.quantity}`).join('、')}`
+                : '';
+            const descLb = createLabel(
                 'WinEndlessDesc',
                 panel,
                 settlePending
                     ? `成功回收「${ses.patternName}」\n奖励结算中…`
-                    : `成功回收「${ses.patternName}」\n奖励：+${coresAwarded} 晶核\n历史最高：第 ${gs.save.endlessBestWave} 波`,
-                22,
+                    : `成功回收「${ses.patternName}」\n奖励：+${coresAwarded} 晶核${settle?.overclockApplied ? ' · 超频+20%' : ''}${dropText}\n累计征服：${gs.save.endlessBestWave} 裂隙`,
+                21,
                 Colors.textMain,
                 false,
                 480,
-                118,
+                hasDrops ? 148 : 118,
                 true
-            ).node.setPosition(0, 104);
+            );
+            descLb.node.setPosition(0, hasDrops ? 16 : 104);
 
-            createButton('NextWaveBtn', panel, `挑战第 ${ses.levelOrWave + 1} 波`, 340, 74, Colors.primary, Colors.textMain, 26, () => {
-                this.startEndlessWave(ses.levelOrWave + 1);
-            }, '#FFD08A', 'btn_primary', 'play').node.setPosition(0, -14);
+            const nextBtnY = hasDrops ? -102 : -14;
+            const actionRowY = hasDrops ? -184 : -98;
+            const clubY = hasDrops ? -248 : -168;
+
+            createButton('NextWaveBtn', panel, '返回无尽裂隙', 340, 72, Colors.primary, Colors.textMain, 25, () => {
+                if (this.router.previous()?.page === 'endless') {
+                    this.navigateBack();
+                } else {
+                    this.showEndlessPage();
+                }
+            }, '#FFD08A', 'btn_primary', 'infinity').node.setPosition(0, nextBtnY);
 
             if (Platform.caps.share) {
                 createButton('WinEndlessShareBtn', panel, '分享战绩', 204, 60, Colors.success, Colors.textMain, 22, () => {
                     this.onShareClick('win');
-                }, '#6EE7B7', 'btn_success', 'share').node.setPosition(-112, -98);
+                }, '#6EE7B7', 'btn_success', 'share').node.setPosition(-112, actionRowY);
 
                 createButton('BackHomeBtn', panel, '返回首页', 204, 60, Colors.slotEmpty, Colors.textMain, 22, () => {
                     this.showHome();
-                }, Colors.cardBorder, 'btn_disabled', 'home').node.setPosition(112, -98);
+                }, Colors.cardBorder, 'btn_disabled', 'home').node.setPosition(112, actionRowY);
             } else {
                 createButton('BackHomeBtn', panel, '返回首页', 240, 60, Colors.slotEmpty, Colors.textMain, 22, () => {
                     this.showHome();
-                }, Colors.cardBorder, 'btn_disabled', 'home').node.setPosition(0, -98);
+                }, Colors.cardBorder, 'btn_disabled', 'home').node.setPosition(0, actionRowY);
             }
 
             if (Platform.caps.communityPost) {
                 this.createUnderlinedLinkButton('WinEndlessGameClubBtn', panel, Platform.caps.communityPostLabel, 200, 40, () => {
                     this.onGameClubClick('win');
-                }).setPosition(0, -168);
+                }).setPosition(0, clubY);
             }
             this.activeWinPanel = panel;
             return panel;
@@ -5117,7 +5394,7 @@ export class GameController extends Component {
                 }, '#FFD08A', 'btn_primary', 'play').node.setPosition(0, nextBtnY);
             } else {
                 createButton('AllClearBtn', panel, '进入无尽裂隙', 340, 72, Colors.purple, Colors.textMain, 26, () => {
-                    this.startEndlessWave(gs.save.endlessCurrentWave);
+                    this.onEndlessEntryClick();
                 }, '#E9D5FF', 'btn_purple', 'infinity').node.setPosition(0, nextBtnY);
             }
 
@@ -5372,7 +5649,11 @@ export class GameController extends Component {
             }
             const settle = this.settleBattleExitIfNeeded('failed');
             if (mode === 'endless') {
-                this.startEndlessWave(lv);
+                if (this.session.endlessNodeConfig) {
+                    this.startEndlessNode(this.session.endlessNodeConfig);
+                } else {
+                    this.startEndlessWave(lv);
+                }
             } else {
                 this.startCampaignLevel(lv);
             }
@@ -5619,7 +5900,11 @@ export class GameController extends Component {
                     }
                     const settle = this.settleBattleExitIfNeeded('abandoned');
                     if (mode === 'endless') {
-                        this.startEndlessWave(lv);
+                        if (this.session.endlessNodeConfig) {
+                            this.startEndlessNode(this.session.endlessNodeConfig);
+                        } else {
+                            this.startEndlessWave(lv);
+                        }
                     } else {
                         this.startCampaignLevel(lv);
                     }
@@ -6382,6 +6667,11 @@ export class GameController extends Component {
 
         if (GameState.instance.phase === 'select' && this.worldMapView) {
             this.worldMapView.step(dt);
+            return;
+        }
+
+        if (GameState.instance.phase === 'endless' && this.endlessMapView) {
+            this.endlessMapView.update(dt);
             return;
         }
 

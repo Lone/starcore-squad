@@ -1187,12 +1187,50 @@ export function generateCampaignStage(levelNumber: number, seedOffset = 0): Gene
     return buildStage('campaign', scene.id, levelNumber, pattern, tune, seedOffset);
 }
 
+export interface EndlessNodeStageConfig {
+    nodeId: string;
+    slotIndex: number;
+    patternLevel: number;
+    seed: number;
+    tier: 'normal' | 'hard' | 'nightmare';
+    gridSize: number;
+    initialSlots: number;
+    mysteryRatio: number;
+    iceRatio: number;
+    linkedPairs: number;
+}
+
 export function generateEndlessStage(wave: number): GeneratedStage {
     const seed = ((wave + 777) * 2246822519) >>> 0;
     const rng = createRng(seed);
     const pattern = CAMPAIGN_LEVELS[Math.floor(rng() * CAMPAIGN_LEVELS.length)];
     const tune = getEndlessTune(wave);
     return buildStage('endless', pattern.sceneId, wave, pattern, tune);
+}
+
+/**
+ * 按无尽裂隙 5 关随机组的单个节点规格生成确定性且经求解器校验的关卡
+ */
+export function generateEndlessNodeStage(cfg: EndlessNodeStageConfig): GeneratedStage {
+    const clampedLv = Math.max(1, Math.min(200, Math.floor(cfg.patternLevel || 1)));
+    const pattern = getCampaignLevel(clampedLv);
+    const tierName = cfg.tier === 'nightmare' ? '深渊裂隙' : cfg.tier === 'hard' ? '困难裂隙' : '普通裂隙';
+    const tune: StageTune = {
+        gridSize: cfg.gridSize,
+        initialSlots: cfg.initialSlots,
+        minCap: 6,
+        maxCap: cfg.tier === 'normal' ? 20 : 24,
+        bgZones: 3,
+        burialStrength: cfg.tier === 'normal' ? 0.85 : 0.94,
+        crossMergeProb: cfg.tier === 'normal' ? 0.55 : 0.70,
+        targetRandomWinMax: 0.05,
+        mysteryRatio: cfg.mysteryRatio,
+        iceRatio: cfg.iceRatio,
+        linkedPairs: cfg.linkedPairs,
+        difficultyLabel: `${tierName} ${cfg.gridSize}×${cfg.gridSize}`,
+    };
+    const seedOffset = Math.abs(Math.floor(cfg.seed || 0)) % 9973;
+    return buildStage('endless', pattern.sceneId, cfg.slotIndex + 1, pattern, tune, seedOffset);
 }
 
 /**

@@ -20,7 +20,8 @@ export type ServiceAction =
     | 'mission/claim_all'
     | 'mission/claim_daily_bonus'
     | 'item/use'
-    | 'ad/reward';
+    | 'ad/reward'
+    | 'endless/next_round';
 
 export interface ServiceEnvelope<T = any> {
     ok: boolean;

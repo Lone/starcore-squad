@@ -298,4 +298,73 @@ describe('xhqb-api cloud function engine', () => {
     const stAfter = await dispatch('player/state', {}, ctx());
     assert.equal(stAfter.data.state.dailyBonus.status, 'claimed');
   });
+
+  it('supports endless rift 5-stage group, daily auto-refresh, incremental ad refresh, special material pity, and free next round', async () => {
+    const store = createMemoryStore();
+    let currentNow = new Date('2026-12-29T04:00:00.000Z');
+    const ctx = () => ({ openid: 'wx_endless_user', store, nowFn: () => new Date(currentNow.getTime()), rngFn: () => 0.05 });
+
+    await dispatch('player/state', {}, ctx());
+    const p = store._players.get('wx_endless_user');
+    for (let lv = 1; lv <= 20; lv++) {
+      p.levels[String(lv)] = { bestStars: 3, clearCount: 1, firstClearedAt: currentNow.toISOString(), adUnlocked: false };
+    }
+    p.account.stamina = 30;
+    p.missions['2026-12-29::daily_collect_void_core'] = {
+      missionId: 'daily_collect_void_core',
+      periodKey: '2026-12-29',
+      category: 'daily',
+      progress: 0,
+      target: 1,
+      status: 'active',
+    };
+
+    const st1 = await dispatch('player/state', {}, ctx());
+    const grp1 = st1.data.state.endlessGroup;
+    assert.equal(grp1.stages.length, 5);
+    assert.equal(grp1.stages[0].tier, 'nightmare');
+    const voidNodes = grp1.stages.filter((s) => s.drops.some((d) => d.materialId === 'mat_void_core')).length;
+    assert.ok(voidNodes >= 2, `expected >=2 nodes dropping mat_void_core, got ${voidNodes}`);
+
+    // Clear node 0 and verify duplicate entry guard
+    const node0 = grp1.stages[0];
+    const s0 = await dispatch('battle/start', { mode: 'endless', levelOrWave: 1, endlessNodeId: node0.nodeId, requestId: 'ce_s0' }, ctx());
+    assert.equal(s0.data.staminaCost, 3);
+    const f0 = await dispatch('battle/finish', { sessionId: s0.data.sessionId, result: 'won' }, ctx());
+    assert.ok(f0.data.materialsDropped.length >= 1);
+    assert.equal(store._players.get('wx_endless_user').account.endlessBestWave, 1);
+
+    await assert.rejects(
+      () => dispatch('battle/start', { mode: 'endless', levelOrWave: 1, endlessNodeId: node0.nodeId, requestId: 'ce_s0_dup' }, ctx()),
+      (err) => err.code === 'ENDLESS_NODE_CLEARED'
+    );
+
+    // Ad refresh keeps cleared node 0 and replaces the 4 un-cleared nodes
+    const ref = await dispatch('ad/reward', { adScene: 'endless_refresh', requestId: 'ce_ref_1' }, ctx());
+    assert.equal(ref.data.grant.refreshedCount, 4);
+    const stRef = await dispatch('player/state', {}, ctx());
+    assert.equal(stRef.data.state.endlessGroup.stages[0].nodeId, node0.nodeId);
+    assert.equal(stRef.data.state.endlessGroup.stages[0].cleared, true);
+    assert.notEqual(stRef.data.state.endlessGroup.stages[1].nodeId, grp1.stages[1].nodeId);
+
+    // Clear remaining 4 nodes -> cannot ad-refresh when all cleared -> free next_round succeeds
+    for (const st of stRef.data.state.endlessGroup.stages.slice(1)) {
+      const bs = await dispatch('battle/start', { mode: 'endless', levelOrWave: st.slotIndex + 1, endlessNodeId: st.nodeId, requestId: `ce_${st.slotIndex}` }, ctx());
+      await dispatch('battle/finish', { sessionId: bs.data.sessionId, result: 'won' }, ctx());
+    }
+    currentNow = new Date(currentNow.getTime() + 31 * 1000);
+    await assert.rejects(
+      () => dispatch('ad/reward', { adScene: 'endless_refresh', requestId: 'ce_ref_full' }, ctx()),
+      (err) => err.code === 'ENDLESS_ALL_CLEARED'
+    );
+    const nextR = await dispatch('endless/next_round', { requestId: 'ce_next_1' }, ctx());
+    assert.equal(nextR.data.roundIndex, 2);
+    assert.equal(nextR.data.allCleared, false);
+
+    // Cross midnight resets dayKey and roundIndex
+    currentNow = new Date(currentNow.getTime() + 86400 * 1000);
+    const stNextDay = await dispatch('player/state', {}, ctx());
+    assert.equal(stNextDay.data.state.endlessGroup.dayKey, '2026-12-30');
+    assert.equal(stNextDay.data.state.endlessGroup.roundIndex, 1);
+  });
 });

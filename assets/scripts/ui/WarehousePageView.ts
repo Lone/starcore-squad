@@ -35,6 +35,7 @@ export interface WarehousePageCallbacks {
     onSelectMaterial?: (materialId: string) => void;
     onShowToast: (msg: string, duration?: number) => void;
     onJumpToScene: (sceneId: SceneId) => void;
+    onGoEndless?: (materialId: string) => void;
     onOpenCodex: () => void;
     onStateChanged: () => void;
 }
@@ -202,7 +203,7 @@ export class WarehousePageView {
             createLabel(`QTag_${mat.id}`, card, getQualityLabel(mat.quality), 16, qCol, true, cardW - 16, 24).node.setPosition(0, 50);
             createLabel(`Name_${mat.id}`, card, mat.name, 20, Colors.textMain, true, cardW - 14, 28).node.setPosition(0, 18);
             createLabel(`Qty_${mat.id}`, card, `拥有 ${qty}`, 24, qty > 0 ? '#FEF08A' : '#64748B', true, cardW - 14, 32).node.setPosition(0, -18);
-            createLabel(`Drop_${mat.id}`, card, `第 ${mat.dropLevels.join('/')} 关`, 15, Colors.textSub, false, cardW - 14, 22).node.setPosition(0, -52);
+            createLabel(`Drop_${mat.id}`, card, mat.sourceEndless ? '无尽裂隙' : `第 ${mat.dropLevels.join('/')} 关`, 15, mat.sourceEndless ? '#E879F9' : Colors.textSub, false, cardW - 14, 22).node.setPosition(0, -52);
 
             const btn = card.addComponent(Button);
             btn.transition = Button.Transition.SCALE;
@@ -221,10 +222,11 @@ export class WarehousePageView {
         // 底部选中材料详情与保底面板
         const mat = V2_MATERIALS.find((m) => m.id === this.selectedMaterialId) || V2_MATERIALS[0];
         if (!mat) return;
+        const isEndlessMat = Boolean(mat.sourceEndless);
         const firstLv = mat.dropLevels[0] || 1;
         const firstSceneId = (mat.sourceScenes[0] || 'star_mine') as SceneId;
         const sceneNames = mat.sourceScenes.map((sid) => getSceneById(sid).name).join(' / ');
-        const missCount = gs.getPityForLevel(firstLv, mat.id);
+        const missCount = isEndlessMat ? gs.getEndlessPity(mat.id) : gs.getPityForLevel(firstLv, mat.id);
         const curveIdx = Math.min(mat.pityCurve.length - 1, missCount);
         const nextChancePct = Math.round((mat.pityCurve[curveIdx] ?? 1) * 100);
         const guaranteedIn = Math.max(1, mat.pityCurve.length - missCount);
@@ -242,14 +244,20 @@ export class WarehousePageView {
         dDesc.horizontalAlign = Label.HorizontalAlign.LEFT;
         dDesc.node.setPosition(0, 34);
 
-        const dSrc = createLabel('DetailSrc', detail, `掉落出处：${sceneNames}（第 ${mat.dropLevels.join('/')} 关）`, 18, '#BAE6FD', true, 456, 30);
+        const srcText = isEndlessMat
+            ? '掉落出处：无尽裂隙（困难/深渊概率更高）'
+            : `掉落出处：${sceneNames}（第 ${mat.dropLevels.join('/')} 关）`;
+        const dSrc = createLabel('DetailSrc', detail, srcText, 18, isEndlessMat ? '#E879F9' : '#BAE6FD', true, 456, 30);
         dSrc.horizontalAlign = Label.HorizontalAlign.LEFT;
         dSrc.node.setPosition(-84, -22);
 
+        const pityText = isEndlessMat
+            ? `裂隙保底：连空 ${missCount} 次 · 保底至少 ${nextChancePct}%（${guaranteedIn} 次内必出）`
+            : `第 ${firstLv} 关保底：连空 ${missCount} 次 · 下把 ${nextChancePct}%（${guaranteedIn} 把内必出）`;
         const dPity = createLabel(
             'DetailPity',
             detail,
-            `第 ${firstLv} 关保底：连空 ${missCount} 次 · 下把 ${nextChancePct}%（${guaranteedIn} 把内必出）`,
+            pityText,
             16,
             '#6EE7B7',
             true,
@@ -263,13 +271,19 @@ export class WarehousePageView {
         createButton(
             'WhGoFarmBtn',
             detail,
-            '前往刷关',
+            isEndlessMat ? '前往裂隙' : '前往刷关',
             160,
             68,
             Colors.primary,
             Colors.textMain,
             21,
-            () => this.callbacks.onJumpToScene(firstSceneId),
+            () => {
+                if (isEndlessMat && this.callbacks.onGoEndless) {
+                    this.callbacks.onGoEndless(mat.id);
+                } else {
+                    this.callbacks.onJumpToScene(firstSceneId);
+                }
+            },
             '#FFD08A',
             'btn_primary'
         ).node.setPosition(230, -40);

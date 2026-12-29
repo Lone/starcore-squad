@@ -75,6 +75,7 @@ export interface MaterialDef {
     description: string;
     dropLevels: number[];
     sourceScenes: SceneId[];
+    sourceEndless?: boolean;
     pityCurve: number[];
     enabled: boolean;
 }
@@ -231,6 +232,42 @@ export let V2_MATERIALS: MaterialDef[] = [
         dropLevels: [60, 72, 73],
         sourceScenes: ['deep_lab', 'star_fortress'],
         pityCurve: [0.20, 0.40, 0.65, 1.0],
+        enabled: true,
+    },
+    {
+        id: 'mat_rift_shard',
+        name: '裂隙星晶',
+        category: 'relic',
+        quality: 'epic',
+        description: '无尽裂隙中析出的高能时空结晶，蕴含跃迁能量。',
+        dropLevels: [],
+        sourceScenes: [],
+        sourceEndless: true,
+        pityCurve: [0.40, 0.70, 1.0],
+        enabled: true,
+    },
+    {
+        id: 'mat_void_core',
+        name: '虚空核心碎片',
+        category: 'relic',
+        quality: 'epic',
+        description: '深渊裂隙遗留的奇点核心碎片，极难获取。',
+        dropLevels: [],
+        sourceScenes: [],
+        sourceEndless: true,
+        pityCurve: [0.40, 0.70, 1.0],
+        enabled: true,
+    },
+    {
+        id: 'mat_astral_essence',
+        name: '星渊暗质',
+        category: 'relic',
+        quality: 'epic',
+        description: '裂隙潮汐凝聚的罕见暗物质样本，可用于高阶委托。',
+        dropLevels: [],
+        sourceScenes: [],
+        sourceEndless: true,
+        pityCurve: [0.40, 0.70, 1.0],
         enabled: true,
     },
 ];

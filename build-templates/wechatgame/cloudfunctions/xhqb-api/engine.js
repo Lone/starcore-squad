@@ -16,6 +16,8 @@ const {
   OVERCLOCK_CORE_MULTIPLIER,
   OVERCLOCK_DROP_BONUS,
   SCENES,
+  MATERIALS,
+  ENDLESS_TIER_CONFIGS,
   STAMINA_PACK_ITEMS,
   BOOSTER_ITEMS,
   BUILDINGS,
@@ -47,6 +49,202 @@ function getDayKey(date) {
   const m = String(d.getUTCMonth() + 1).padStart(2, '0');
   const day = String(d.getUTCDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
+}
+
+function getNextMidnightShanghaiIso(date) {
+  const shanghaiMs = date.getTime() + 8 * 3600 * 1000;
+  const d = new Date(shanghaiMs);
+  const nextUtcMs = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1, 0, 0, 0) - 8 * 3600 * 1000;
+  return new Date(nextUtcMs).toISOString();
+}
+
+function getActiveEndlessTargetMaterials(doc, dayKey) {
+  const targets = [];
+  for (const m of Object.values(doc.missions || {})) {
+    if (!m || m.category !== 'daily' || m.periodKey !== dayKey || m.status !== 'active') continue;
+    const tmpl = MISSION_MAP.get(m.missionId);
+    if (!tmpl || tmpl.eventType !== 'collect_material' || !tmpl.targetMaterialId) continue;
+    const mat = MATERIAL_MAP.get(tmpl.targetMaterialId);
+    if (mat && mat.sourceEndless && !targets.includes(mat.id)) {
+      targets.push(mat.id);
+    }
+  }
+  return targets;
+}
+
+function getActiveDailyMissionTargets(doc, dayKey) {
+  const materialIds = new Set();
+  const qualities = new Set();
+  for (const m of Object.values(doc.missions || {})) {
+    if (!m || m.category !== 'daily' || m.periodKey !== dayKey || m.status !== 'active') continue;
+    const tmpl = MISSION_MAP.get(m.missionId);
+    if (!tmpl || tmpl.eventType !== 'collect_material') continue;
+    if (tmpl.targetMaterialId) materialIds.add(tmpl.targetMaterialId);
+    if (tmpl.targetQuality) qualities.add(tmpl.targetQuality);
+  }
+  return { materialIds, qualities };
+}
+
+function rollEndlessNodeStage(doc, slotIndex, tierKey, dayKey, roundIndex, refreshCount, usedPatterns, rng) {
+  const cfg = ENDLESS_TIER_CONFIGS[tierKey] || ENDLESS_TIER_CONFIGS.normal;
+  let patternLevel = 1 + (Math.floor(rng() * TOTAL_CAMPAIGN_LEVELS) % TOTAL_CAMPAIGN_LEVELS);
+  let guard = 0;
+  while (usedPatterns.has(patternLevel) && guard < 40) {
+    patternLevel = 1 + (Math.floor(rng() * TOTAL_CAMPAIGN_LEVELS) % TOTAL_CAMPAIGN_LEVELS);
+    guard += 1;
+  }
+  usedPatterns.add(patternLevel);
+
+  const uncommonMats = MATERIALS.filter((m) => m.enabled && !m.sourceEndless && m.quality === 'uncommon');
+  const rareMats = MATERIALS.filter((m) => m.enabled && !m.sourceEndless && m.quality === 'rare');
+  const specialMats = MATERIALS.filter((m) => m.enabled && m.sourceEndless);
+
+  const normalPool = cfg.normalPool === 'rare'
+    ? rareMats
+    : cfg.normalPool === 'uncommon_or_rare'
+      ? [...uncommonMats, ...rareMats]
+      : uncommonMats;
+
+  const drops = [];
+  if (normalPool.length > 0) {
+    const nMat = normalPool[Math.floor(rng() * normalPool.length) % normalPool.length];
+    drops.push({ materialId: nMat.id, baseChance: cfg.normalChance, isSpecial: false });
+  }
+  if (specialMats.length > 0) {
+    const sMat = specialMats[Math.floor(rng() * specialMats.length) % specialMats.length];
+    drops.push({ materialId: sMat.id, baseChance: cfg.specialChance, isSpecial: true });
+  }
+
+  const nodeId = `${dayKey}_r${roundIndex}_f${refreshCount}_s${slotIndex}`;
+  return {
+    slotIndex,
+    nodeId,
+    patternLevel,
+    seed: stableHash(`${doc.user?.id || doc._id || 'p'}:${nodeId}:${patternLevel}`),
+    tier: cfg.tier,
+    gridSize: cfg.gridSize,
+    initialSlots: cfg.initialSlots,
+    mysteryRatio: cfg.mysteryRatio,
+    iceRatio: cfg.iceRatio,
+    linkedPairs: cfg.linkedPairs,
+    rewardCores: cfg.rewardCores,
+    drops,
+    cleared: false,
+    clearedAt: null,
+  };
+}
+
+function enforceEndlessMissionTargets(doc, group, dayKey) {
+  const targets = getActiveEndlessTargetMaterials(doc, dayKey);
+  if (targets.length === 0) return;
+  const targetSet = new Set(targets);
+  const uncleared = group.stages
+    .filter((s) => !s.cleared)
+    .sort((a, b) => {
+      const rank = { nightmare: 0, hard: 1, normal: 2 };
+      return (rank[a.tier] ?? 9) - (rank[b.tier] ?? 9);
+    });
+  if (uncleared.length === 0) return;
+
+  for (const matId of targets) {
+    let count = uncleared.filter((s) => s.drops.some((d) => d.materialId === matId)).length;
+    const minNeeded = Math.min(2, uncleared.length);
+    for (const st of uncleared) {
+      if (count >= minNeeded) break;
+      if (st.drops.some((d) => d.materialId === matId)) continue;
+      const cfg = ENDLESS_TIER_CONFIGS[st.tier] || ENDLESS_TIER_CONFIGS.normal;
+      const replaceableIdx = st.drops.findIndex((d) => d.isSpecial && !targetSet.has(d.materialId));
+      if (replaceableIdx >= 0) {
+        st.drops[replaceableIdx] = { materialId: matId, baseChance: cfg.specialChance, isSpecial: true };
+      } else {
+        st.drops.push({ materialId: matId, baseChance: cfg.specialChance, isSpecial: true });
+      }
+      count += 1;
+    }
+  }
+}
+
+function generateFreshEndlessGroup(doc, dayKey, roundIndex, rng) {
+  const restTiers = ['hard', 'hard', 'normal', 'normal'];
+  for (let i = restTiers.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1)) % (i + 1);
+    const tmp = restTiers[i];
+    restTiers[i] = restTiers[j];
+    restTiers[j] = tmp;
+  }
+  const slotTiers = ['nightmare', ...restTiers];
+  const usedPatterns = new Set();
+  const stages = slotTiers.map((tierKey, idx) =>
+    rollEndlessNodeStage(doc, idx, tierKey, dayKey, roundIndex, 0, usedPatterns, rng)
+  );
+  const group = { dayKey, roundIndex, refreshCount: 0, stages };
+  enforceEndlessMissionTargets(doc, group, dayKey);
+  return group;
+}
+
+function ensureEndlessGroup(doc, now, rng) {
+  const dayKey = getDayKey(now);
+  if (
+    !doc.endlessGroup ||
+    doc.endlessGroup.dayKey !== dayKey ||
+    !Array.isArray(doc.endlessGroup.stages) ||
+    doc.endlessGroup.stages.length !== 5
+  ) {
+    doc.endlessGroup = generateFreshEndlessGroup(doc, dayKey, 1, rng);
+    return doc.endlessGroup;
+  }
+  enforceEndlessMissionTargets(doc, doc.endlessGroup, dayKey);
+  return doc.endlessGroup;
+}
+
+function formatEndlessGroupPayload(doc, now, rng) {
+  const group = ensureEndlessGroup(doc, now, rng);
+  const dayKey = getDayKey(now);
+  const { materialIds, qualities } = getActiveDailyMissionTargets(doc, dayKey);
+  const stages = group.stages.map((st) => ({
+    slotIndex: st.slotIndex,
+    nodeId: st.nodeId,
+    patternLevel: st.patternLevel,
+    seed: st.seed,
+    tier: st.tier,
+    gridSize: st.gridSize,
+    initialSlots: st.initialSlots,
+    mysteryRatio: st.mysteryRatio,
+    iceRatio: st.iceRatio,
+    linkedPairs: st.linkedPairs,
+    rewardCores: st.rewardCores,
+    cleared: Boolean(st.cleared),
+    clearedAt: st.clearedAt || null,
+    drops: (st.drops || []).map((d) => {
+      const mat = MATERIAL_MAP.get(d.materialId);
+      const curve = mat?.pityCurve || [0.4, 0.7, 1.0];
+      const missCount = doc.dropPities[`0:${d.materialId}`] || 0;
+      const curveChance = curve[Math.min(missCount, curve.length - 1)];
+      const effectiveChance = Math.min(1, Math.max(d.baseChance || 0, curveChance));
+      const isTaskTarget = Boolean(
+        materialIds.has(d.materialId) || (mat && qualities.has(mat.quality))
+      );
+      return {
+        materialId: d.materialId,
+        name: mat?.name || d.materialId,
+        quality: mat?.quality || 'epic',
+        isSpecial: Boolean(d.isSpecial),
+        baseChance: d.baseChance,
+        missCount,
+        effectiveChance,
+        guaranteedIn: Math.max(1, curve.length - missCount),
+        isTaskTarget,
+      };
+    }),
+  }));
+  return {
+    dayKey: group.dayKey,
+    roundIndex: group.roundIndex,
+    refreshCount: group.refreshCount || 0,
+    allCleared: stages.every((s) => s.cleared),
+    nextAutoRefreshAt: getNextMidnightShanghaiIso(now),
+    stages,
+  };
 }
 
 function stableHash(str) {
@@ -318,6 +516,7 @@ function ensureMissions(doc, now) {
   const reachable = DAILY_MISSION_POOL.filter((m) => {
     if (existingIds.has(m.id)) return false;
     if (m.requiredMinClearedLevels !== undefined && cleared < m.requiredMinClearedLevels) return false;
+    if (m.requiredEndlessUnlocked && getSceneClearedCount(doc, 'star_mine') < ENDLESS_UNLOCK_LEVEL) return false;
     if (m.requiredSceneId && !isSceneUnlocked(doc, m.requiredSceneId)) return false;
     if (m.requiredBuildingId && (doc.buildings[m.requiredBuildingId]?.level || 0) < 1) return false;
     return true;
@@ -437,9 +636,10 @@ function advanceMissions(doc, event, now) {
   return newlyClaimable;
 }
 
-function formatStatePayload(doc, now) {
+function formatStatePayload(doc, now, rng = Math.random) {
   syncBuildingUnlocks(doc);
   ensureMissions(doc, now);
+  const endlessGroup = formatEndlessGroupPayload(doc, now, rng);
   const nextRegenInSeconds = syncStamina(doc, now);
   const dayKey = getDayKey(now);
 
@@ -560,6 +760,7 @@ function formatStatePayload(doc, now) {
     buildings,
     missions,
     dailyBonus,
+    endlessGroup,
     adQuotas,
     redDots: {
       base: hasBaseClaimable,
@@ -609,7 +810,7 @@ async function dispatch(action, rawPayload, ctx) {
     };
 
     if (action === 'player/state') {
-      const state = formatStatePayload(doc, now);
+      const state = formatStatePayload(doc, now, rng);
       await touchSave();
       return { configVersion: CONFIG_VERSION, state };
     }
@@ -653,6 +854,8 @@ async function dispatch(action, rawPayload, ctx) {
       let sceneId = 'star_mine';
       let staminaCost = LEVEL_STAMINA_COST;
       let clearCount = 0;
+      let endlessNodeId = null;
+      let endlessSlotIndex = null;
 
       if (mode === 'campaign') {
         if (levelOrWave > TOTAL_CAMPAIGN_LEVELS) {
@@ -674,6 +877,20 @@ async function dispatch(action, rawPayload, ctx) {
         if (getSceneClearedCount(doc, 'star_mine') < ENDLESS_UNLOCK_LEVEL) {
           throw new AppError('ENDLESS_LOCKED', 'Clear all 20 levels in star_mine first');
         }
+        ensureMissions(doc, now);
+        const group = ensureEndlessGroup(doc, now, rng);
+        const reqNodeId = payload.endlessNodeId ? String(payload.endlessNodeId) : '';
+        const targetStage = reqNodeId
+          ? group.stages.find((s) => s.nodeId === reqNodeId)
+          : group.stages.find((s) => s.slotIndex === levelOrWave - 1 && !s.cleared) || group.stages.find((s) => !s.cleared);
+        if (!targetStage) {
+          throw new AppError('ENDLESS_NODE_NOT_FOUND', 'Endless rift stage not found or refreshed');
+        }
+        if (targetStage.cleared) {
+          throw new AppError('ENDLESS_NODE_CLEARED', 'This rift stage is already cleared in current round');
+        }
+        endlessNodeId = targetStage.nodeId;
+        endlessSlotIndex = targetStage.slotIndex;
         staminaCost = LEVEL_STAMINA_COST;
       }
 
@@ -701,6 +918,8 @@ async function dispatch(action, rawPayload, ctx) {
         mode,
         sceneId,
         levelOrWave,
+        endlessNodeId,
+        endlessSlotIndex,
         staminaCost,
         boosterId,
         status: 'playing',
@@ -716,6 +935,7 @@ async function dispatch(action, rawPayload, ctx) {
         mode,
         sceneId,
         levelOrWave,
+        endlessNodeId: endlessNodeId || undefined,
         staminaCost,
         boosterId,
         remainingStamina: doc.account.stamina,
@@ -867,10 +1087,40 @@ async function dispatch(action, rawPayload, ctx) {
         }
         claimableMissions.push(...advanceMissions(doc, { type: 'clear_level', amount: 1 }, now));
       } else {
-        baseCores = 65 + Math.min(20, session.levelOrWave) * 5;
+        const group = ensureEndlessGroup(doc, now, rng);
+        const stage = session.endlessNodeId
+          ? group.stages.find((s) => s.nodeId === session.endlessNodeId)
+          : group.stages.find((s) => s.slotIndex === session.endlessSlotIndex);
+        baseCores = stage ? stage.rewardCores : 100;
         perfBonus = payload.usedRevive ? 0 : 15;
-        if (session.levelOrWave > doc.account.endlessBestWave) doc.account.endlessBestWave = session.levelOrWave;
-        doc.account.endlessCurrentWave = Math.max(doc.account.endlessCurrentWave, session.levelOrWave + 1);
+        if (stage && !stage.cleared) {
+          stage.cleared = true;
+          stage.clearedAt = now.toISOString();
+        }
+        const drops = stage?.drops || [];
+        for (const d of drops) {
+          const mat = MATERIAL_MAP.get(d.materialId);
+          if (!mat) continue;
+          const pityKey = `0:${mat.id}`;
+          const missCount = doc.dropPities[pityKey] || 0;
+          const curve = mat.pityCurve || [0.4, 0.7, 1.0];
+          const baseRoll = Math.max(d.baseChance || 0, curve[Math.min(missCount, curve.length - 1)]);
+          const effChance = Math.min(1, baseRoll + dropBonus);
+          if (rng() < effChance) {
+            addInvQty(doc, 'material', mat.id, 1);
+            materialsDropped.push({ materialId: mat.id, name: mat.name, quantity: 1 });
+            doc.dropPities[pityKey] = 0;
+            pityUpdates.push({ materialId: mat.id, name: mat.name, missCount: 0, nextChance: Math.max(d.baseChance || 0, curve[0]), guaranteedIn: curve.length });
+            claimableMissions.push(...advanceMissions(doc, { type: 'collect_material', amount: 1, materialId: mat.id }, now));
+          } else {
+            const nextMiss = missCount + 1;
+            doc.dropPities[pityKey] = nextMiss;
+            const nextChance = Math.max(d.baseChance || 0, curve[Math.min(nextMiss, curve.length - 1)]);
+            pityUpdates.push({ materialId: mat.id, name: mat.name, missCount: nextMiss, nextChance, guaranteedIn: Math.max(1, curve.length - nextMiss) });
+          }
+        }
+        doc.account.endlessBestWave = (doc.account.endlessBestWave || 0) + 1;
+        doc.account.endlessCurrentWave = doc.account.endlessBestWave + 1;
         claimableMissions.push(...advanceMissions(doc, { type: 'endless_clear', amount: 1 }, now));
       }
 
@@ -1251,7 +1501,22 @@ async function dispatch(action, rawPayload, ctx) {
         } else if (adScene === 'revive_clear') {
           grant = { revived: true };
         } else if (adScene === 'endless_refresh') {
-          grant = { refreshed: true };
+          ensureMissions(doc, now);
+          const group = ensureEndlessGroup(doc, now, rng);
+          if (group.stages.every((s) => s.cleared)) {
+            throw new AppError('ENDLESS_ALL_CLEARED', 'All 5 rift stages cleared; start next round for free');
+          }
+          const nextRefresh = (group.refreshCount || 0) + 1;
+          const usedPatterns = new Set(group.stages.filter((s) => s.cleared).map((s) => s.patternLevel));
+          let refreshedCount = 0;
+          group.stages = group.stages.map((st) => {
+            if (st.cleared) return st;
+            refreshedCount += 1;
+            return rollEndlessNodeStage(doc, st.slotIndex, st.tier, group.dayKey, group.roundIndex, nextRefresh, usedPatterns, rng);
+          });
+          group.refreshCount = nextRefresh;
+          enforceEndlessMissionTargets(doc, group, group.dayKey);
+          grant = { refreshed: true, refreshCount: nextRefresh, refreshedCount };
         } else if (adScene === 'unlock_scene') {
           const sc = getSceneById(String(payload.targetSceneId || ''));
           if (!sc) throw new AppError('INVALID_SCENE_ID', 'Unknown sceneId');
@@ -1282,6 +1547,23 @@ async function dispatch(action, rawPayload, ctx) {
         return { adScene, usedCount: doc.adQuotas[qKey].usedCount, dailyLimit: rule.dailyLimit, grant };
       });
       return { ...result, replayed };
+    }
+
+    if (action === 'endless/next_round') {
+      const { result } = await runIdempotent(tx, openid, payload.requestId, 'endless_next_round', async () => {
+        if (getSceneClearedCount(doc, 'star_mine') < ENDLESS_UNLOCK_LEVEL) {
+          throw new AppError('ENDLESS_LOCKED', 'Clear all 20 levels in star_mine first');
+        }
+        ensureMissions(doc, now);
+        const cur = ensureEndlessGroup(doc, now, rng);
+        if (!cur.stages.every((s) => s.cleared)) {
+          throw new AppError('ENDLESS_ROUND_INCOMPLETE', 'Clear all 5 stages before starting next round');
+        }
+        doc.endlessGroup = generateFreshEndlessGroup(doc, getDayKey(now), (cur.roundIndex || 1) + 1, rng);
+        await touchSave();
+        return formatEndlessGroupPayload(doc, now, rng);
+      });
+      return result;
     }
 
     if (isNew) {

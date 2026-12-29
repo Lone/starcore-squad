@@ -78,7 +78,10 @@ flowchart LR
 | `mission/claim_all` | `requestId?` | 幂等；一键领取当前全部可领委托及已达标的每日全清活跃宝箱 |
 | `mission/claim_daily_bonus` | `requestId?` | 幂等；当日全部每日委托完成后领取动态星域档位活跃宝箱（每自然日 1 次） |
 | `item/use` | `itemId`, `quantity`, `requestId?` | 消耗体力包恢复体力（允许临时软溢出上限） |
-| `ad/reward` | `adScene`, `requestId`, `targetSceneId?`, `targetLevel?`, `consumeImmediately?`, `sessionId?` | `requestId` 幂等；分场景每日上限与冷却校验；支持补体力、补道具、**补超频模块**（`consumeImmediately: true` 且传 `sessionId` 时不入库并直接绑定本局超频）、复活、无尽刷新、**永久解锁星域/指定后续关卡** |
+| `ad/reward` | `adScene`, `requestId`, `targetSceneId?`, `targetLevel?`, `consumeImmediately?`, `sessionId?` | `requestId` 幂等；分场景每日上限与冷却校验；支持补体力、补道具、**补超频模块**（`consumeImmediately: true` 且传 `sessionId` 时不入库并直接绑定本局超频）、复活、**无尽未通关节点增量刷新**、**永久解锁星域/指定后续关卡** |
+| `endless/next_round` | `requestId?` | 幂等；校验当前轮次 5 个无尽裂隙节点全部通关后，免费开启 `roundIndex + 1` 新一组随机 5 关 |
+
+> 完整无尽裂隙 V2.0（5 关随机组、3 种特殊材料、任务定向保底、崖台坐标与全星域双指缩放）见 [endless-rift-tech-design.md](./endless-rift-tech-design.md)。
 
 ---
 

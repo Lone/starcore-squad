@@ -211,6 +211,78 @@ describe('LocalGameEngine standalone lifecycle', () => {
         assert.equal(state.ok, true);
         assert.equal(state.data.state.user.nickName, '备份指挥官');
     });
+
+    it('manages endless rift 5-stage persistence, incremental ad refresh, single-clear guard, and free next round', async () => {
+        let nowMs = Date.parse('2026-12-29T04:00:00.000Z');
+        const store = new LocalSaveStore();
+        store.clear();
+        const engine = new LocalGameEngine({ store, nowFn: () => new Date(nowMs), rngFn: () => 0.05 });
+
+        await engine.dispatch('player/state');
+        const doc = engine.doc;
+        for (let lv = 1; lv <= 20; lv++) {
+            doc.levels[String(lv)] = { bestStars: 3, clearCount: 1, firstClearedAt: new Date(nowMs).toISOString(), adUnlocked: false };
+        }
+        doc.account.stamina = 30;
+
+        // Inject an active special-material daily mission and verify >= 2 endless nodes target it
+        doc.missions['2026-12-29::daily_collect_rift_shard'] = {
+            missionId: 'daily_collect_rift_shard',
+            periodKey: '2026-12-29',
+            category: 'daily',
+            progress: 0,
+            target: 1,
+            status: 'active',
+        };
+
+        const st1 = await engine.dispatch('player/state');
+        const grp1 = st1.data.state.endlessGroup;
+        assert.equal(grp1.stages.length, 5);
+        assert.equal(grp1.stages[0].tier, 'nightmare');
+        const targetCount = grp1.stages.filter((s) => s.drops.some((d) => d.materialId === 'mat_rift_shard')).length;
+        assert.ok(targetCount >= 2, `expected >=2 nodes dropping mat_rift_shard, got ${targetCount}`);
+
+        // Clear node 0
+        const node0 = grp1.stages[0];
+        const s0 = await engine.dispatch('battle/start', { mode: 'endless', levelOrWave: 1, endlessNodeId: node0.nodeId, requestId: 'e_s0' });
+        assert.equal(s0.ok, true);
+        assert.equal(s0.data.staminaCost, 3);
+        const f0 = await engine.dispatch('battle/finish', { sessionId: s0.data.sessionId, result: 'won' });
+        assert.equal(f0.ok, true);
+        assert.ok(f0.data.materialsDropped.length >= 1);
+
+        // Cannot re-enter already cleared node 0 in same round (Rule 1A)
+        const s0Again = await engine.dispatch('battle/start', { mode: 'endless', levelOrWave: 1, endlessNodeId: node0.nodeId, requestId: 'e_s0_dup' });
+        assert.equal(s0Again.ok, false);
+        assert.equal(s0Again.code, 'ENDLESS_NODE_CLEARED');
+
+        // Ad refresh replaces ONLY un-cleared 4 nodes (Rule 2A)
+        const ref = await engine.dispatch('ad/reward', { adScene: 'endless_refresh', requestId: 'e_ref_1' });
+        assert.equal(ref.ok, true);
+        assert.equal(ref.data.grant.refreshedCount, 4);
+        const stRef = await engine.dispatch('player/state');
+        assert.equal(stRef.data.state.endlessGroup.stages[0].nodeId, node0.nodeId);
+        assert.equal(stRef.data.state.endlessGroup.stages[0].cleared, true);
+        assert.notEqual(stRef.data.state.endlessGroup.stages[1].nodeId, grp1.stages[1].nodeId);
+
+        // Clear remaining 4 nodes then verify free endless/next_round
+        for (const st of stRef.data.state.endlessGroup.stages.slice(1)) {
+            const bs = await engine.dispatch('battle/start', { mode: 'endless', levelOrWave: st.slotIndex + 1, endlessNodeId: st.nodeId, requestId: `e_slot_${st.slotIndex}` });
+            assert.equal(bs.ok, true);
+            const bf = await engine.dispatch('battle/finish', { sessionId: bs.data.sessionId, result: 'won' });
+            assert.equal(bf.ok, true);
+        }
+        const nextRound = await engine.dispatch('endless/next_round', { requestId: 'e_next_1' });
+        assert.equal(nextRound.ok, true);
+        assert.equal(nextRound.data.roundIndex, 2);
+        assert.equal(nextRound.data.allCleared, false);
+
+        // Cross midnight auto-refreshes to next dayKey round 1
+        nowMs += 86400 * 1000;
+        const stNextDay = await engine.dispatch('player/state');
+        assert.equal(stNextDay.data.state.endlessGroup.dayKey, '2026-12-30');
+        assert.equal(stNextDay.data.state.endlessGroup.roundIndex, 1);
+    });
 });
 
 describe('RuntimeConfig online/standalone switching', () => {

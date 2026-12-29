@@ -43,7 +43,16 @@ const MATERIALS = [
   { id: 'mat_crystal_common', name: '粗制晶矿簇', category: 'crystal', quality: 'common', description: '星际矿场表层开采的原生态晶核矿簇。', dropLevels: [1, 10, 19], sourceScenes: ['star_mine'], pityCurve: [0.55, 0.85, 1.0], enabled: true },
   { id: 'mat_crystal_uncommon', name: '星尘折射棱镜', category: 'crystal', quality: 'uncommon', description: '能折射高能星尘波段的优良晶质棱镜。', dropLevels: [25, 34, 47], sourceScenes: ['cyber_city', 'deep_lab'], pityCurve: [0.35, 0.6, 0.85, 1.0], enabled: true },
   { id: 'mat_crystal_rare', name: '高纯量子魔方', category: 'crystal', quality: 'rare', description: '结构完美的稀有晶格立方体，用于高阶基地建设。', dropLevels: [60, 72, 73], sourceScenes: ['deep_lab', 'star_fortress'], pityCurve: [0.2, 0.4, 0.65, 1.0], enabled: true },
+  { id: 'mat_rift_shard', name: '裂隙星晶', category: 'relic', quality: 'epic', description: '无尽裂隙中析出的高能时空结晶，蕴含跃迁能量。', dropLevels: [], sourceScenes: [], sourceEndless: true, pityCurve: [0.4, 0.7, 1.0], enabled: true },
+  { id: 'mat_void_core', name: '虚空核心碎片', category: 'relic', quality: 'epic', description: '深渊裂隙遗留的奇点核心碎片，极难获取。', dropLevels: [], sourceScenes: [], sourceEndless: true, pityCurve: [0.4, 0.7, 1.0], enabled: true },
+  { id: 'mat_astral_essence', name: '星渊暗质', category: 'relic', quality: 'epic', description: '裂隙潮汐凝聚的罕见暗物质样本，可用于高阶委托。', dropLevels: [], sourceScenes: [], sourceEndless: true, pityCurve: [0.4, 0.7, 1.0], enabled: true },
 ];
+
+const ENDLESS_TIER_CONFIGS = {
+  normal: { tier: 'normal', label: '普通裂隙', gridSize: 14, initialSlots: 5, mysteryRatio: 0.2, iceRatio: 0.1, linkedPairs: 1, rewardCores: 85, normalPool: 'uncommon', normalChance: 0.45, specialChance: 0.25 },
+  hard: { tier: 'hard', label: '困难裂隙', gridSize: 16, initialSlots: 4, mysteryRatio: 0.3, iceRatio: 0.15, linkedPairs: 2, rewardCores: 125, normalPool: 'uncommon_or_rare', normalChance: 0.4, specialChance: 0.4 },
+  nightmare: { tier: 'nightmare', label: '深渊裂隙', gridSize: 18, initialSlots: 4, mysteryRatio: 0.35, iceRatio: 0.2, linkedPairs: 3, rewardCores: 180, normalPool: 'rare', normalChance: 0.4, specialChance: 0.55 },
+};
 
 const STAMINA_PACK_ITEMS = {
   stamina_pack_small: { id: 'stamina_pack_small', name: '小型能量包', staminaAmount: 10, description: '使用后立即恢复 10 点能量。' },
@@ -170,7 +179,10 @@ const DAILY_MISSION_POOL = [
   { id: 'daily_collect_mech_common', category: 'daily', tier: 1, title: '补给合金齿轮', description: '在星际矿场第 5、11、15 关获取 1 个合金齿轮组。', eventType: 'collect_material', target: 1, targetMaterialId: 'mat_mech_common', requiredMinClearedLevels: 4, requiredSceneId: 'star_mine', rewardCores: 95, rewardItems: [{ itemType: 'material', itemId: 'mat_energy_common', quantity: 1 }], jumpTarget: { view: 'select', sceneId: 'star_mine', level: 5 } },
   { id: 'daily_craft_1', category: 'daily', tier: 2, title: '工坊加工委托', description: '在能源研究站或战术补给工坊完成 1 次加工/制造。', eventType: 'craft_item', target: 1, requiredBuildingId: 'research_lab', rewardCores: 120, rewardItems: [{ itemType: 'booster', itemId: 'booster_overclock', quantity: 1 }], jumpTarget: { view: 'base', buildingId: 'research_lab' } },
   { id: 'daily_clear_4_mid', category: 'daily', tier: 2, title: '深度星域推进', description: '今日成功通关任意 4 个星域关卡。', eventType: 'clear_level', target: 4, requiredMinClearedLevels: 15, rewardCores: 140, rewardItems: [{ itemType: 'stamina_pack', itemId: 'stamina_pack_small', quantity: 1 }], jumpTarget: { view: 'starmap' } },
-  { id: 'daily_endless_1', category: 'daily', tier: 3, title: '无尽裂隙试炼', description: '今日在无尽远征中完成 1 波挑战。', eventType: 'endless_clear', target: 1, requiredMinClearedLevels: ENDLESS_UNLOCK_LEVEL, rewardCores: 180, rewardItems: [{ itemType: 'material', itemId: 'mat_crystal_uncommon', quantity: 1 }], jumpTarget: { view: 'starmap' } },
+  { id: 'daily_endless_1', category: 'daily', tier: 3, title: '无尽裂隙试炼', description: '今日在无尽裂隙中通关任意 1 个裂隙关卡。', eventType: 'endless_clear', target: 1, requiredMinClearedLevels: ENDLESS_UNLOCK_LEVEL, requiredEndlessUnlocked: true, rewardCores: 180, rewardItems: [{ itemType: 'material', itemId: 'mat_crystal_uncommon', quantity: 1 }], jumpTarget: { view: 'endless' } },
+  { id: 'daily_collect_rift_shard', category: 'daily', tier: 3, title: '裂隙星晶采集', description: '前往无尽裂隙收集 1 个裂隙星晶。', eventType: 'collect_material', target: 1, targetMaterialId: 'mat_rift_shard', requiredMinClearedLevels: ENDLESS_UNLOCK_LEVEL, requiredEndlessUnlocked: true, rewardCores: 220, rewardItems: [{ itemType: 'stamina_pack', itemId: 'stamina_pack_medium', quantity: 1 }], jumpTarget: { view: 'endless', materialId: 'mat_rift_shard' } },
+  { id: 'daily_collect_void_core', category: 'daily', tier: 3, title: '虚空碎片回收', description: '前往无尽裂隙收集 1 个虚空核心碎片。', eventType: 'collect_material', target: 1, targetMaterialId: 'mat_void_core', requiredMinClearedLevels: ENDLESS_UNLOCK_LEVEL, requiredEndlessUnlocked: true, rewardCores: 240, rewardItems: [{ itemType: 'booster', itemId: 'booster_overclock', quantity: 1 }], jumpTarget: { view: 'endless', materialId: 'mat_void_core' } },
+  { id: 'daily_collect_astral_essence', category: 'daily', tier: 3, title: '星渊暗质采样', description: '前往无尽裂隙收集 1 个星渊暗质。', eventType: 'collect_material', target: 1, targetMaterialId: 'mat_astral_essence', requiredMinClearedLevels: ENDLESS_UNLOCK_LEVEL, requiredEndlessUnlocked: true, rewardCores: 240, rewardItems: [{ itemType: 'prop', itemId: 'magnet', quantity: 1 }], jumpTarget: { view: 'endless', materialId: 'mat_astral_essence' } },
   { id: 'daily_use_overclock', category: 'daily', tier: 2, title: '极速超频调度', description: '今日在局内激活 1 次「超频」模块。', eventType: 'use_overclock', target: 1, requiredBuildingId: 'supply_workshop', rewardCores: 125, rewardItems: [{ itemType: 'stamina_pack', itemId: 'stamina_pack_small', quantity: 1 }], jumpTarget: { view: 'starmap' } },
   { id: 'daily_collect_uncommon', category: 'daily', tier: 2, title: '采集优秀材料', description: '今日通关获取任意 1 个优秀品质材料。', eventType: 'collect_material', targetQuality: 'uncommon', target: 1, requiredMinClearedLevels: 18, rewardCores: 150, rewardItems: [{ itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 1 }], jumpTarget: { view: 'select', sceneId: 'cyber_city', level: 24 } },
   { id: 'daily_clear_6_high', category: 'daily', tier: 3, title: '星域强袭行动', description: '今日成功通关任意 6 个星域关卡。', eventType: 'clear_level', target: 6, requiredMinClearedLevels: 35, rewardCores: 190, rewardItems: [{ itemType: 'booster', itemId: 'booster_overclock', quantity: 1 }], jumpTarget: { view: 'starmap' } },
@@ -282,6 +294,7 @@ module.exports = {
   OVERCLOCK_DROP_BONUS,
   SCENES,
   MATERIALS,
+  ENDLESS_TIER_CONFIGS,
   STAMINA_PACK_ITEMS,
   BOOSTER_ITEMS,
   BUILDINGS,
