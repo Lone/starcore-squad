@@ -178,6 +178,35 @@ function getCampaignTune(levelNumber: number): StageTune {
     };
 }
 
+export interface CampaignLevelSpec {
+    level: number;
+    gridSize: number;
+    initialSlots: number;
+    mysteryRatio: number;
+    iceRatio: number;
+    linkedPairs: number;
+    difficultyLabel: string;
+    isBoss: boolean;
+}
+
+/**
+ * 轻量只读获取主线关卡规格参数（供选关信息弹窗预览，无生成开销）
+ */
+export function getCampaignLevelSpec(levelNumber: number): CampaignLevelSpec {
+    const lv = Math.max(1, Math.min(200, Math.floor(levelNumber || 1)));
+    const tune = getCampaignTune(lv);
+    return {
+        level: lv,
+        gridSize: tune.gridSize,
+        initialSlots: tune.initialSlots,
+        mysteryRatio: tune.mysteryRatio,
+        iceRatio: tune.iceRatio,
+        linkedPairs: tune.linkedPairs,
+        difficultyLabel: tune.difficultyLabel,
+        isBoss: lv % 10 === 0,
+    };
+}
+
 function getEndlessTune(wave: number): StageTune {
     const high = wave >= 3;
     return {

@@ -387,8 +387,9 @@ export class GameState {
             (q) => q.adScene === adScene && q.dayKey === dayKey
         );
         const used = entry ? entry.usedCount : 0;
-        const remaining = Math.max(0, rule.dailyLimit - used);
-        if (remaining <= 0) {
+        const unlimited = rule.dailyLimit <= 0;
+        const remaining = unlimited ? Number.POSITIVE_INFINITY : Math.max(0, rule.dailyLimit - used);
+        if (!unlimited && remaining <= 0) {
             return {
                 ok: false,
                 remaining: 0,

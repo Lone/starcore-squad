@@ -9,6 +9,7 @@ import {
     COMMON_POOL_PITY_CURVE,
     COMMON_POOL_PITY_KEY,
     ENDLESS_DAILY_FREE_REFRESHES,
+    ENDLESS_MISSION_APPEAR_CURVE,
     getCommonMaterials,
     getItemInventoryCap,
     getItemOverflowCores,
@@ -859,30 +860,81 @@ export class LocalGameEngine {
         };
     }
 
-    private enforceEndlessMissionTargets(doc: any, group: any, dayKey: string): void {
+    private applyEndlessMissionTargetChance(doc: any, group: any, dayKey: string): void {
         const targets = this.getActiveEndlessTargetMaterials(doc, dayKey);
         if (targets.length === 0) return;
-        const targetSet = new Set(targets);
-        const rank: Record<string, number> = { nightmare: 0, hard: 1, normal: 2 };
-        const uncleared = (group.stages as any[])
-            .filter((s) => !s.cleared)
-            .sort((a, b) => (rank[a.tier] ?? 9) - (rank[b.tier] ?? 9));
+        const uncleared = (group.stages as any[]).filter((s) => !s.cleared);
         if (uncleared.length === 0) return;
 
+        if (!doc.endlessMissionMiss || doc.endlessMissionMiss.dayKey !== dayKey) {
+            doc.endlessMissionMiss = { dayKey, counts: {} };
+        }
+        const counts: Record<string, number> =
+            doc.endlessMissionMiss.counts || (doc.endlessMissionMiss.counts = {});
+        const curve =
+            ENDLESS_MISSION_APPEAR_CURVE.length > 0
+                ? ENDLESS_MISSION_APPEAR_CURVE
+                : [0.35, 0.55, 0.72, 0.85, 0.9];
+        const specialMats = V2_MATERIALS.filter((m) => m.enabled && m.sourceEndless);
+
+        // 对每个进行中的任务目标材料仅判定一次，受 MAX_DROP_CHANCE (90%) 硬顶限制
+        const selectedTargets = new Set<string>();
+        const deniedTargets = new Set<string>();
         for (const matId of targets) {
-            let count = uncleared.filter((s) => (s.drops || []).some((d: any) => d.materialId === matId)).length;
-            const minNeeded = Math.min(2, uncleared.length);
-            for (const st of uncleared) {
-                if (count >= minNeeded) break;
-                if ((st.drops || []).some((d: any) => d.materialId === matId)) continue;
-                const cfg = ENDLESS_TIER_CONFIGS[st.tier as 'normal' | 'hard' | 'nightmare'] || ENDLESS_TIER_CONFIGS.normal;
-                const replaceIdx = (st.drops || []).findIndex((d: any) => d.isSpecial && !targetSet.has(d.materialId));
-                if (replaceIdx >= 0) {
-                    st.drops[replaceIdx] = { materialId: matId, baseChance: cfg.specialChance, isSpecial: true };
-                } else {
-                    st.drops.push({ materialId: matId, baseChance: cfg.specialChance, isSpecial: true });
+            const miss = Math.max(0, Number(counts[matId] || 0));
+            const p = Math.min(MAX_DROP_CHANCE, curve[Math.min(miss, curve.length - 1)]);
+            if (this.rngFn() < p) {
+                selectedTargets.add(matId);
+                counts[matId] = 0;
+            } else {
+                deniedTargets.add(matId);
+                counts[matId] = miss + 1;
+            }
+        }
+
+        // 未命中的目标材料：替换掉自然随到的同 ID 掉落，保证总出现概率严格等于 p（最高 90%）
+        if (deniedTargets.size > 0) {
+            const fallbackPool = specialMats.filter(
+                (m) => !deniedTargets.has(m.id) && !targets.includes(m.id)
+            );
+            const safePool =
+                fallbackPool.length > 0
+                    ? fallbackPool
+                    : specialMats.filter((m) => !deniedTargets.has(m.id));
+            if (safePool.length > 0) {
+                for (const st of uncleared) {
+                    const drops = st.drops || [];
+                    for (let i = 0; i < drops.length; i++) {
+                        const d = drops[i];
+                        if (d.isSpecial && deniedTargets.has(d.materialId)) {
+                            const repl =
+                                safePool[Math.floor(this.rngFn() * safePool.length) % safePool.length];
+                            drops[i] = { ...d, materialId: repl.id };
+                        }
+                    }
                 }
-                count += 1;
+            }
+        }
+
+        // 命中的目标材料：确保至少 1 个未通关节点包含它
+        for (const matId of selectedTargets) {
+            const already = uncleared.some((s) =>
+                (s.drops || []).some((d: any) => d.materialId === matId)
+            );
+            if (already) continue;
+            const candidates = uncleared.filter(
+                (s) => !(s.drops || []).some((d: any) => d.isSpecial && selectedTargets.has(d.materialId))
+            );
+            const pool = candidates.length > 0 ? candidates : uncleared;
+            const picked = pool[Math.floor(this.rngFn() * pool.length) % pool.length];
+            const cfg =
+                ENDLESS_TIER_CONFIGS[picked.tier as 'normal' | 'hard' | 'nightmare'] ||
+                ENDLESS_TIER_CONFIGS.normal;
+            const spIdx = (picked.drops || []).findIndex((d: any) => d.isSpecial);
+            if (spIdx >= 0) {
+                picked.drops[spIdx] = { materialId: matId, baseChance: cfg.specialChance, isSpecial: true };
+            } else {
+                picked.drops.push({ materialId: matId, baseChance: cfg.specialChance, isSpecial: true });
             }
         }
     }
@@ -901,7 +953,7 @@ export class LocalGameEngine {
             this.rollEndlessNodeStage(doc, idx, tierKey, dayKey, roundIndex, 0, usedPatterns)
         );
         const group = { dayKey, roundIndex, refreshCount: 0, stages };
-        this.enforceEndlessMissionTargets(doc, group, dayKey);
+        this.applyEndlessMissionTargetChance(doc, group, dayKey);
         return group;
     }
 
@@ -916,7 +968,6 @@ export class LocalGameEngine {
             doc.endlessGroup = this.generateFreshEndlessGroup(doc, dk, 1);
             return doc.endlessGroup;
         }
-        this.enforceEndlessMissionTargets(doc, doc.endlessGroup, dk);
         return doc.endlessGroup;
     }
 
@@ -956,7 +1007,7 @@ export class LocalGameEngine {
             return this.rollEndlessNodeStage(doc, st.slotIndex, st.tier, group.dayKey, group.roundIndex, nextRefresh, usedPatterns);
         });
         group.refreshCount = nextRefresh;
-        this.enforceEndlessMissionTargets(doc, group, group.dayKey);
+        this.applyEndlessMissionTargetChance(doc, group, group.dayKey);
         return { refreshCount: nextRefresh, refreshedCount };
     }
 
@@ -2026,7 +2077,7 @@ export class LocalGameEngine {
             const { result, replayed } = this.runIdempotent(doc, requestId, `ad_${adScene}`, now, () => {
                 const qKey = `${adScene}:${dk}`;
                 const log = doc.adQuotas[qKey];
-                if (log && log.usedCount >= rule.dailyLimit) {
+                if (rule.dailyLimit > 0 && log && log.usedCount >= rule.dailyLimit) {
                     throw new LocalEngineError('AD_DAILY_LIMIT', '今日该广告次数已达上限，请明天再来');
                 }
                 if (log && rule.cooldownSeconds > 0) {

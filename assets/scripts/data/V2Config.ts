@@ -130,6 +130,7 @@ export let V2_CONFIG_VERSION = '2.2.0-phase1';
 export let MAX_DROP_CHANCE = 0.90;
 
 export let ENDLESS_DAILY_FREE_REFRESHES = 2;
+export let ENDLESS_MISSION_APPEAR_CURVE: number[] = [0.35, 0.55, 0.72, 0.85, 0.90];
 
 export const COMMON_POOL_PITY_KEY = 'pool_common';
 export let COMMON_POOL_PITY_CURVE: number[] = [0.50, 0.72, 0.90];
@@ -486,7 +487,7 @@ export let V2_AD_RULES: Record<AdScene, AdRuleDef> = {
     revive_clear: { scene: 'revive_clear', dailyLimit: 10, cooldownSeconds: 15, description: '局内续命清空槽位继续挑战' },
     unlock_scene: { scene: 'unlock_scene', dailyLimit: 2, cooldownSeconds: 60, description: '提前永久解锁指定星域' },
     unlock_level: { scene: 'unlock_level', dailyLimit: 5, cooldownSeconds: 30, description: '永久提前开放已解锁星域中的指定后续关卡' },
-    endless_refresh: { scene: 'endless_refresh', dailyLimit: 5, cooldownSeconds: 30, description: '刷新未开始的无尽挑战组' },
+    endless_refresh: { scene: 'endless_refresh', dailyLimit: 0, cooldownSeconds: 30, description: '刷新未开始的无尽挑战组（不限次数，含冷却）' },
 };
 
 export let V2_CRAFT_RECIPES: CraftRecipeDef[] = [
@@ -562,6 +563,9 @@ export function applyRemoteConfigSummary(summary: any): void {
     if (typeof summary.endlessDailyFreeRefreshes === 'number' && summary.endlessDailyFreeRefreshes >= 0) {
         ENDLESS_DAILY_FREE_REFRESHES = Math.floor(summary.endlessDailyFreeRefreshes);
     }
+    if (Array.isArray(summary.endlessMissionAppearCurve) && summary.endlessMissionAppearCurve.length > 0) {
+        ENDLESS_MISSION_APPEAR_CURVE = summary.endlessMissionAppearCurve.slice();
+    }
 }
 
 export function getItemInventoryCap(itemType: ItemType, itemId: string): number | null {
@@ -625,6 +629,26 @@ export function getCommonMaterials(): MaterialDef[] {
 
 export function getLevelDropMaterials(level: number): MaterialDef[] {
     return V2_MATERIALS.filter((m) => m.enabled && m.dropLevels.includes(level));
+}
+
+export function getSceneClearRewards(sceneId: SceneId): { baseClearCores: number; firstClearBonusCores: number } {
+    const order: SceneId[] = [
+        'star_mine',
+        'cyber_city',
+        'deep_lab',
+        'star_fortress',
+        'luminous_nebula',
+        'binary_corridor',
+        'pulsar_abyss',
+        'lost_ruins',
+        'event_horizon',
+        'genesis_singularity',
+    ];
+    const idx = Math.max(0, order.indexOf(sceneId));
+    return {
+        baseClearCores: 28 + idx * 10,
+        firstClearBonusCores: 45 + idx * 15,
+    };
 }
 
 export function getSceneTargetedMaterials(sceneId: SceneId): Array<{ level: number; material: MaterialDef }> {

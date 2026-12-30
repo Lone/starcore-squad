@@ -64,13 +64,21 @@ interface FontTarget {
     label: Label;
 }
 
+interface IconTarget {
+    key: string;
+    sprite: Sprite;
+    fallback: Node;
+}
+
 const FONT_KEYS: UIFontKey[] = ['oxanium_bold', 'oxanium_semibold', 'rajdhani_bold'];
 
 class UIKitImpl {
     private frames = new Map<UISkinKey, SpriteFrame>();
     private fonts = new Map<UIFontKey, TTFFont>();
+    private iconFrames = new Map<string, SpriteFrame>();
     private targets: SkinTarget[] = [];
     private fontTargets: FontTarget[] = [];
+    private iconTargets: IconTarget[] = [];
     private loaded = false;
 
     public async loadSubset(keys: UISkinKey[], includeFonts = false): Promise<void> {
@@ -126,6 +134,66 @@ class UIKitImpl {
 
     public getFont(key: UIFontKey): TTFFont | null {
         return this.fonts.get(key) || null;
+    }
+
+    public registerIconFrame(key: string, sf: SpriteFrame | null | undefined): void {
+        if (!key || !sf) return;
+        this.iconFrames.set(key, sf);
+        this.refreshIconTargets(key);
+    }
+
+    public getIconFrame(key: string): SpriteFrame | null {
+        return this.iconFrames.get(key) || null;
+    }
+
+    public async loadIcon(key: string): Promise<SpriteFrame | null> {
+        const cached = this.iconFrames.get(key);
+        if (cached) return cached;
+        const sf = await BundleLoader.loadSpriteFrame('lobby', `ui/icons/${key}`).catch(() => null);
+        if (sf) {
+            this.registerIconFrame(key, sf);
+        }
+        return sf;
+    }
+
+    /**
+     * 挂载全站共用图标节点（严格隔离 Sprite 与矢量兜底 Graphics 于两个独立子节点）
+     */
+    public bindIcon(
+        parent: Node,
+        name: string,
+        iconKey: string,
+        iconSize: number,
+        fallbackDraw: (fallbackNode: Node) => void
+    ): Node {
+        const holder = new Node(name);
+        holder.layer = Layers.Enum.UI_2D;
+        holder.addComponent(UITransform).setContentSize(iconSize + 4, iconSize + 4);
+        parent.addChild(holder);
+
+        const fallback = new Node(`${name}_Fallback`);
+        fallback.layer = Layers.Enum.UI_2D;
+        fallback.addComponent(UITransform).setContentSize(iconSize + 4, iconSize + 4);
+        holder.addChild(fallback);
+        fallbackDraw(fallback);
+
+        const imgNode = new Node(`${name}_Img`);
+        imgNode.layer = Layers.Enum.UI_2D;
+        imgNode.addComponent(UITransform).setContentSize(iconSize, iconSize);
+        const sprite = imgNode.addComponent(Sprite);
+        sprite.sizeMode = Sprite.SizeMode.CUSTOM;
+        sprite.trim = false;
+        imgNode.active = false;
+        holder.addChild(imgNode);
+
+        const target: IconTarget = { key: iconKey, sprite, fallback };
+        this.pruneIconTargets();
+        this.iconTargets.push(target);
+        this.applyIconTarget(target);
+        if (!this.iconFrames.has(iconKey)) {
+            void this.loadIcon(iconKey);
+        }
+        return holder;
     }
 
     /**
@@ -239,6 +307,34 @@ class UIKitImpl {
 
     private pruneFontTargets(): void {
         this.fontTargets = this.fontTargets.filter((t) => t.label && t.label.isValid);
+    }
+
+    private applyIconTarget(target: IconTarget): void {
+        if (!target.sprite || !target.sprite.isValid || !target.fallback || !target.fallback.isValid) return;
+        const sf = this.iconFrames.get(target.key);
+        if (sf) {
+            target.sprite.spriteFrame = sf;
+            target.sprite.node.active = true;
+            target.fallback.active = false;
+        } else {
+            target.sprite.node.active = false;
+            target.fallback.active = true;
+        }
+    }
+
+    private refreshIconTargets(key?: string): void {
+        this.pruneIconTargets();
+        for (const t of this.iconTargets) {
+            if (!key || t.key === key) {
+                this.applyIconTarget(t);
+            }
+        }
+    }
+
+    private pruneIconTargets(): void {
+        this.iconTargets = this.iconTargets.filter(
+            (t) => t.sprite && t.sprite.isValid && t.fallback && t.fallback.isValid
+        );
     }
 }
 

@@ -15,6 +15,7 @@ import { BundleLoader } from '../core/BundleLoader';
 import { GameState, ServerEndlessNodeStage } from '../core/GameState';
 import { getCampaignLevel, PixelArtLevelDef } from '../data/PixelArtLibrary';
 import { ServerClock } from '../net/ServerClock';
+import { Platform } from '../platform/Platform';
 import {
     clampMapCamera,
     computeMapScaleBounds,
@@ -23,7 +24,7 @@ import {
     screenToMapLocal,
 } from './MapCameraMath';
 import { Colors } from './Theme';
-import { createButton, createGlobalPageHeader, createIconButton, createLabel, createUINode, drawRoundRect } from './UIHelper';
+import { createButton, createGlobalPageHeader, createLabel, createRoundActionButton, createUINode, drawRoundRect } from './UIHelper';
 import { UIKit } from './UIKit';
 
 const ENDLESS_WORLD_W = 1350;
@@ -317,9 +318,9 @@ export class EndlessMapView {
 
         // 顶部第二行紧凑状态栏（避免遮挡微信右上角胶囊）
         const infoY = this.capsuleBarY - 64;
-        const statPill = createUINode('EndlessStatPill', this.parent, 326, 44);
-        statPill.setPosition(-164, infoY);
-        drawRoundRect(statPill, 326, 44, 22, '#0D1736E8', '#A855F7', 1.6);
+        const statPill = createUINode('EndlessStatPill', this.parent, 352, 44);
+        statPill.setPosition(-108, infoY);
+        drawRoundRect(statPill, 352, 44, 22, '#0D1736E8', '#A855F7', 1.6);
         createLabel(
             'EndlessStatTxt',
             statPill,
@@ -327,13 +328,13 @@ export class EndlessMapView {
             18,
             '#E9D5FF',
             true,
-            306,
+            332,
             30
         );
 
-        const stamPill = createUINode('EndlessStamPill', this.parent, 146, 44);
-        stamPill.setPosition(90, infoY);
-        drawRoundRect(stamPill, 146, 44, 22, '#0D1736E8', '#38BDF8', 1.6);
+        const stamPill = createUINode('EndlessStamPill', this.parent, 156, 44);
+        stamPill.setPosition(156, infoY);
+        drawRoundRect(stamPill, 156, 44, 22, '#0D1736E8', '#38BDF8', 1.6);
         this.staminaLabel = createLabel(
             'EndlessStamTxt',
             stamPill,
@@ -341,24 +342,21 @@ export class EndlessMapView {
             18,
             '#7DD3FC',
             true,
-            128,
+            138,
             30
         );
 
-        const rankBtn = createIconButton(
-            'EndlessRankBtn',
-            this.parent,
-            48,
-            44,
-            '#0D1736E8',
-            'trophy',
-            '#FDE047',
-            24,
-            this.callbacks.onOpenRank,
-            '#FDE047',
-            'pill_hud'
-        );
-        rankBtn.node.setPosition(204, infoY);
+        if (Platform.caps.friendRank !== 'none') {
+            const rankBtn = createRoundActionButton('EndlessRankBtn', this.parent, {
+                size: 68,
+                iconKey: 'icon_rank',
+                fallbackIcon: 'trophy',
+                iconColor: '#FDE047',
+                labelText: '榜单',
+                onClick: this.callbacks.onOpenRank,
+            });
+            rankBtn.node.setPosition(this.viewW / 2 - 54, infoY - 82);
+        }
 
         // 底部控制条：左侧进度 + 每日 0 点倒计时；右侧「开启新一轮（免费）」或「刷新挑战」
         const barH = 112;
@@ -413,7 +411,8 @@ export class EndlessMapView {
         } else {
             const freeRemaining = Math.max(0, Number(group?.freeRefreshRemaining ?? 0));
             const adQuota = gs.checkAdQuota('endless_refresh');
-            const isExhausted = freeRemaining <= 0 && adQuota.remaining <= 0;
+            const isUnlimitedAd = adQuota.dailyLimit <= 0;
+            const isExhausted = freeRemaining <= 0 && !isUnlimitedAd && adQuota.remaining <= 0;
             const btnW = 220;
             const btnH = 66;
             const refreshBtn = createButton(
@@ -490,7 +489,7 @@ export class EndlessMapView {
                 countLbl.enableOutline = true;
                 countLbl.outlineColor = new Color(124, 45, 18, 235);
                 countLbl.outlineWidth = 2.2;
-            } else if (adQuota.remaining > 0) {
+            } else if (isUnlimitedAd || adQuota.remaining > 0) {
                 const videoNode = createUINode('EndlessRefreshBadgeVideo', badgeNode, badgeSz, badgeSz);
                 const vg = videoNode.addComponent(Graphics);
                 const s = 16 * 0.5;

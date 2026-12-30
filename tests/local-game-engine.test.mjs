@@ -224,7 +224,8 @@ describe('LocalGameEngine standalone lifecycle', () => {
         }
         doc.account.stamina = 30;
 
-        // Inject an active special-material daily mission and verify >= 2 endless nodes target it
+        // Inject an active special-material daily mission and regenerate fresh group (player/state alone must NOT re-roll)
+        doc.endlessGroup = null;
         doc.missions['2026-12-29::daily_collect_rift_shard'] = {
             missionId: 'daily_collect_rift_shard',
             periodKey: '2026-12-29',
@@ -242,7 +243,7 @@ describe('LocalGameEngine standalone lifecycle', () => {
         assert.equal(grp1.freeRefreshUsed, 0);
         assert.equal(grp1.freeRefreshRemaining, 2);
         const targetCount = grp1.stages.filter((s) => s.drops.some((d) => d.materialId === 'mat_rift_shard')).length;
-        assert.ok(targetCount >= 2, `expected >=2 nodes dropping mat_rift_shard, got ${targetCount}`);
+        assert.ok(targetCount >= 1, `expected >=1 node dropping mat_rift_shard when rng=0.05, got ${targetCount}`);
 
         // Clear node 0
         const node0 = grp1.stages[0];
@@ -311,6 +312,77 @@ describe('LocalGameEngine standalone lifecycle', () => {
         assert.equal(stNextDay.data.state.endlessGroup.roundIndex, 1);
         assert.equal(stNextDay.data.state.endlessGroup.freeRefreshUsed, 0);
         assert.equal(stNextDay.data.state.endlessGroup.freeRefreshRemaining, 2);
+    });
+
+    it('supports unlimited endless ad refresh with cooldown and caps mission target appearance at 90%', async () => {
+        let nowMs = Date.parse('2026-12-29T04:00:00.000Z');
+        let nextRoll = 0.95;
+        const store = new LocalSaveStore();
+        store.clear();
+        const engine = new LocalGameEngine({ store, nowFn: () => new Date(nowMs), rngFn: () => nextRoll });
+
+        await engine.dispatch('player/state');
+        const doc = engine.doc;
+        for (let lv = 1; lv <= 20; lv++) {
+            doc.levels[String(lv)] = { bestStars: 3, clearCount: 1, firstClearedAt: new Date(nowMs).toISOString(), adUnlocked: false };
+        }
+        doc.endlessGroup = null;
+        doc.missions['2026-12-29::daily_collect_rift_shard'] = {
+            missionId: 'daily_collect_rift_shard',
+            periodKey: '2026-12-29',
+            category: 'daily',
+            progress: 0,
+            target: 1,
+            status: 'active',
+        };
+
+        // Initial roll with rng=0.95 (> 90% cap) MUST NOT include target material
+        const stInit = await engine.dispatch('player/state');
+        const initHasTarget = stInit.data.state.endlessGroup.stages.some((s) =>
+            s.drops.some((d) => d.materialId === 'mat_rift_shard')
+        );
+        assert.equal(initHasTarget, false, 'mission target must not be forced when rng=0.95');
+        assert.equal(doc.endlessMissionMiss.counts.mat_rift_shard, 1);
+
+        // Read-only player/state must not alter stages or miss count
+        const stReadAgain = await engine.dispatch('player/state');
+        assert.deepEqual(stReadAgain.data.state.endlessGroup.stages, stInit.data.state.endlessGroup.stages);
+        assert.equal(doc.endlessMissionMiss.counts.mat_rift_shard, 1);
+
+        // Consume 2 free refreshes + 6 ad refreshes (> old dailyLimit=5) with cooldown enforced
+        await engine.dispatch('endless/refresh', { requestId: 'u_free_1' });
+        await engine.dispatch('endless/refresh', { requestId: 'u_free_2' });
+
+        for (let i = 1; i <= 6; i++) {
+            const adOk = await engine.dispatch('ad/reward', { adScene: 'endless_refresh', requestId: `u_ad_${i}` });
+            assert.equal(adOk.ok, true, `ad refresh #${i} should succeed (unlimited dailyLimit)`);
+            const st = await engine.dispatch('player/state');
+            assert.equal(
+                st.data.state.endlessGroup.stages.some((s) => s.drops.some((d) => d.materialId === 'mat_rift_shard')),
+                false,
+                `refresh #${i} with rng=0.95 must still respect 90% cap`
+            );
+            if (i === 1) {
+                nowMs += 10 * 1000;
+                const cool = await engine.dispatch('ad/reward', { adScene: 'endless_refresh', requestId: 'u_ad_cool' });
+                assert.equal(cool.ok, false);
+                assert.equal(cool.code, 'AD_COOLDOWN');
+                nowMs += 21 * 1000;
+            } else {
+                nowMs += 31 * 1000;
+            }
+        }
+
+        // Switching rng below 90% cap hits at the top curve tier and resets miss count
+        nextRoll = 0.89;
+        const adHit = await engine.dispatch('ad/reward', { adScene: 'endless_refresh', requestId: 'u_ad_hit' });
+        assert.equal(adHit.ok, true);
+        const stHit = await engine.dispatch('player/state');
+        assert.equal(
+            stHit.data.state.endlessGroup.stages.some((s) => s.drops.some((d) => d.materialId === 'mat_rift_shard')),
+            true
+        );
+        assert.equal(doc.endlessMissionMiss.counts.mat_rift_shard, 0);
     });
 });
 

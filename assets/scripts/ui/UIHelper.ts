@@ -168,6 +168,77 @@ export function createIconButton(
     };
 }
 
+/**
+ * 全站统一圆形功能按钮（与首页右侧「设置 / 榜单 / 故事」视觉一致）：
+ * - 统一使用 `home_btn_round` 圆形贴图底座（未加载前以深蓝青环矢量圆兜底）
+ * - 优先使用 `lobby/ui/icons/<iconKey>` 共用图标贴图（矢量 `fallbackIcon` 兜底）
+ * - 可选底部带投影短文案（如「榜单」「设置」「故事」）
+ */
+export function createRoundActionButton(
+    name: string,
+    parent: Node,
+    opts: {
+        size?: number;
+        iconKey?: string;
+        fallbackIcon: UIIconType;
+        iconColor: string;
+        iconSize?: number;
+        labelText?: string;
+        onClick: () => void;
+    }
+): { node: Node; circleNode: Node; button: Button } {
+    const size = opts.size ?? 68;
+    const iconSize = opts.iconSize ?? Math.round(size * 0.56);
+    const hasLabel = Boolean(opts.labelText);
+    const wrapW = Math.max(size + 16, hasLabel ? 84 : size);
+    const wrapH = hasLabel ? size + 28 : size;
+
+    const btnWrap = createUINode(name, parent, wrapW, wrapH);
+    const circleNode = createUINode(`${name}Circle`, btnWrap, size, size);
+    circleNode.setPosition(0, hasLabel ? 12 : 0);
+    UIKit.attachSkin(circleNode, 'home_btn_round', size, size, (fb) => {
+        const fg = fb.addComponent(Graphics);
+        const r = size / 2;
+        fg.fillColor = new Color(13, 23, 54, 236);
+        fg.circle(0, 0, r);
+        fg.fill();
+        fg.strokeColor = new Color().fromHEX(Colors.secondary);
+        fg.lineWidth = 2.4;
+        fg.circle(0, 0, Math.max(1, r - 1.5));
+        fg.stroke();
+    });
+
+    if (opts.iconKey) {
+        UIKit.bindIcon(circleNode, `${name}Icon`, opts.iconKey, iconSize, (fb) => {
+            const fg = fb.addComponent(Graphics);
+            drawUIIcon(fg, opts.fallbackIcon, iconSize * 0.84, opts.iconColor);
+        });
+    } else {
+        const iconNode = createUINode(`${name}Icon`, circleNode, iconSize + 4, iconSize + 4);
+        const fg = iconNode.addComponent(Graphics);
+        drawUIIcon(fg, opts.fallbackIcon, iconSize * 0.84, opts.iconColor);
+    }
+
+    if (opts.labelText) {
+        const lbl = createLabel(`${name}Lbl`, btnWrap, opts.labelText, 18, '#E0F2FE', true, Math.max(76, wrapW - 4), 24);
+        lbl.enableShadow = true;
+        lbl.shadowColor = new Color(6, 14, 34, 235);
+        lbl.shadowOffset = new Vec2(0, -1.5);
+        lbl.shadowBlur = 3;
+        lbl.node.setPosition(0, -Math.round(size / 2));
+    }
+
+    const button = btnWrap.addComponent(Button);
+    button.transition = Button.Transition.SCALE;
+    button.zoomScale = 0.92;
+    btnWrap.on(Button.EventType.CLICK, () => {
+        AudioManager.playClick();
+        opts.onClick();
+    });
+
+    return { node: btnWrap, circleNode, button };
+}
+
 export function createButton(
     name: string,
     parent: Node,

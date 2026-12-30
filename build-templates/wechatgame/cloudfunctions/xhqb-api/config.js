@@ -9,6 +9,7 @@ const TOTAL_CAMPAIGN_LEVELS = 200;
 const SCENE_UNLOCK_PREV_CLEARED = 15;
 const ENDLESS_UNLOCK_LEVEL = 20;
 const ENDLESS_DAILY_FREE_REFRESHES = 2;
+const ENDLESS_MISSION_APPEAR_CURVE = [0.35, 0.55, 0.72, 0.85, 0.9];
 
 const INITIAL_CORES = 120;
 const BASE_STAMINA_MAX = 30;
@@ -358,7 +359,7 @@ const AD_SCENE_RULES = {
   revive_clear: { scene: 'revive_clear', dailyLimit: 10, cooldownSeconds: 15, description: '局内续命清空槽位继续挑战' },
   unlock_scene: { scene: 'unlock_scene', dailyLimit: 2, cooldownSeconds: 60, description: '提前永久解锁指定星域' },
   unlock_level: { scene: 'unlock_level', dailyLimit: 5, cooldownSeconds: 30, description: '永久提前开放已解锁星域中的指定后续关卡' },
-  endless_refresh: { scene: 'endless_refresh', dailyLimit: 5, cooldownSeconds: 30, description: '刷新未开始的无尽挑战组' },
+  endless_refresh: { scene: 'endless_refresh', dailyLimit: 0, cooldownSeconds: 30, description: '刷新未开始的无尽挑战组（不限次数，含冷却）' },
 };
 
 const MATERIAL_MAP = new Map(MATERIALS.map((m) => [m.id, m]));
@@ -409,6 +410,7 @@ function getPublicConfigSummary() {
     sceneCommonBias: SCENE_COMMON_BIAS,
     maxDropChance: MAX_DROP_CHANCE,
     endlessDailyFreeRefreshes: ENDLESS_DAILY_FREE_REFRESHES,
+    endlessMissionAppearCurve: ENDLESS_MISSION_APPEAR_CURVE,
     itemInventoryCaps: ITEM_INVENTORY_CAPS,
     itemOverflowCores: ITEM_OVERFLOW_CORES,
   };
@@ -433,6 +435,7 @@ module.exports = {
   SCENE_UNLOCK_PREV_CLEARED,
   ENDLESS_UNLOCK_LEVEL,
   ENDLESS_DAILY_FREE_REFRESHES,
+  ENDLESS_MISSION_APPEAR_CURVE,
   INITIAL_CORES,
   BASE_STAMINA_MAX,
   STAMINA_REGEN_SECONDS,

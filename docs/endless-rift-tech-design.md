@@ -23,8 +23,9 @@
    - 每组 5 关持久化在玩家文档 `endlessGroup`（`dayKey`、`roundIndex`、`refreshCount`、`stages[5]`），不刷新时每次进入完全一致。
    - 每日 `00:00`（`Asia/Shanghai`）由系统自动切换至新一轮 5 关。
    - 每组内单个节点 **限通 1 次**（防死刷单点）；**5 关全部通关后**底部按钮切换为「开启新一轮（免费）」，调用 `endless/next_round`。
-   - 未全通时每日赠送 **2 次免费刷新**（`ENDLESS_DAILY_FREE_REFRESHES = 2`），用量持久化于玩家文档顶层 `endlessFreeRefresh = { dayKey, usedCount }`（同日 `endless/next_round` 不会重置，仅在 `Asia/Shanghai` 每日 `00:00` 跨日归零）；免费次数用完后降级为观看激励视频（`endless_refresh`，`adunit-3be6bdc69c8e2027`，每日上限 5 次 / 冷却 30s）。两种刷新共用同一增量逻辑：**仅替换尚未通关的节点**，已通节点及其奖励完整保留。
-   - 底部「刷新挑战」按钮右上角采用**与局内道具一致的 36×36 橙色角标**（优先加载 `gameplay/ui/prop_badge_orange` 贴图，首帧以同色 `Graphics` 兜底）：有免费次数时显示剩余数字（`2` / `1`），免费次数为 `0` 且广告次数未耗尽时切换为白色播放三角视频图标，免费与广告均耗尽时切换为灰底 `0` 角标与「今日已满」文案。
+   - 未全通时每日赠送 **2 次免费刷新**（`ENDLESS_DAILY_FREE_REFRESHES = 2`），用量持久化于玩家文档顶层 `endlessFreeRefresh = { dayKey, usedCount }`（同日 `endless/next_round` 不会重置当日剩余次数，仅在 `Asia/Shanghai` 每日 `00:00` 跨日归零）；免费次数用完后降级为观看激励视频（`endless_refresh`，`adunit-3be6bdc69c8e2027`，**每日不限次数 `dailyLimit: 0`**、冷却 `30s`）。两种刷新共用同一增量逻辑：**仅替换尚未通关的节点**，已通节点及其奖励完整保留。
+   - 底部「刷新挑战」按钮右上角采用**与局内道具一致的 36×36 橙色角标**（优先加载 `gameplay/ui/prop_badge_orange` 贴图，首帧以同色 `Graphics` 兜底）：有免费次数时显示剩余数字（`2` / `1`），免费次数为 `0` 后因广告不限次数恒显示橙底白色播放三角视频图标。
+   - **全站按钮与选关信息面板统一**：抽离 `UIKit` 图标缓存 + `createRoundActionButton`（`home_btn_round` + `lobby/ui/icons/*`），无尽页「榜单」、首页「设置/榜单/故事」、局内「设置」与星域地图「定位当前关」统一圆形风格；主线选关页（世界地图与列表兜底页）均移除顶部掉落图例条，点击关卡先弹出与无尽一致的信息面板（缩略图、规格、模糊探测掉落信号、`开始挑战`/未解锁广告提前解锁按钮）。
 
 ---
 
@@ -59,7 +60,9 @@
   - `daily_collect_rift_shard`（裂隙星晶采集 → 220 晶核 + 中型能量包×1）
   - `daily_collect_void_core`（虚空碎片回收 → 240 晶核 + 超频模块×1）
   - `daily_collect_astral_essence`（星渊暗质采样 → 240 晶核 + 磁吸核心×1）
-- `ensureEndlessGroup()` 始终在 `ensureMissions()` 之后执行；若玩家存在未完成的特殊材料采集委托，系统保证**当前未通关节点中至少 2 个包含该特殊材料掉落**，并在地图与详情弹窗标注「任务」。
+- `applyEndlessMissionTargetChance()` 仅在**生成新一轮（首进当日/跨日/`endless/next_round`）或显式刷新（`endless/refresh` / 广告 `endless_refresh`）**时执行一次，普通 `player/state` 查询不会重掷既有节点；若玩家存在未完成的特殊材料采集委托，按 `ENDLESS_MISSION_APPEAR_CURVE = [0.35, 0.55, 0.72, 0.85, 0.90]`（记录在 `doc.endlessMissionMiss`，受 `MAX_DROP_CHANCE = 0.90` 硬顶限制）独立判定是否出现：
+  - **命中**：确保至少 1 个未通关节点包含该材料并重置未命中计数为 `0`，在地图与详情弹窗标注「任务」。
+  - **未命中**：剥离未通关节点上自然随到的该材料并累加未命中计数，下次刷新时概率提升但**最高仅 90%，永远非必然出现**。
 - 无尽掉落与通关同步推进 `collect_material`、`endless_clear`、`earn_cores` 以及每日活跃全清宝箱 `dailyBonus` 与 `mission/claim_all`。
 
 ---

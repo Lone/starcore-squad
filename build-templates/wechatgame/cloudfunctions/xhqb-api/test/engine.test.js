@@ -323,6 +323,7 @@ describe('xhqb-api cloud function engine', () => {
       p.levels[String(lv)] = { bestStars: 3, clearCount: 1, firstClearedAt: currentNow.toISOString(), adUnlocked: false };
     }
     p.account.stamina = 30;
+    p.endlessGroup = null;
     p.missions['2026-12-29::daily_collect_void_core'] = {
       missionId: 'daily_collect_void_core',
       periodKey: '2026-12-29',
@@ -340,7 +341,7 @@ describe('xhqb-api cloud function engine', () => {
     assert.equal(grp1.freeRefreshUsed, 0);
     assert.equal(grp1.freeRefreshRemaining, 2);
     const voidNodes = grp1.stages.filter((s) => s.drops.some((d) => d.materialId === 'mat_void_core')).length;
-    assert.ok(voidNodes >= 2, `expected >=2 nodes dropping mat_void_core, got ${voidNodes}`);
+    assert.ok(voidNodes >= 1, `expected >=1 node dropping mat_void_core when rng=0.05, got ${voidNodes}`);
 
     // Clear node 0 and verify duplicate entry guard
     const node0 = grp1.stages[0];
@@ -406,5 +407,71 @@ describe('xhqb-api cloud function engine', () => {
     assert.equal(stNextDay.data.state.endlessGroup.roundIndex, 1);
     assert.equal(stNextDay.data.state.endlessGroup.freeRefreshUsed, 0);
     assert.equal(stNextDay.data.state.endlessGroup.freeRefreshRemaining, 2);
+  });
+
+  it('supports unlimited endless ad refresh with cooldown and caps mission target appearance at 90%', async () => {
+    const store = createMemoryStore();
+    let currentNow = new Date('2026-12-29T04:00:00.000Z');
+    let nextRoll = 0.95;
+    const ctx = () => ({ openid: 'wx_endless_prob', store, nowFn: () => new Date(currentNow.getTime()), rngFn: () => nextRoll });
+
+    await dispatch('player/state', {}, ctx());
+    const p = store._players.get('wx_endless_prob');
+    for (let lv = 1; lv <= 20; lv++) {
+      p.levels[String(lv)] = { bestStars: 3, clearCount: 1, firstClearedAt: currentNow.toISOString(), adUnlocked: false };
+    }
+    p.endlessGroup = null;
+    p.missions['2026-12-29::daily_collect_void_core'] = {
+      missionId: 'daily_collect_void_core',
+      periodKey: '2026-12-29',
+      category: 'daily',
+      progress: 0,
+      target: 1,
+      status: 'active',
+    };
+
+    const stInit = await dispatch('player/state', {}, ctx());
+    assert.equal(
+      stInit.data.state.endlessGroup.stages.some((s) => s.drops.some((d) => d.materialId === 'mat_void_core')),
+      false
+    );
+    assert.equal(store._players.get('wx_endless_prob').endlessMissionMiss.counts.mat_void_core, 1);
+
+    // Read-only state check must not re-roll
+    const stReadAgain = await dispatch('player/state', {}, ctx());
+    assert.deepEqual(stReadAgain.data.state.endlessGroup.stages, stInit.data.state.endlessGroup.stages);
+    assert.equal(store._players.get('wx_endless_prob').endlessMissionMiss.counts.mat_void_core, 1);
+
+    await dispatch('endless/refresh', { requestId: 'cu_free_1' }, ctx());
+    await dispatch('endless/refresh', { requestId: 'cu_free_2' }, ctx());
+
+    for (let i = 1; i <= 6; i++) {
+      const adOk = await dispatch('ad/reward', { adScene: 'endless_refresh', requestId: `cu_ad_${i}` }, ctx());
+      assert.equal(adOk.ok, true);
+      const st = await dispatch('player/state', {}, ctx());
+      assert.equal(
+        st.data.state.endlessGroup.stages.some((s) => s.drops.some((d) => d.materialId === 'mat_void_core')),
+        false
+      );
+      if (i === 1) {
+        currentNow = new Date(currentNow.getTime() + 10 * 1000);
+        await assert.rejects(
+          () => dispatch('ad/reward', { adScene: 'endless_refresh', requestId: 'cu_ad_cool' }, ctx()),
+          (err) => err.code === 'AD_COOLDOWN'
+        );
+        currentNow = new Date(currentNow.getTime() + 21 * 1000);
+      } else {
+        currentNow = new Date(currentNow.getTime() + 31 * 1000);
+      }
+    }
+
+    nextRoll = 0.89;
+    await dispatch('ad/reward', { adScene: 'endless_refresh', requestId: 'cu_ad_hit' }, ctx());
+    const stHit = await dispatch('player/state', {}, ctx());
+    assert.equal(
+      stHit.data.state.endlessGroup.stages.some((s) => s.drops.some((d) => d.materialId === 'mat_void_core')),
+      true
+    );
+    assert.equal(store._players.get('wx_endless_prob').endlessMissionMiss.counts.mat_void_core, 0);
   });
 });

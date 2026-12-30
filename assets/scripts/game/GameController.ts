@@ -38,8 +38,10 @@ import { ApiClient, ApiError } from '../net/ApiClient';
 import { ServerClock } from '../net/ServerClock';
 import {
     applyRemoteConfigSummary,
+    COMMON_POOL_PITY_CURVE,
     getAdRule,
     getBuildingDef,
+    getCommonMaterials,
     getDropSignalHint,
     getItemDisplayName,
     getItemInventoryCap,
@@ -47,7 +49,9 @@ import {
     getMaterialDef,
     getQualityColor,
     getQualityLabel,
-    getSceneTargetedMaterials,
+    getSceneClearRewards,
+    MAX_DROP_CHANCE,
+    SCENE_COMMON_BIAS,
     V2_BOOSTERS,
     V2_BUILDINGS,
     V2_MATERIALS,
@@ -70,14 +74,14 @@ import {
     TOTAL_CAMPAIGN_LEVELS,
 } from '../data/GameTypes';
 import { getCampaignLevel, PixelArtLevelDef } from '../data/PixelArtLibrary';
-import { generateCampaignStage, generateEndlessNodeStage, generateEndlessStage, generateTutorialStage } from '../data/ResourceLevels';
+import { generateCampaignStage, generateEndlessNodeStage, generateEndlessStage, generateTutorialStage, getCampaignLevelSpec } from '../data/ResourceLevels';
 import { getStarMapNode, STAR_MAP_NODES } from '../data/StarMapConfig';
 import { Platform } from '../platform/Platform';
 import { DEFAULT_COMMUNITY_CONTENT, SHARE_IMAGES } from '../platform/PlatformConfig';
 import { Colors, DESIGN_HEIGHT, DESIGN_WIDTH, UITokens } from '../ui/Theme';
 import { getWorldMapConfig } from '../data/WorldMapConfig';
 import { ParallaxController } from '../ui/ParallaxController';
-import { attachCommonPageBackground, createButton, createGlobalBackButton, createGlobalPageHeader, createIconButton, createLabel, createUINode, drawRoundRect } from '../ui/UIHelper';
+import { attachCommonPageBackground, createButton, createGlobalBackButton, createGlobalPageHeader, createIconButton, createLabel, createRoundActionButton, createUINode, drawRoundRect } from '../ui/UIHelper';
 import { WorldMapView } from '../ui/WorldMapView';
 import { EndlessMapView } from '../ui/EndlessMapView';
 import { BasePageView, BaseSubTab } from '../ui/BasePageView';
@@ -600,7 +604,10 @@ export class GameController extends Component {
 
             homeIconKeys.forEach((k, idx) => {
                 const sf = restIcons[idx] as SpriteFrame | null;
-                if (sf) this.homeIconFrames[k] = sf;
+                if (sf) {
+                    this.homeIconFrames[k] = sf;
+                    UIKit.registerIconFrame(k, sf);
+                }
             });
             this.refreshHomeIconBindings();
 
@@ -988,34 +995,14 @@ export class GameController extends Component {
             labelText: string,
             onClick: () => void
         ): void => {
-            const btnWrap = createUINode(name, this.homeLayer, 84, 96);
-            btnWrap.setPosition(sideX, yPos);
-            const circle = createUINode(`${name}Circle`, btnWrap, 68, 68);
-            circle.setPosition(0, 12);
-            UIKit.attachSkin(circle, 'home_btn_round', 68, 68, (fb) => {
-                const fg = fb.addComponent(Graphics);
-                fg.fillColor = new Color(13, 23, 54, 236);
-                fg.circle(0, 0, 34);
-                fg.fill();
-                fg.strokeColor = new Color().fromHEX(Colors.secondary);
-                fg.lineWidth = 2.4;
-                fg.circle(0, 0, 32.5);
-                fg.stroke();
-            });
-            this.bindHomeIcon(circle, `${name}Icon`, iconKey, 38, fallbackIcon, iconColor);
-            const lbl = createLabel(`${name}Lbl`, btnWrap, labelText, 18, '#E0F2FE', true, 76, 24);
-            lbl.enableShadow = true;
-            lbl.shadowColor = new Color(6, 14, 34, 235);
-            lbl.shadowOffset = new Vec2(0, -1.5);
-            lbl.shadowBlur = 3;
-            lbl.node.setPosition(0, -34);
-            const b = btnWrap.addComponent(Button);
-            b.transition = Button.Transition.SCALE;
-            b.zoomScale = 0.92;
-            btnWrap.on(Button.EventType.CLICK, () => {
-                AudioManager.playClick();
-                onClick();
-            });
+            createRoundActionButton(name, this.homeLayer, {
+                size: 68,
+                iconKey,
+                fallbackIcon,
+                iconColor,
+                labelText,
+                onClick,
+            }).node.setPosition(sideX, yPos);
         };
 
         if (Platform.caps.friendRank !== 'none') {
@@ -2317,6 +2304,234 @@ export class GameController extends Component {
                 () => {
                     this.closeModal();
                     this.startEndlessNode(stage);
+                },
+                '#FFD08A',
+                'btn_primary',
+                'play'
+            ).node.setPosition(0, btnY);
+        }
+    }
+
+    private showCampaignLevelDetailModal(level: number): void {
+        const gs = GameState.instance;
+        const scene = getSceneForLevel(level);
+        const spec = getCampaignLevelSpec(level);
+        const pattern = getCampaignLevel(level);
+        const rewards = getSceneClearRewards(scene.id);
+        const unlocked = gs.isLevelUnlocked(level);
+        const stars = gs.getLevelStars(level);
+        const cleared = stars > 0;
+        const clearCount = gs.getLevelClearCount(level);
+        const isFirstClear = clearCount === 0;
+        const isFreeFirstClear = level <= V2_STAMINA_RULES.freeMaxLevel && isFirstClear;
+
+        if (!unlocked) {
+            void AdService.preloadScene('unlock_level');
+        }
+
+        const targetedDrops = getLevelDropMaterials(level);
+        const commonMats = getCommonMaterials();
+        const biasCat = SCENE_COMMON_BIAS[scene.id];
+        const biasMat = commonMats.find((m) => m.category === biasCat) || commonMats[0];
+        const biasLabelMap: Record<string, string> = {
+            energy: '能源',
+            mechanical: '机械',
+            crystal: '晶矿',
+            circuit: '电路',
+        };
+
+        const activeDailyTargets = new Set<string>();
+        const activeDailyQualities = new Set<string>();
+        for (const m of gs.serverState?.missions || []) {
+            if (m.category !== 'daily' || m.status !== 'active') continue;
+            if (m.config?.eventType !== 'collect_material') continue;
+            if (m.config.targetMaterialId) activeDailyTargets.add(m.config.targetMaterialId);
+            if (m.config.targetQuality) activeDailyQualities.add(m.config.targetQuality);
+        }
+
+        const dropRows = (biasMat ? 1 : 0) + targetedDrops.length;
+        const extraTipH = unlocked ? 0 : 34;
+        const panelH = Math.min(680, Math.max(520, 444 + dropRows * 64 + extraTipH));
+        const accentColor = spec.isBoss ? '#F59E0B' : scene.accentHex;
+        const title = `第 ${level} 关 · ${pattern.name}${spec.isBoss ? '（守关）' : ''}`;
+        const panel = this.clearAndShowModal(576, panelH, title, accentColor);
+
+        // 顶部缩略图 + 规格参数
+        this.createVictoryThumbnail('CampaignNodeThumb', panel, 114, pattern).setPosition(-182, panelH / 2 - 138);
+        const mechParts: string[] = [];
+        if (spec.mysteryRatio > 0) mechParts.push(`盲盒 ${Math.round(spec.mysteryRatio * 100)}%`);
+        if (spec.iceRatio > 0) mechParts.push(`冰封 ${Math.round(spec.iceRatio * 100)}%`);
+        if (spec.linkedPairs > 0) mechParts.push(`连体 ${spec.linkedPairs} 对`);
+        const ratingTxt = cleared ? `${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}` : unlocked ? '尚未通关' : '未解锁';
+        const firstBonusTxt = isFirstClear ? `（首通 +${rewards.firstClearBonusCores}）` : '';
+
+        const specLb = createLabel(
+            'CampaignSpecTxt',
+            panel,
+            `棋盘规格：${spec.gridSize}×${spec.gridSize} · 初始 ${spec.initialSlots} 槽\n机关词缀：${mechParts.join(' / ') || '无'}\n通关奖励：+${rewards.baseClearCores} 晶核${firstBonusTxt}\n历史评级：${ratingTxt}`,
+            17,
+            '#E2E8F0',
+            false,
+            344,
+            116,
+            true
+        );
+        specLb.horizontalAlign = Label.HorizontalAlign.LEFT;
+        specLb.lineHeight = 28;
+        specLb.node.setPosition(68, panelH / 2 - 138);
+
+        // 掉落列表
+        const listTopY = panelH / 2 - 224;
+        const dtLb = createLabel('CampaignDropTitle', panel, '可能掉落（星域探测信号）', 20, '#FDE047', true, 520, 30);
+        dtLb.horizontalAlign = Label.HorizontalAlign.LEFT;
+        dtLb.node.setPosition(0, listTopY);
+
+        let rowY = listTopY - 44;
+        const renderDropRow = (
+            rowKey: string,
+            matId: string,
+            quality: 'common' | 'uncommon' | 'rare' | 'legendary',
+            displayName: string,
+            effectiveChance: number,
+            isTaskTarget: boolean
+        ) => {
+            const qCol = getQualityColor(quality);
+            const card = createUINode(rowKey, panel, 518, 56);
+            card.setPosition(0, rowY);
+            drawRoundRect(
+                card,
+                518,
+                56,
+                12,
+                isTaskTarget ? '#3B1D06F2' : '#0F1C3DF2',
+                isTaskTarget ? '#FDE047' : qCol,
+                isTaskTarget ? 2.2 : 1.5
+            );
+            createMaterialIconNode(`${rowKey}_Icon`, card, matId, 40, {
+                quality,
+                showGlow: quality === 'rare',
+                frameRadius: 10,
+            }).setPosition(-226, 0);
+
+            const nl = createLabel(`${rowKey}_Name`, card, displayName, 17, qCol, true, 260, 26);
+            nl.horizontalAlign = Label.HorizontalAlign.LEFT;
+            nl.node.setPosition(-66, 0);
+
+            if (isTaskTarget) {
+                const tb = createUINode(`${rowKey}_TaskTag`, card, 56, 24);
+                tb.setPosition(86, 0);
+                drawRoundRect(tb, 56, 24, 12, '#7C2D12', '#FDE047', 1.4);
+                createLabel(`${rowKey}_TaskTxt`, tb, '任务', 13, '#FEF08A', true, 50, 20);
+            }
+
+            const sig = getDropSignalHint(effectiveChance);
+            const pl = createLabel(`${rowKey}_Prob`, card, sig.levelLabel, 15, sig.colorHex, true, 124, 26);
+            pl.horizontalAlign = Label.HorizontalAlign.RIGHT;
+            pl.node.setPosition(182, 0);
+            rowY -= 64;
+        };
+
+        if (biasMat) {
+            const miss = gs.getCommonPoolPity();
+            const curve = COMMON_POOL_PITY_CURVE;
+            const effChance = Math.min(MAX_DROP_CHANCE, curve[Math.min(miss, curve.length - 1)]);
+            const isTask = activeDailyQualities.has('common') || commonMats.some((m) => activeDailyTargets.has(m.id));
+            renderDropRow(
+                'CDrop_common_pool',
+                biasMat.id,
+                'common',
+                `普通 · 基础材料（${biasLabelMap[biasCat] || '通用'}偏向）`,
+                effChance,
+                isTask
+            );
+        }
+
+        for (const mat of targetedDrops) {
+            const miss = gs.getMaterialPity(mat.id);
+            const curve = mat.pityCurve;
+            const tierBonus = scene.index >= 4 ? (mat.quality === 'rare' ? 0.1 : 0.05) : 0;
+            const effChance = Math.min(MAX_DROP_CHANCE, curve[Math.min(miss, curve.length - 1)] + tierBonus);
+            const qNorm = mat.quality === 'rare' ? 'rare' : mat.quality === 'uncommon' ? 'uncommon' : 'common';
+            const isTask = activeDailyTargets.has(mat.id) || activeDailyQualities.has(mat.quality);
+            renderDropRow(
+                `CDrop_${mat.id}`,
+                mat.id,
+                qNorm,
+                `${getQualityLabel(mat.quality)} · ${mat.name}`,
+                effChance,
+                isTask
+            );
+        }
+
+        const btnY = -panelH / 2 + 60;
+        if (unlocked) {
+            const btnLabel = isFreeFirstClear
+                ? '开始挑战（免费首通）'
+                : `开始挑战（消耗 ${V2_STAMINA_RULES.levelCost} 能量）`;
+            createButton(
+                'CampaignStartBtn',
+                panel,
+                btnLabel,
+                360,
+                68,
+                Colors.primary,
+                Colors.textMain,
+                22,
+                () => {
+                    this.closeModal();
+                    this.startCampaignLevel(level);
+                },
+                '#FFD08A',
+                'btn_primary',
+                'play'
+            ).node.setPosition(0, btnY);
+        } else {
+            const quota = gs.checkAdQuota('unlock_level');
+            createLabel(
+                'CampaignLockTip',
+                panel,
+                `常规解锁：通关第 ${Math.max(1, level - 1)} 关 · 看广告提前永久解锁（今日剩余 ${quota.remaining}/${quota.dailyLimit} 次）`,
+                16,
+                Colors.textSub,
+                false,
+                512,
+                30
+            ).node.setPosition(0, btnY + 52);
+            createButton(
+                'CampaignUnlockAdBtn',
+                panel,
+                `${AdService.getActionTag()}永久解锁第 ${level} 关`,
+                360,
+                66,
+                Colors.primary,
+                Colors.textMain,
+                21,
+                () => {
+                    const q = gs.checkAdQuota('unlock_level');
+                    if (!q.ok) {
+                        this.showToast(q.message || '今日解锁次数已用完');
+                        return;
+                    }
+                    AdService.showRewardedAd(
+                        'unlock_level',
+                        () => {
+                            void ApiClient.claimAdReward({
+                                adScene: 'unlock_level',
+                                targetLevel: level,
+                                requestId: ApiClient.genRequestId('ad_lv'),
+                            }).then(async () => {
+                                await gs.refreshFromServer();
+                                this.closeModal();
+                                this.rebuildLevelSelectUI(level);
+                                this.showToast(`第 ${level} 关已永久解锁！`);
+                            }).catch((err: any) => {
+                                this.showToast(err instanceof ApiError ? err.message : '解锁失败');
+                            });
+                        },
+                        (reason) => {
+                            if (reason) this.showToast(reason);
+                        }
+                    );
                 },
                 '#FFD08A',
                 'btn_primary',
@@ -3758,8 +3973,8 @@ export class GameController extends Component {
                 {
                     onBack: () => this.navigateBack(),
                     onHome: this.getQuickHomeHandler(),
-                    onEnterLevel: (lv) => this.startCampaignLevel(lv),
-                    onLockedTap: (lv) => this.showUnlockLevelAdModal(lv),
+                    onEnterLevel: (lv) => this.showCampaignLevelDetailModal(lv),
+                    onLockedTap: (lv) => this.showCampaignLevelDetailModal(lv),
                 },
                 focusLevel
             );
@@ -3796,35 +4011,8 @@ export class GameController extends Component {
             40
         );
 
-        // 本星域高阶掉落速览条
-        const sceneDrops = getSceneTargetedMaterials(this.selectedSceneId);
-        let viewTop = tabY - 46;
-        if (sceneDrops.length > 0) {
-            const stripY = tabY - 56;
-            const stripH = 42;
-            const strip = createUINode('SelectDropStrip', this.selectLayer, bannerW, stripH);
-            strip.setPosition(0, stripY);
-            drawRoundRect(strip, bannerW, stripH, 16, '#0B1636E2', '#38BDF8', 1.4);
-            const gap = 8;
-            const itemW = Math.floor((bannerW - 24 - (sceneDrops.length - 1) * gap) / sceneDrops.length);
-            const sx = -bannerW / 2 + 12 + itemW / 2;
-            sceneDrops.forEach((entry, idx) => {
-                const qCol = getQualityColor(entry.material.quality);
-                const chip = createUINode(`SDropChip_${entry.level}`, strip, itemW, 32);
-                chip.setPosition(sx + idx * (itemW + gap), 0);
-                drawRoundRect(chip, itemW, 32, 10, '#102046E6', qCol, 1.2);
-                createMaterialIconNode(`SDropIcon_${entry.level}`, chip, entry.material.id, 22, {
-                    quality: entry.material.quality,
-                    showFrame: false,
-                }).setPosition(-itemW / 2 + 16, 0);
-                const lbl = createLabel(`SDropTxt_${entry.level}`, chip, `第${entry.level}关`, 14, qCol, true, itemW - 30, 22);
-                lbl.horizontalAlign = Label.HorizontalAlign.LEFT;
-                lbl.node.setPosition(14, 0);
-            });
-            viewTop = stripY - 30;
-        }
-
         // 自适应高度 ScrollView + Mask 滚动像素画廊（支持任意屏高滑动查看全部 20 关）
+        const viewTop = tabY - 46;
         const viewBottom = -this.fullHeight / 2 + this.safeBottom + 12;
         const viewW = 684;
         const viewH = Math.max(360, Math.floor(viewTop - viewBottom));
@@ -3934,7 +4122,7 @@ export class GameController extends Component {
                 b.zoomScale = 0.92;
                 cell.on(Button.EventType.CLICK, () => {
                     AudioManager.playClick();
-                    this.startCampaignLevel(lv);
+                    this.showCampaignLevelDetailModal(lv);
                 });
             } else {
                 createLabel(`LvLock_${lv}`, cell, '未解锁', 15, '#64748B', false, cellW - 10, 24).node.setPosition(0, -39);
@@ -3943,7 +4131,7 @@ export class GameController extends Component {
                 lockBtn.zoomScale = 0.94;
                 cell.on(Button.EventType.CLICK, () => {
                     AudioManager.playClick();
-                    this.showUnlockLevelAdModal(lv);
+                    this.showCampaignLevelDetailModal(lv);
                 });
             }
         }
@@ -4108,26 +4296,14 @@ export class GameController extends Component {
                 void settle;
             });
         }, 64).setPosition(-296, capsuleBarY);
-        const playSettingsBtn = createUINode('PlaySettingsBtn', this.playLayer, 64, 64);
-        playSettingsBtn.setPosition(-216, capsuleBarY);
-        UIKit.attachSkin(playSettingsBtn, 'home_btn_round', 64, 64, (fb) => {
-            const fg = fb.addComponent(Graphics);
-            fg.fillColor = new Color(13, 23, 54, 236);
-            fg.circle(0, 0, 32);
-            fg.fill();
-            fg.strokeColor = new Color().fromHEX(Colors.secondary);
-            fg.lineWidth = 2.4;
-            fg.circle(0, 0, 30.5);
-            fg.stroke();
-        });
-        this.bindHomeIcon(playSettingsBtn, 'PlaySettingsBtnIcon', 'icon_settings', 36, 'settings', Colors.secondary);
-        const playSettingsComp = playSettingsBtn.addComponent(Button);
-        playSettingsComp.transition = Button.Transition.SCALE;
-        playSettingsComp.zoomScale = 0.92;
-        playSettingsBtn.on(Button.EventType.CLICK, () => {
-            AudioManager.playClick();
-            this.showSettingsModal();
-        });
+        createRoundActionButton('PlaySettingsBtn', this.playLayer, {
+            size: 64,
+            iconKey: 'icon_settings',
+            fallbackIcon: 'settings',
+            iconColor: Colors.secondary,
+            iconSize: 36,
+            onClick: () => this.showSettingsModal(),
+        }).node.setPosition(-216, capsuleBarY);
 
         // 关卡标题信息：居中显示在胶囊栏下方（副标题为单行母星修复激励文案）
         this.playTitleLabel = createLabel('PlayTitle', this.playLayer, '第 1 关 · 菱形晶核', 28, Colors.textMain, true, 640, 38);

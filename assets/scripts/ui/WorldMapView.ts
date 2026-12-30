@@ -17,7 +17,7 @@ import { AudioManager } from '../core/AudioManager';
 import { BundleLoader } from '../core/BundleLoader';
 import { GameState } from '../core/GameState';
 import { getCampaignLevel, PixelArtLevelDef } from '../data/PixelArtLibrary';
-import { getLevelDropMaterials, getQualityColor, getSceneTargetedMaterials } from '../data/V2Config';
+import { getLevelDropMaterials } from '../data/V2Config';
 import { WorldMapSceneConfig } from '../data/WorldMapConfig';
 import {
     clampMapCamera,
@@ -477,74 +477,36 @@ export class WorldMapView {
         // 初始无动画居中聚焦至当前可挑战关卡
         this.focusLevel(this.focusLevelId, false);
 
-        // 5) 极简 HUD：左上角统一返回+标题 + 顶部高阶掉落速览条 + 右下角「定位当前关」悬浮按钮
+        // 5) 极简 HUD：左上角统一返回+标题 + 右下角「定位当前关」悬浮按钮
         createGlobalPageHeader('WorldMapHeader', this.parent, cfg.title, this.callbacks.onBack, {
             onHome: this.callbacks.onHome,
         }).node.setPosition(-this.viewW / 2 + 56, this.capsuleBarY);
 
-        this.buildSceneDropStrip();
         this.buildLocateButton();
     }
 
-    private buildSceneDropStrip(): void {
-        const targets = getSceneTargetedMaterials(this.config.sceneId);
-        if (targets.length === 0) return;
-
-        const stripY = this.capsuleBarY - 62;
-        const itemW = 112;
-        const gap = 8;
-        const padX = 16;
-        const stripW = Math.min(this.viewW - 36, padX * 2 + targets.length * itemW + Math.max(0, targets.length - 1) * gap);
-        const stripH = 44;
-
-        const strip = createUINode('WorldMapDropStrip', this.parent, stripW, stripH);
-        strip.setPosition(0, stripY);
-        drawRoundRect(strip, stripW, stripH, 22, '#0A1636D8', '#38BDF8', 1.4);
-
-        const actualItemW = Math.floor((stripW - padX * 2 - (targets.length - 1) * gap) / targets.length);
-        const startX = -stripW / 2 + padX + actualItemW / 2;
-        targets.forEach((entry, idx) => {
-            const cx = startX + idx * (actualItemW + gap);
-            const chip = createUINode(`DropChip_${entry.level}`, strip, actualItemW, 34);
-            chip.setPosition(cx, 0);
-            const qCol = getQualityColor(entry.material.quality);
-            drawRoundRect(chip, actualItemW, 34, 17, '#11224AD8', qCol, 1.2);
-            createMaterialIconNode(`DropChipIcon_${entry.level}`, chip, entry.material.id, 24, {
-                quality: entry.material.quality,
-                showFrame: false,
-            }).setPosition(-actualItemW / 2 + 18, 0);
-            const lbl = createLabel(`DropChipTxt_${entry.level}`, chip, `第${entry.level}关`, 14, qCol, true, actualItemW - 34, 24);
-            lbl.horizontalAlign = Label.HorizontalAlign.LEFT;
-            lbl.node.setPosition(14, 0);
-
-            const btn = chip.addComponent(Button);
-            btn.transition = Button.Transition.SCALE;
-            btn.zoomScale = 0.92;
-            chip.on(Button.EventType.CLICK, () => {
-                AudioManager.playClick();
-                this.focusLevel(entry.level, true);
-            });
-        });
-    }
-
     private buildLocateButton(): void {
-        const size = 66;
+        const size = 68;
         const btnNode = createUINode('WorldMapLocateBtn', this.parent, size, size);
         btnNode.setPosition(this.viewW / 2 - 58, -this.viewH / 2 + this.safeBottom + 62);
 
-        const g = btnNode.addComponent(Graphics);
-        g.fillColor = new Color(56, 189, 248, 66);
-        g.circle(0, 0, size * 0.56);
-        g.fill();
-        g.fillColor = new Color(10, 32, 74, 232);
-        g.circle(0, 0, size * 0.48);
-        g.fill();
-        g.strokeColor = new Color(108, 214, 255, 255);
-        g.lineWidth = 3;
-        g.circle(0, 0, size * 0.48);
-        g.stroke();
+        UIKit.attachSkin(btnNode, 'home_btn_round', size, size, (fb) => {
+            const fg = fb.addComponent(Graphics);
+            fg.fillColor = new Color(56, 189, 248, 66);
+            fg.circle(0, 0, size * 0.54);
+            fg.fill();
+            fg.fillColor = new Color(10, 32, 74, 236);
+            fg.circle(0, 0, size * 0.48);
+            fg.fill();
+            fg.strokeColor = new Color(108, 214, 255, 255);
+            fg.lineWidth = 2.6;
+            fg.circle(0, 0, size * 0.48);
+            fg.stroke();
+        });
 
-        // 准星图标
+        // 准星图标放在独立子节点（避免与 Sprite/Skin 混挂同一 Node）
+        const iconNode = createUINode('WorldMapLocateIcon', btnNode, size, size);
+        const g = iconNode.addComponent(Graphics);
         g.strokeColor = new Color(240, 249, 255, 255);
         g.lineWidth = 2.4;
         g.circle(0, 0, 12);
