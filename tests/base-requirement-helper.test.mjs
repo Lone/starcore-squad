@@ -119,27 +119,28 @@ describe('BaseRequirementHelper', () => {
     });
 
     it('缺材料智能防死路引导：已解锁关 / 合成 / 星图 / 无尽裂隙', () => {
-        // 已解锁星域掉落关 -> 跳转具体关卡
+        // 所有主线关卡均可掉落普通材料 -> 引导前往闯关
         const gLevel = resolveMaterialGuide(makeSnapshot({
             unlockedScenes: ['star_mine'],
             unlockedLevels: [1, 6],
+            currentLevel: 6,
         }), 'mat_energy_common');
         assert.deepEqual(gLevel.action, {
             type: 'level',
             sceneId: 'star_mine',
             level: 6,
-            label: '前往第6关',
+            label: '前往闯关',
         });
 
-        // 掉落星域均未解锁，但能源研究站 Lv.2 可合成量子充能芯 -> 引导前往合成
+        // 掉落星域均未解锁，但能源研究站 Lv.2 可合成星核矩阵芯片 -> 引导前往合成
         const gCraft = resolveMaterialGuide(makeSnapshot({
             unlockedScenes: ['star_mine'],
             unlockedLevels: [1],
             buildings: { research_lab: 2 },
-        }), 'mat_energy_rare');
+        }), 'mat_circuit_rare');
         assert.deepEqual(gCraft.action, {
             type: 'base_craft',
-            recipeId: 'synth_energy_rare',
+            recipeId: 'synth_circuit_rare',
             label: '前往合成',
         });
 
@@ -148,9 +149,9 @@ describe('BaseRequirementHelper', () => {
             unlockedScenes: ['star_mine'],
             unlockedLevels: [1],
             buildings: { research_lab: 1 },
-        }), 'mat_energy_rare');
+        }), 'mat_circuit_rare');
         assert.equal(gMap.action?.type, 'starmap');
-        assert.equal(gMap.action?.sceneId, 'deep_lab');
+        assert.equal(gMap.action?.sceneId, 'cyber_city');
 
         // 无尽材料 -> 引导无尽裂隙
         const gEndless = resolveMaterialGuide(makeSnapshot(), 'mat_rift_shard');
@@ -208,18 +209,18 @@ describe('BaseRequirementHelper', () => {
         assert.equal(qReady.action, undefined);
         assert.match(qReady.detail, /免费领取/);
 
-        // 今日已满 -> toastOnly
+        // 今日已满 -> toastOnly（V2.1 回溯每日上限 3 次）
         const rLimit = evaluateCraftStart(makeSnapshot({
             buildings: { supply_workshop: 1 },
-            dailyUsed: { 'supply_workshop:craft_prop_undo': 2 },
+            dailyUsed: { 'supply_workshop:craft_prop_undo': 3 },
         }), undoRecipe);
         assert.equal(rLimit.toastOnly, '今日该配方制造次数已达上限');
 
-        // 全部满足
+        // 全部满足（V2.1 稀有合成需 450 晶核 + 3 精良）
         const rReady = evaluateCraftStart(makeSnapshot({
             buildings: { research_lab: 2 },
             queues: { research_lab: { usedSlots: 0, maxSlots: 1, readyCount: 0 } },
-            cores: 300,
+            cores: 500,
             materials: { mat_energy_uncommon: 3 },
         }), rareRecipe);
         assert.equal(rReady.ready, true);

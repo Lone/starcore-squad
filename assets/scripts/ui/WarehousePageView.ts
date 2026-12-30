@@ -13,8 +13,10 @@ import { AudioManager } from '../core/AudioManager';
 import { GameState, InventoryPropKey } from '../core/GameState';
 import { getSceneById, SceneId } from '../data/GameTypes';
 import {
+    COMMON_POOL_PITY_CURVE,
     getQualityColor,
     getQualityLabel,
+    normalizeQuality,
     V2_BOOSTERS,
     V2_MATERIALS,
     V2_STAMINA_PACKS,
@@ -23,6 +25,7 @@ import {
 import { ApiClient, ApiError } from '../net/ApiClient';
 import { ServerClock } from '../net/ServerClock';
 import { Platform } from '../platform/Platform';
+import { createMaterialIconNode } from './MaterialIconView';
 import { Colors } from './Theme';
 import { attachCommonPageBackground, createButton, createGlobalPageHeader, createLabel, createUINode, drawRoundRect } from './UIHelper';
 
@@ -54,6 +57,7 @@ export class WarehousePageView {
     private callbacks: WarehousePageCallbacks;
 
     private activeTab: WarehouseSubTab = 'materials';
+    private qualityFilter: 'all' | 'common' | 'uncommon' | 'rare' | 'legendary' = 'all';
     private selectedMaterialId: string = V2_MATERIALS[0]?.id || '';
     private busy = false;
 
@@ -153,11 +157,52 @@ export class WarehousePageView {
 
     private buildMaterialsTab(viewTop: number, viewBottom: number): void {
         const gs = GameState.instance;
-        const detailH = 246;
+
+        // 顶部 5 枚品质筛选标签（全部 / 普通 / 精良 / 稀有 / 传说）
+        const filterY = viewTop - 26;
+        const filterDefs: Array<{ key: 'all' | 'common' | 'uncommon' | 'rare' | 'legendary'; label: string; color: string }> = [
+            { key: 'all', label: '全部', color: '#E2E8F0' },
+            { key: 'common', label: '普通', color: getQualityColor('common') },
+            { key: 'uncommon', label: '精良', color: getQualityColor('uncommon') },
+            { key: 'rare', label: '稀有', color: getQualityColor('rare') },
+            { key: 'legendary', label: '传说', color: getQualityColor('legendary') },
+        ];
+        filterDefs.forEach((f, idx) => {
+            const active = this.qualityFilter === f.key;
+            createButton(
+                `WhQFilter_${f.key}`,
+                this.root,
+                f.label,
+                124,
+                42,
+                active ? '#1E3A5F' : '#0D1938',
+                active ? f.color : Colors.textSub,
+                18,
+                () => {
+                    if (this.qualityFilter !== f.key) {
+                        this.qualityFilter = f.key;
+                        const firstMatch = V2_MATERIALS.find((m) => f.key === 'all' || normalizeQuality(m.quality) === f.key);
+                        if (firstMatch && !V2_MATERIALS.some((m) => m.id === this.selectedMaterialId && (f.key === 'all' || normalizeQuality(m.quality) === f.key))) {
+                            this.selectedMaterialId = firstMatch.id;
+                            this.callbacks.onSelectMaterial?.(firstMatch.id);
+                        }
+                        this.rebuild();
+                    }
+                },
+                active ? f.color : Colors.cardBorder
+            ).node.setPosition((idx - 2) * 134, filterY);
+        });
+
+        const filteredMats = V2_MATERIALS.filter(
+            (m) => this.qualityFilter === 'all' || normalizeQuality(m.quality) === this.qualityFilter
+        );
+
+        const listTop = filterY - 30;
+        const detailH = 258;
         const listBottom = viewBottom + detailH + 14;
         const viewW = 684;
-        const viewH = Math.max(280, Math.floor(viewTop - listBottom));
-        const viewCenterY = Math.round((viewTop + listBottom) / 2);
+        const viewH = Math.max(240, Math.floor(listTop - listBottom));
+        const viewCenterY = Math.round((listTop + listBottom) / 2);
 
         const scrollNode = createUINode('WhMatScroll', this.root, viewW, viewH);
         scrollNode.setPosition(0, viewCenterY);
@@ -176,17 +221,18 @@ export class WarehousePageView {
         sv.content = content;
 
         const cols = 3;
-        const cardW = 208;
-        const cardH = 148;
-        const gap = 14;
-        V2_MATERIALS.forEach((mat, idx) => {
+        const cardW = 212;
+        const cardH = 176;
+        const gap = 12;
+        filteredMats.forEach((mat, idx) => {
             const r = Math.floor(idx / cols);
             const c = idx % cols;
             const x = (c - 1) * (cardW + gap);
-            const y = -16 - r * (cardH + gap) - cardH / 2;
+            const y = -14 - r * (cardH + gap) - cardH / 2;
             const qty = gs.getMaterialCount(mat.id);
             const qCol = getQualityColor(mat.quality);
             const selected = this.selectedMaterialId === mat.id;
+            const normQ = normalizeQuality(mat.quality);
 
             const card = createUINode(`WhMat_${mat.id}`, content, cardW, cardH);
             card.setPosition(x, y);
@@ -200,10 +246,26 @@ export class WarehousePageView {
                 selected ? 3.0 : 1.6
             );
 
-            createLabel(`QTag_${mat.id}`, card, getQualityLabel(mat.quality), 16, qCol, true, cardW - 16, 24).node.setPosition(0, 50);
-            createLabel(`Name_${mat.id}`, card, mat.name, 20, Colors.textMain, true, cardW - 14, 28).node.setPosition(0, 18);
-            createLabel(`Qty_${mat.id}`, card, `拥有 ${qty}`, 24, qty > 0 ? '#FEF08A' : '#64748B', true, cardW - 14, 32).node.setPosition(0, -18);
-            createLabel(`Drop_${mat.id}`, card, mat.sourceEndless ? '无尽裂隙' : `第 ${mat.dropLevels.join('/')} 关`, 15, mat.sourceEndless ? '#E879F9' : Colors.textSub, false, cardW - 14, 22).node.setPosition(0, -52);
+            createMaterialIconNode(`Icon_${mat.id}`, card, mat.id, 62, {
+                quality: mat.quality,
+                showGlow: selected || normQ === 'legendary',
+                badgeText: qty > 0 ? `${qty}` : undefined,
+                dimmed: qty <= 0,
+            }).setPosition(0, 38);
+
+            const qTagLbl = createLabel(`QTag_${mat.id}`, card, getQualityLabel(mat.quality), 13, qCol, true, 54, 20);
+            qTagLbl.node.setPosition(-cardW / 2 + 34, cardH / 2 - 16);
+
+            createLabel(`Name_${mat.id}`, card, mat.name, 19, Colors.textMain, true, cardW - 14, 26).node.setPosition(0, -14);
+            createLabel(`Qty_${mat.id}`, card, `持有 ${qty}`, 16, qty > 0 ? '#FEF08A' : '#64748B', true, cardW - 14, 22).node.setPosition(0, -40);
+            const dropShort = mat.sourceEndless
+                ? '无尽裂隙 · 不可合成'
+                : mat.sourceAllCampaign
+                    ? '所有主线关卡'
+                    : normQ === 'rare'
+                        ? `攻坚关 ${mat.dropLevels.slice(0, 2).join('/')}…`
+                        : `指定关 ${mat.dropLevels.slice(0, 2).join('/')}…`;
+            createLabel(`Drop_${mat.id}`, card, dropShort, 14, mat.sourceEndless ? '#FACC15' : Colors.textSub, false, cardW - 14, 20).node.setPosition(0, -64);
 
             const btn = card.addComponent(Button);
             btn.transition = Button.Transition.SCALE;
@@ -216,63 +278,75 @@ export class WarehousePageView {
             });
         });
 
-        const rows = Math.ceil(V2_MATERIALS.length / cols);
-        content.getComponent(UITransform)!.setContentSize(viewW, Math.max(viewH, 32 + rows * (cardH + gap)));
+        const rows = Math.ceil(filteredMats.length / cols);
+        content.getComponent(UITransform)!.setContentSize(viewW, Math.max(viewH, 28 + rows * (cardH + gap)));
 
         // 底部选中材料详情与保底面板
-        const mat = V2_MATERIALS.find((m) => m.id === this.selectedMaterialId) || V2_MATERIALS[0];
+        const mat = filteredMats.find((m) => m.id === this.selectedMaterialId) || filteredMats[0] || V2_MATERIALS[0];
         if (!mat) return;
         const isEndlessMat = Boolean(mat.sourceEndless);
-        const firstLv = mat.dropLevels[0] || 1;
+        const isCommonPool = Boolean(mat.sourceAllCampaign);
+        const normQ = normalizeQuality(mat.quality);
+        const firstLv = mat.dropLevels[0] || Math.max(1, gs.save.currentLevel);
         const firstSceneId = (mat.sourceScenes[0] || 'star_mine') as SceneId;
-        const sceneNames = mat.sourceScenes.map((sid) => getSceneById(sid).name).join(' / ');
-        const missCount = isEndlessMat ? gs.getEndlessPity(mat.id) : gs.getPityForLevel(firstLv, mat.id);
-        const curveIdx = Math.min(mat.pityCurve.length - 1, missCount);
-        const nextChancePct = Math.round((mat.pityCurve[curveIdx] ?? 1) * 100);
-        const guaranteedIn = Math.max(1, mat.pityCurve.length - missCount);
+        const sceneNames = mat.sourceScenes.slice(0, 3).map((sid) => getSceneById(sid).name).join(' / ') + (mat.sourceScenes.length > 3 ? ' 等' : '');
+        const missCount = isCommonPool ? gs.getCommonPoolPity() : gs.getMaterialPity(mat.id);
+        const activeCurve = isCommonPool ? COMMON_POOL_PITY_CURVE : mat.pityCurve;
+        const curveIdx = Math.min(activeCurve.length - 1, missCount);
+        const nextChancePct = Math.round((activeCurve[curveIdx] ?? 1) * 100);
+        const guaranteedIn = Math.max(1, activeCurve.length - missCount);
         const qCol = getQualityColor(mat.quality);
 
         const detail = createUINode('WhMatDetail', this.root, 668, detailH);
         detail.setPosition(0, viewBottom + detailH / 2);
         drawRoundRect(detail, 668, detailH, 20, '#102046F8', qCol, 2.2);
 
-        const dTitle = createLabel('DetailTitle', detail, `${getQualityLabel(mat.quality)} · ${mat.name}（持有 ${gs.getMaterialCount(mat.id)}）`, 24, qCol, true, 620, 34);
-        dTitle.horizontalAlign = Label.HorizontalAlign.LEFT;
-        dTitle.node.setPosition(0, 84);
+        createMaterialIconNode('DetailIcon', detail, mat.id, 88, {
+            quality: mat.quality,
+            showGlow: true,
+        }).setPosition(-264, 52);
 
-        const dDesc = createLabel('DetailDesc', detail, mat.description, 18, Colors.textSub, false, 620, 48, true);
+        const dTitle = createLabel('DetailTitle', detail, `${getQualityLabel(mat.quality)} · ${mat.name}（持有 ${gs.getMaterialCount(mat.id)}）`, 23, qCol, true, 504, 34);
+        dTitle.horizontalAlign = Label.HorizontalAlign.LEFT;
+        dTitle.node.setPosition(52, 82);
+
+        const dDesc = createLabel('DetailDesc', detail, mat.description, 17, Colors.textSub, false, 504, 56, true);
         dDesc.horizontalAlign = Label.HorizontalAlign.LEFT;
-        dDesc.node.setPosition(0, 34);
+        dDesc.node.setPosition(52, 30);
 
         const srcText = isEndlessMat
-            ? '掉落出处：无尽裂隙（困难/深渊概率更高）'
-            : `掉落出处：${sceneNames}（第 ${mat.dropLevels.join('/')} 关）`;
-        const dSrc = createLabel('DetailSrc', detail, srcText, 18, isEndlessMat ? '#E879F9' : '#BAE6FD', true, 456, 30);
+            ? '出处：无尽裂隙专属掉落（传说材料 · 不可合成）'
+            : isCommonPool
+                ? '出处：所有主线关卡（1~200 关）共享底池随机掉落'
+                : `出处：${sceneNames}（第 ${mat.dropLevels.join('/')} 关）`;
+        const dSrc = createLabel('DetailSrc', detail, srcText, 16, isEndlessMat ? '#FACC15' : '#BAE6FD', true, 464, 38, true);
         dSrc.horizontalAlign = Label.HorizontalAlign.LEFT;
-        dSrc.node.setPosition(-84, -22);
+        dSrc.node.setPosition(-80, -32);
 
         const pityText = isEndlessMat
-            ? `裂隙保底：连空 ${missCount} 次 · 保底至少 ${nextChancePct}%（${guaranteedIn} 次内必出）`
-            : `第 ${firstLv} 关保底：连空 ${missCount} 次 · 下把 ${nextChancePct}%（${guaranteedIn} 把内必出）`;
+            ? `裂隙全局保底：连空 ${missCount} 次 · 至少 ${nextChancePct}%（${guaranteedIn} 次内必出）`
+            : isCommonPool
+                ? `普通底池全局保底：连空 ${missCount} 次 · 下把 ${nextChancePct}%（${guaranteedIn} 把内必出）`
+                : `材料全局保底：连空 ${missCount} 次 · 下把 ${nextChancePct}%（${guaranteedIn} 把内必出）`;
         const dPity = createLabel(
             'DetailPity',
             detail,
             pityText,
-            16,
+            15,
             '#6EE7B7',
             true,
-            456,
-            44,
+            464,
+            42,
             true
         );
         dPity.horizontalAlign = Label.HorizontalAlign.LEFT;
-        dPity.node.setPosition(-84, -70);
+        dPity.node.setPosition(-80, -82);
 
         createButton(
             'WhGoFarmBtn',
             detail,
-            isEndlessMat ? '前往裂隙' : '前往刷关',
-            160,
+            isEndlessMat ? '前往裂隙' : isCommonPool ? '前往闯关' : '前往刷关',
+            156,
             68,
             Colors.primary,
             Colors.textMain,
@@ -280,13 +354,27 @@ export class WarehousePageView {
             () => {
                 if (isEndlessMat && this.callbacks.onGoEndless) {
                     this.callbacks.onGoEndless(mat.id);
+                } else if (isCommonPool) {
+                    const lv = Math.max(1, gs.save.currentLevel);
+                    const scIdx = Math.min(9, Math.floor((lv - 1) / 20));
+                    const sceneIds: SceneId[] = [
+                        'star_mine', 'cyber_city', 'deep_lab', 'star_fortress', 'luminous_nebula',
+                        'binary_corridor', 'pulsar_abyss', 'lost_ruins', 'event_horizon', 'genesis_singularity',
+                    ];
+                    this.callbacks.onJumpToScene(sceneIds[scIdx] || 'star_mine');
                 } else {
-                    this.callbacks.onJumpToScene(firstSceneId);
+                    const unlockLv = mat.dropLevels.find((lv) => gs.isLevelUnlocked(lv)) ?? firstLv;
+                    const scIdx = Math.min(9, Math.floor((unlockLv - 1) / 20));
+                    const sceneIds: SceneId[] = [
+                        'star_mine', 'cyber_city', 'deep_lab', 'star_fortress', 'luminous_nebula',
+                        'binary_corridor', 'pulsar_abyss', 'lost_ruins', 'event_horizon', 'genesis_singularity',
+                    ];
+                    this.callbacks.onJumpToScene(sceneIds[scIdx] || firstSceneId);
                 }
             },
             '#FFD08A',
             'btn_primary'
-        ).node.setPosition(230, -40);
+        ).node.setPosition(234, -56);
     }
 
     private buildStaminaTab(viewTop: number, viewBottom: number): void {

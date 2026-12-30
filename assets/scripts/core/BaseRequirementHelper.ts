@@ -75,9 +75,18 @@ export function resolveMaterialGuide(
         return { sourceHint: '通过闯关获取' };
     }
 
+    if (matDef.sourceAllCampaign) {
+        const lv = Math.max(1, snapshot.currentLevel);
+        const sc = getSceneForLevel(lv);
+        return {
+            sourceHint: '产出：所有主线关卡均有概率掉落',
+            action: { type: 'level', sceneId: sc.id, level: lv, label: '前往闯关' },
+        };
+    }
+
     if (matDef.sourceEndless) {
         return {
-            sourceHint: '产出：无尽裂隙挑战',
+            sourceHint: '产出：无尽裂隙专属掉落（不可合成）',
             action: { type: 'endless', materialId, label: '无尽裂隙' },
         };
     }

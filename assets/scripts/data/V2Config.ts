@@ -3,8 +3,8 @@ import type { SceneId } from './GameTypes';
 export const GAME_NAME = '星河奇兵';
 export const CURRENCY_NAME = '晶核';
 
-export type MaterialCategory = 'energy' | 'mechanical' | 'crystal' | 'relic';
-export type MaterialQuality = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';
+export type MaterialCategory = 'energy' | 'mechanical' | 'crystal' | 'circuit' | 'relic';
+export type MaterialQuality = 'common' | 'uncommon' | 'rare' | 'legendary' | 'epic';
 export type ItemType = 'material' | 'prop' | 'booster' | 'stamina_pack';
 export type PropId = 'undo' | 'shuffle' | 'extra_slot' | 'magnet';
 export type BoosterId = 'booster_overclock' | 'booster_build_speedup';
@@ -75,6 +75,7 @@ export interface MaterialDef {
     description: string;
     dropLevels: number[];
     sourceScenes: SceneId[];
+    sourceAllCampaign?: boolean;
     sourceEndless?: boolean;
     pityCurve: number[];
     enabled: boolean;
@@ -124,25 +125,43 @@ export interface BoosterDef {
     buildSpeedupSeconds?: number;
 }
 
-export let V2_CONFIG_VERSION = '2.0.0-phase1';
+export let V2_CONFIG_VERSION = '2.1.0-phase1';
+
+export const COMMON_POOL_PITY_KEY = 'pool_common';
+export const COMMON_POOL_PITY_CURVE: number[] = [0.55, 0.85, 1.0];
+
+export const SCENE_COMMON_BIAS: Record<SceneId, Exclude<MaterialCategory, 'relic'>> = {
+    star_mine: 'crystal',
+    cyber_city: 'circuit',
+    deep_lab: 'energy',
+    star_fortress: 'mechanical',
+    luminous_nebula: 'crystal',
+    binary_corridor: 'energy',
+    pulsar_abyss: 'circuit',
+    lost_ruins: 'mechanical',
+    event_horizon: 'energy',
+    genesis_singularity: 'crystal',
+};
 
 export let V2_STAMINA_RULES: StaminaRules = {
     baseMax: 30,
     regenSeconds: 360,
-    levelCost: 5,
+    levelCost: 3,
     failRefund: 0,
     freeMaxLevel: 3,
 };
 
 export let V2_MATERIALS: MaterialDef[] = [
+    // ================= 能源系 (energy) =================
     {
         id: 'mat_energy_common',
         name: '基础能源电池',
         category: 'energy',
         quality: 'common',
-        description: '从矿场能源电池阵列回收的基础供电单元。',
-        dropLevels: [6, 8],
-        sourceScenes: ['star_mine'],
+        description: '所有主线关卡均有概率掉落的基础供电单元（深空实验室、双星回廊、视界边缘偏向更高）。',
+        dropLevels: [],
+        sourceScenes: [],
+        sourceAllCampaign: true,
         pityCurve: [0.55, 0.85, 1.0],
         enabled: true,
     },
@@ -151,9 +170,9 @@ export let V2_MATERIALS: MaterialDef[] = [
         name: '核能胶囊',
         category: 'energy',
         quality: 'uncommon',
-        description: '高密度储能胶囊，支撑中型建筑扩容与能源合成。',
-        dropLevels: [20, 24, 35],
-        sourceScenes: ['star_mine', 'cyber_city'],
+        description: '高密度储能胶囊，可于指定常规关刷取，或在能源研究站由基础能源电池合成。',
+        dropLevels: [15, 45, 85, 125, 165],
+        sourceScenes: ['star_mine', 'deep_lab', 'luminous_nebula', 'pulsar_abyss', 'event_horizon'],
         pityCurve: [0.35, 0.60, 0.85, 1.0],
         enabled: true,
     },
@@ -162,20 +181,23 @@ export let V2_MATERIALS: MaterialDef[] = [
         name: '量子充能芯',
         category: 'energy',
         quality: 'rare',
-        description: '深空实验室与要塞产出的稳定量子能芯。',
-        dropLevels: [50, 68, 77],
-        sourceScenes: ['deep_lab', 'star_fortress'],
-        pityCurve: [0.20, 0.40, 0.65, 1.0],
+        description: '星域攻坚关产出的稳定量子能芯，也可通过能源研究站合成获取。',
+        dropLevels: [10, 50, 90, 130, 170],
+        sourceScenes: ['star_mine', 'deep_lab', 'luminous_nebula', 'pulsar_abyss', 'event_horizon'],
+        pityCurve: [0.25, 0.45, 0.70, 1.0],
         enabled: true,
     },
+
+    // ================= 机械系 (mechanical) =================
     {
         id: 'mat_mech_common',
         name: '合金齿轮组',
         category: 'mechanical',
         quality: 'common',
-        description: '矿场机械装备拆解获得的高强度基础齿轮组件。',
-        dropLevels: [5, 11, 15],
-        sourceScenes: ['star_mine'],
+        description: '所有主线关卡均有概率掉落的高强度基础齿轮（星际要塞、失落星穹偏向更高）。',
+        dropLevels: [],
+        sourceScenes: [],
+        sourceAllCampaign: true,
         pityCurve: [0.55, 0.85, 1.0],
         enabled: true,
     },
@@ -184,9 +206,9 @@ export let V2_MATERIALS: MaterialDef[] = [
         name: '精密伺服组件',
         category: 'mechanical',
         quality: 'uncommon',
-        description: '用于升级精密加工设备与通讯伺服机构的组件。',
-        dropLevels: [17, 29, 38],
-        sourceScenes: ['star_mine', 'cyber_city'],
+        description: '用于精密加工与扩容坞位制造，可于指定常规关掉落或由合金齿轮组合成。',
+        dropLevels: [5, 65, 105, 145, 185],
+        sourceScenes: ['star_mine', 'star_fortress', 'binary_corridor', 'lost_ruins', 'genesis_singularity'],
         pityCurve: [0.35, 0.60, 0.85, 1.0],
         enabled: true,
     },
@@ -195,20 +217,23 @@ export let V2_MATERIALS: MaterialDef[] = [
         name: '智脑中枢元件',
         category: 'mechanical',
         quality: 'rare',
-        description: '搭载高频逻辑阵列的高阶控制核心元件。',
-        dropLevels: [52, 64, 80],
-        sourceScenes: ['deep_lab', 'star_fortress'],
-        pityCurve: [0.20, 0.40, 0.65, 1.0],
+        description: '搭载高频逻辑阵列的高阶控制元件，产自星域攻坚关或能源研究站合成。',
+        dropLevels: [20, 70, 110, 150, 190],
+        sourceScenes: ['star_mine', 'star_fortress', 'binary_corridor', 'lost_ruins', 'genesis_singularity'],
+        pityCurve: [0.25, 0.45, 0.70, 1.0],
         enabled: true,
     },
+
+    // ================= 晶矿系 (crystal) =================
     {
         id: 'mat_crystal_common',
         name: '粗制晶矿簇',
         category: 'crystal',
         quality: 'common',
-        description: '星际矿场表层开采的原生态晶核矿簇。',
-        dropLevels: [1, 10, 19],
-        sourceScenes: ['star_mine'],
+        description: '所有主线关卡均有概率掉落的原生态晶矿簇（星际矿场、流光星云、创世奇点偏向更高）。',
+        dropLevels: [],
+        sourceScenes: [],
+        sourceAllCampaign: true,
         pityCurve: [0.55, 0.85, 1.0],
         enabled: true,
     },
@@ -217,9 +242,9 @@ export let V2_MATERIALS: MaterialDef[] = [
         name: '星尘折射棱镜',
         category: 'crystal',
         quality: 'uncommon',
-        description: '能折射高能星尘波段的优良晶质棱镜。',
-        dropLevels: [25, 34, 47],
-        sourceScenes: ['cyber_city', 'deep_lab'],
+        description: '能折射高能星尘波段的精良晶质棱镜，产自指定常规关或由粗制晶矿簇合成。',
+        dropLevels: [25, 75, 95, 135, 175],
+        sourceScenes: ['cyber_city', 'star_fortress', 'luminous_nebula', 'pulsar_abyss', 'event_horizon'],
         pityCurve: [0.35, 0.60, 0.85, 1.0],
         enabled: true,
     },
@@ -228,18 +253,56 @@ export let V2_MATERIALS: MaterialDef[] = [
         name: '高纯量子魔方',
         category: 'crystal',
         quality: 'rare',
-        description: '结构完美的稀有晶格立方体，用于高阶基地建设。',
-        dropLevels: [60, 72, 73],
-        sourceScenes: ['deep_lab', 'star_fortress'],
-        pityCurve: [0.20, 0.40, 0.65, 1.0],
+        description: '结构完美的稀有晶格立方体，产自星域攻坚关或能源研究站合成。',
+        dropLevels: [30, 80, 100, 140, 180],
+        sourceScenes: ['cyber_city', 'star_fortress', 'luminous_nebula', 'pulsar_abyss', 'event_horizon'],
+        pityCurve: [0.25, 0.45, 0.70, 1.0],
         enabled: true,
     },
+
+    // ================= 电路系 (circuit) =================
+    {
+        id: 'mat_circuit_common',
+        name: '基础电路板',
+        category: 'circuit',
+        quality: 'common',
+        description: '所有主线关卡均有概率掉落的基础导电基板（星环天区、脉冲星渊偏向更高）。',
+        dropLevels: [],
+        sourceScenes: [],
+        sourceAllCampaign: true,
+        pityCurve: [0.55, 0.85, 1.0],
+        enabled: true,
+    },
+    {
+        id: 'mat_circuit_uncommon',
+        name: '全息光导模组',
+        category: 'circuit',
+        quality: 'uncommon',
+        description: '承载高速通讯与光路调制的核心模组，产自指定常规关或由基础电路板合成。',
+        dropLevels: [35, 55, 115, 155, 195],
+        sourceScenes: ['cyber_city', 'deep_lab', 'binary_corridor', 'lost_ruins', 'genesis_singularity'],
+        pityCurve: [0.35, 0.60, 0.85, 1.0],
+        enabled: true,
+    },
+    {
+        id: 'mat_circuit_rare',
+        name: '星核矩阵芯片',
+        category: 'circuit',
+        quality: 'rare',
+        description: '驱动重排信标与顶级通讯阵列的稀有芯片，产自星域攻坚关或能源研究站合成。',
+        dropLevels: [40, 60, 120, 160, 200],
+        sourceScenes: ['cyber_city', 'deep_lab', 'binary_corridor', 'lost_ruins', 'genesis_singularity'],
+        pityCurve: [0.25, 0.45, 0.70, 1.0],
+        enabled: true,
+    },
+
+    // ================= 传说遗物系 (relic · 仅无尽裂隙 · 不可合成) =================
     {
         id: 'mat_rift_shard',
         name: '裂隙星晶',
         category: 'relic',
-        quality: 'epic',
-        description: '无尽裂隙中析出的高能时空结晶，蕴含跃迁能量。',
+        quality: 'legendary',
+        description: '仅无尽裂隙析出的传说时空结晶，蕴含跃迁能量，不可合成。',
         dropLevels: [],
         sourceScenes: [],
         sourceEndless: true,
@@ -250,8 +313,8 @@ export let V2_MATERIALS: MaterialDef[] = [
         id: 'mat_void_core',
         name: '虚空核心碎片',
         category: 'relic',
-        quality: 'epic',
-        description: '深渊裂隙遗留的奇点核心碎片，极难获取。',
+        quality: 'legendary',
+        description: '仅无尽裂隙遗留的奇点核心碎片，极难获取，不可合成。',
         dropLevels: [],
         sourceScenes: [],
         sourceEndless: true,
@@ -262,8 +325,20 @@ export let V2_MATERIALS: MaterialDef[] = [
         id: 'mat_astral_essence',
         name: '星渊暗质',
         category: 'relic',
-        quality: 'epic',
-        description: '裂隙潮汐凝聚的罕见暗物质样本，可用于高阶委托。',
+        quality: 'legendary',
+        description: '仅裂隙潮汐凝聚的罕见暗物质样本，可用于高阶委托，不可合成。',
+        dropLevels: [],
+        sourceScenes: [],
+        sourceEndless: true,
+        pityCurve: [0.40, 0.70, 1.0],
+        enabled: true,
+    },
+    {
+        id: 'mat_genesis_relic',
+        name: '创世奇点印',
+        category: 'relic',
+        quality: 'legendary',
+        description: '仅深空裂隙尽头现世的源初圣印，传说至宝，不可合成。',
         dropLevels: [],
         sourceScenes: [],
         sourceEndless: true,
@@ -284,10 +359,10 @@ export let V2_BUILDINGS: BuildingDef[] = [
         description: '提升能量上限，并离线自动生成备用能量包与基础晶核。',
         levels: [
             { level: 1, upgradeCores: 0, upgradeMaterials: [], staminaMax: 30, coresPerHour: 15, coresStorageCap: 180, staminaPackIntervalSeconds: 4 * 3600, staminaPackStorageCap: 2 },
-            { level: 2, upgradeCores: 180, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_crystal_common', quantity: 2 }, { itemType: 'material', itemId: 'mat_energy_common', quantity: 2 }], staminaMax: 35, coresPerHour: 22, coresStorageCap: 264, staminaPackIntervalSeconds: 3.5 * 3600, staminaPackStorageCap: 2 },
-            { level: 3, upgradeCores: 420, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 2 }, { itemType: 'material', itemId: 'mat_mech_uncommon', quantity: 2 }], staminaMax: 40, coresPerHour: 30, coresStorageCap: 360, staminaPackIntervalSeconds: 3 * 3600, staminaPackStorageCap: 3 },
-            { level: 4, upgradeCores: 780, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 3 }, { itemType: 'material', itemId: 'mat_crystal_uncommon', quantity: 3 }], staminaMax: 45, coresPerHour: 40, coresStorageCap: 480, staminaPackIntervalSeconds: 2.5 * 3600, staminaPackStorageCap: 3 },
-            { level: 5, upgradeCores: 1280, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_energy_rare', quantity: 2 }, { itemType: 'material', itemId: 'mat_crystal_rare', quantity: 2 }], staminaMax: 50, coresPerHour: 52, coresStorageCap: 624, staminaPackIntervalSeconds: 2 * 3600, staminaPackStorageCap: 4 },
+            { level: 2, upgradeCores: 300, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_crystal_common', quantity: 2 }, { itemType: 'material', itemId: 'mat_energy_common', quantity: 2 }], staminaMax: 35, coresPerHour: 22, coresStorageCap: 264, staminaPackIntervalSeconds: 3.5 * 3600, staminaPackStorageCap: 2 },
+            { level: 3, upgradeCores: 750, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 2 }, { itemType: 'material', itemId: 'mat_mech_uncommon', quantity: 2 }], staminaMax: 40, coresPerHour: 30, coresStorageCap: 360, staminaPackIntervalSeconds: 3 * 3600, staminaPackStorageCap: 3 },
+            { level: 4, upgradeCores: 1500, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 3 }, { itemType: 'material', itemId: 'mat_crystal_uncommon', quantity: 3 }], staminaMax: 45, coresPerHour: 40, coresStorageCap: 480, staminaPackIntervalSeconds: 2.5 * 3600, staminaPackStorageCap: 3 },
+            { level: 5, upgradeCores: 2800, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_energy_rare', quantity: 2 }, { itemType: 'material', itemId: 'mat_crystal_rare', quantity: 2 }], staminaMax: 50, coresPerHour: 52, coresStorageCap: 624, staminaPackIntervalSeconds: 2 * 3600, staminaPackStorageCap: 4 },
         ],
     },
     {
@@ -298,13 +373,13 @@ export let V2_BUILDINGS: BuildingDef[] = [
         maxLevel: 5,
         unlockMinClearedLevels: 3,
         unlockDescription: '通关 3 关后开放建造',
-        description: '将低品质材料加工合成为更高品质材料，消化溢出库存。',
+        description: '将低品质材料加工合成为精良或稀有材料（传说材料不可合成）。',
         levels: [
-            { level: 1, upgradeCores: 120, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_crystal_common', quantity: 2 }], queueSlots: 1, craftTimeMultiplier: 1.0 },
-            { level: 2, upgradeCores: 260, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_energy_common', quantity: 3 }, { itemType: 'material', itemId: 'mat_mech_common', quantity: 2 }], queueSlots: 1, craftTimeMultiplier: 0.9 },
-            { level: 3, upgradeCores: 520, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_crystal_uncommon', quantity: 2 }, { itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 2 }], queueSlots: 2, craftTimeMultiplier: 0.8 },
-            { level: 4, upgradeCores: 920, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_crystal_uncommon', quantity: 3 }, { itemType: 'material', itemId: 'mat_mech_uncommon', quantity: 3 }], queueSlots: 2, craftTimeMultiplier: 0.7 },
-            { level: 5, upgradeCores: 1500, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_energy_rare', quantity: 2 }, { itemType: 'material', itemId: 'mat_mech_rare', quantity: 2 }], queueSlots: 3, craftTimeMultiplier: 0.6 },
+            { level: 1, upgradeCores: 200, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_crystal_common', quantity: 2 }], queueSlots: 1, craftTimeMultiplier: 1.0 },
+            { level: 2, upgradeCores: 500, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_energy_common', quantity: 3 }, { itemType: 'material', itemId: 'mat_mech_common', quantity: 2 }], queueSlots: 1, craftTimeMultiplier: 0.9 },
+            { level: 3, upgradeCores: 1100, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_crystal_uncommon', quantity: 2 }, { itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 2 }], queueSlots: 2, craftTimeMultiplier: 0.8 },
+            { level: 4, upgradeCores: 2100, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_circuit_uncommon', quantity: 3 }, { itemType: 'material', itemId: 'mat_mech_uncommon', quantity: 3 }], queueSlots: 2, craftTimeMultiplier: 0.7 },
+            { level: 5, upgradeCores: 3600, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_circuit_rare', quantity: 2 }, { itemType: 'material', itemId: 'mat_energy_rare', quantity: 2 }], queueSlots: 3, craftTimeMultiplier: 0.6 },
         ],
     },
     {
@@ -315,13 +390,13 @@ export let V2_BUILDINGS: BuildingDef[] = [
         maxLevel: 5,
         unlockMinClearedLevels: 6,
         unlockDescription: '通关 6 关后开放建造',
-        description: '消耗多余晶核与基础材料，每日限量制造局内道具与超频模块。',
+        description: '按强度阶梯限量制造超频、回溯、磁吸、扩槽与重排信标（洗牌）。',
         levels: [
-            { level: 1, upgradeCores: 160, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_mech_common', quantity: 2 }, { itemType: 'material', itemId: 'mat_energy_common', quantity: 1 }], queueSlots: 1, craftTimeMultiplier: 1.0 },
-            { level: 2, upgradeCores: 320, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_mech_common', quantity: 3 }, { itemType: 'material', itemId: 'mat_crystal_common', quantity: 3 }], queueSlots: 2, craftTimeMultiplier: 0.9 },
-            { level: 3, upgradeCores: 600, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_mech_uncommon', quantity: 2 }, { itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 2 }], queueSlots: 2, craftTimeMultiplier: 0.8 },
-            { level: 4, upgradeCores: 1020, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_mech_uncommon', quantity: 4 }, { itemType: 'material', itemId: 'mat_crystal_uncommon', quantity: 2 }], queueSlots: 3, craftTimeMultiplier: 0.7 },
-            { level: 5, upgradeCores: 1600, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_mech_rare', quantity: 2 }, { itemType: 'material', itemId: 'mat_energy_rare', quantity: 2 }], queueSlots: 3, craftTimeMultiplier: 0.6 },
+            { level: 1, upgradeCores: 260, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_mech_common', quantity: 2 }, { itemType: 'material', itemId: 'mat_energy_common', quantity: 1 }], queueSlots: 1, craftTimeMultiplier: 1.0 },
+            { level: 2, upgradeCores: 600, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_mech_common', quantity: 3 }, { itemType: 'material', itemId: 'mat_crystal_common', quantity: 3 }], queueSlots: 2, craftTimeMultiplier: 0.9 },
+            { level: 3, upgradeCores: 1250, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_mech_uncommon', quantity: 2 }, { itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 2 }], queueSlots: 2, craftTimeMultiplier: 0.8 },
+            { level: 4, upgradeCores: 2300, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_mech_uncommon', quantity: 4 }, { itemType: 'material', itemId: 'mat_crystal_uncommon', quantity: 2 }], queueSlots: 3, craftTimeMultiplier: 0.7 },
+            { level: 5, upgradeCores: 3900, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_mech_rare', quantity: 2 }, { itemType: 'material', itemId: 'mat_energy_rare', quantity: 2 }], queueSlots: 3, craftTimeMultiplier: 0.6 },
         ],
     },
     {
@@ -334,11 +409,11 @@ export let V2_BUILDINGS: BuildingDef[] = [
         unlockDescription: '通关 10 关后开放建造',
         description: '扩展每日任务与委托槽位，并提升任务奖励倍率。',
         levels: [
-            { level: 1, upgradeCores: 200, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_energy_common', quantity: 2 }, { itemType: 'material', itemId: 'mat_mech_common', quantity: 2 }], dailyMissionSlots: 3, missionRewardMultiplier: 1.0 },
-            { level: 2, upgradeCores: 380, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_energy_common', quantity: 3 }, { itemType: 'material', itemId: 'mat_crystal_common', quantity: 3 }], dailyMissionSlots: 4, missionRewardMultiplier: 1.1 },
-            { level: 3, upgradeCores: 680, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_mech_uncommon', quantity: 2 }, { itemType: 'material', itemId: 'mat_crystal_uncommon', quantity: 2 }], dailyMissionSlots: 4, missionRewardMultiplier: 1.2 },
-            { level: 4, upgradeCores: 1120, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 3 }, { itemType: 'material', itemId: 'mat_mech_uncommon', quantity: 3 }], dailyMissionSlots: 5, missionRewardMultiplier: 1.3 },
-            { level: 5, upgradeCores: 1750, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_crystal_rare', quantity: 2 }, { itemType: 'material', itemId: 'mat_mech_rare', quantity: 2 }], dailyMissionSlots: 5, missionRewardMultiplier: 1.4 },
+            { level: 1, upgradeCores: 320, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_circuit_common', quantity: 2 }, { itemType: 'material', itemId: 'mat_energy_common', quantity: 2 }], dailyMissionSlots: 3, missionRewardMultiplier: 1.0 },
+            { level: 2, upgradeCores: 700, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_circuit_common', quantity: 3 }, { itemType: 'material', itemId: 'mat_mech_common', quantity: 3 }], dailyMissionSlots: 4, missionRewardMultiplier: 1.1 },
+            { level: 3, upgradeCores: 1350, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_circuit_uncommon', quantity: 2 }, { itemType: 'material', itemId: 'mat_mech_uncommon', quantity: 2 }], dailyMissionSlots: 4, missionRewardMultiplier: 1.2 },
+            { level: 4, upgradeCores: 2450, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_circuit_uncommon', quantity: 3 }, { itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 3 }], dailyMissionSlots: 5, missionRewardMultiplier: 1.3 },
+            { level: 5, upgradeCores: 4100, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_circuit_rare', quantity: 2 }, { itemType: 'material', itemId: 'mat_crystal_rare', quantity: 2 }], dailyMissionSlots: 5, missionRewardMultiplier: 1.4 },
         ],
     },
 ];
@@ -362,8 +437,8 @@ export let V2_BOOSTERS: Record<BoosterId, BoosterDef> = {
     booster_overclock: {
         id: 'booster_overclock',
         name: '超频模块',
-        description: '本关搬运 3 倍极速、派空即释槽，结算晶核 +20%、材料掉率 +20%。',
-        coreMultiplier: 1.2,
+        description: '本关搬运 3 倍极速、派空即释槽，结算材料掉率 +20%（不增加额外晶核）。',
+        coreMultiplier: 1.0,
         dropRateBonus: 0.2,
         speedMultiplier: 3,
     },
@@ -389,17 +464,30 @@ export let V2_AD_RULES: Record<AdScene, AdRuleDef> = {
 };
 
 export let V2_CRAFT_RECIPES: CraftRecipeDef[] = [
-    { id: 'synth_energy_uncommon', buildingId: 'research_lab', minBuildingLevel: 1, name: '合成核能胶囊', output: { itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 1 }, costCores: 80, costMaterials: [{ itemType: 'material', itemId: 'mat_energy_common', quantity: 3 }], durationSeconds: 1200, dailyLimit: 0 },
-    { id: 'synth_mech_uncommon', buildingId: 'research_lab', minBuildingLevel: 1, name: '合成精密伺服组件', output: { itemType: 'material', itemId: 'mat_mech_uncommon', quantity: 1 }, costCores: 80, costMaterials: [{ itemType: 'material', itemId: 'mat_mech_common', quantity: 3 }], durationSeconds: 1200, dailyLimit: 0 },
-    { id: 'synth_crystal_uncommon', buildingId: 'research_lab', minBuildingLevel: 1, name: '合成星尘折射棱镜', output: { itemType: 'material', itemId: 'mat_crystal_uncommon', quantity: 1 }, costCores: 80, costMaterials: [{ itemType: 'material', itemId: 'mat_crystal_common', quantity: 3 }], durationSeconds: 1200, dailyLimit: 0 },
-    { id: 'synth_energy_rare', buildingId: 'research_lab', minBuildingLevel: 2, name: '合成量子充能芯', output: { itemType: 'material', itemId: 'mat_energy_rare', quantity: 1 }, costCores: 220, costMaterials: [{ itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 3 }], durationSeconds: 2700, dailyLimit: 0 },
-    { id: 'synth_mech_rare', buildingId: 'research_lab', minBuildingLevel: 2, name: '合成智脑中枢元件', output: { itemType: 'material', itemId: 'mat_mech_rare', quantity: 1 }, costCores: 220, costMaterials: [{ itemType: 'material', itemId: 'mat_mech_uncommon', quantity: 3 }], durationSeconds: 2700, dailyLimit: 0 },
-    { id: 'synth_crystal_rare', buildingId: 'research_lab', minBuildingLevel: 2, name: '合成高纯量子魔方', output: { itemType: 'material', itemId: 'mat_crystal_rare', quantity: 1 }, costCores: 220, costMaterials: [{ itemType: 'material', itemId: 'mat_crystal_uncommon', quantity: 3 }], durationSeconds: 2700, dailyLimit: 0 },
-    { id: 'craft_prop_undo', buildingId: 'supply_workshop', minBuildingLevel: 1, name: '制造回溯单元', output: { itemType: 'prop', itemId: 'undo', quantity: 1 }, costCores: 90, costMaterials: [{ itemType: 'material', itemId: 'mat_mech_common', quantity: 1 }], durationSeconds: 300, dailyLimit: 2 },
-    { id: 'craft_prop_shuffle', buildingId: 'supply_workshop', minBuildingLevel: 1, name: '制造重排信标', output: { itemType: 'prop', itemId: 'shuffle', quantity: 1 }, costCores: 110, costMaterials: [{ itemType: 'material', itemId: 'mat_crystal_common', quantity: 1 }], durationSeconds: 300, dailyLimit: 2 },
-    { id: 'craft_prop_magnet', buildingId: 'supply_workshop', minBuildingLevel: 1, name: '制造磁吸核心', output: { itemType: 'prop', itemId: 'magnet', quantity: 1 }, costCores: 140, costMaterials: [{ itemType: 'material', itemId: 'mat_energy_common', quantity: 1 }], durationSeconds: 600, dailyLimit: 2 },
-    { id: 'craft_prop_extra_slot', buildingId: 'supply_workshop', minBuildingLevel: 2, name: '制造扩容坞位', output: { itemType: 'prop', itemId: 'extra_slot', quantity: 1 }, costCores: 180, costMaterials: [{ itemType: 'material', itemId: 'mat_mech_uncommon', quantity: 1 }], durationSeconds: 600, dailyLimit: 2 },
-    { id: 'craft_booster_overclock', buildingId: 'supply_workshop', minBuildingLevel: 1, name: '制造超频模块', output: { itemType: 'booster', itemId: 'booster_overclock', quantity: 1 }, costCores: 120, costMaterials: [{ itemType: 'material', itemId: 'mat_energy_common', quantity: 1 }, { itemType: 'material', itemId: 'mat_crystal_common', quantity: 1 }], durationSeconds: 600, dailyLimit: 2 },
+    // ================= 能源研究站 · Lv.1 普通 → 精良（4 条） =================
+    { id: 'synth_energy_uncommon', buildingId: 'research_lab', minBuildingLevel: 1, name: '合成核能胶囊', output: { itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 1 }, costCores: 160, costMaterials: [{ itemType: 'material', itemId: 'mat_energy_common', quantity: 3 }], durationSeconds: 1200, dailyLimit: 0 },
+    { id: 'synth_mech_uncommon', buildingId: 'research_lab', minBuildingLevel: 1, name: '合成精密伺服组件', output: { itemType: 'material', itemId: 'mat_mech_uncommon', quantity: 1 }, costCores: 160, costMaterials: [{ itemType: 'material', itemId: 'mat_mech_common', quantity: 3 }], durationSeconds: 1200, dailyLimit: 0 },
+    { id: 'synth_crystal_uncommon', buildingId: 'research_lab', minBuildingLevel: 1, name: '合成星尘折射棱镜', output: { itemType: 'material', itemId: 'mat_crystal_uncommon', quantity: 1 }, costCores: 160, costMaterials: [{ itemType: 'material', itemId: 'mat_crystal_common', quantity: 3 }], durationSeconds: 1200, dailyLimit: 0 },
+    { id: 'synth_circuit_uncommon', buildingId: 'research_lab', minBuildingLevel: 1, name: '合成全息光导模组', output: { itemType: 'material', itemId: 'mat_circuit_uncommon', quantity: 1 }, costCores: 160, costMaterials: [{ itemType: 'material', itemId: 'mat_circuit_common', quantity: 3 }], durationSeconds: 1200, dailyLimit: 0 },
+
+    // ================= 能源研究站 · Lv.2 精良 → 稀有（4 条） =================
+    { id: 'synth_energy_rare', buildingId: 'research_lab', minBuildingLevel: 2, name: '合成量子充能芯', output: { itemType: 'material', itemId: 'mat_energy_rare', quantity: 1 }, costCores: 450, costMaterials: [{ itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 3 }], durationSeconds: 2700, dailyLimit: 0 },
+    { id: 'synth_mech_rare', buildingId: 'research_lab', minBuildingLevel: 2, name: '合成智脑中枢元件', output: { itemType: 'material', itemId: 'mat_mech_rare', quantity: 1 }, costCores: 450, costMaterials: [{ itemType: 'material', itemId: 'mat_mech_uncommon', quantity: 3 }], durationSeconds: 2700, dailyLimit: 0 },
+    { id: 'synth_crystal_rare', buildingId: 'research_lab', minBuildingLevel: 2, name: '合成高纯量子魔方', output: { itemType: 'material', itemId: 'mat_crystal_rare', quantity: 1 }, costCores: 450, costMaterials: [{ itemType: 'material', itemId: 'mat_crystal_uncommon', quantity: 3 }], durationSeconds: 2700, dailyLimit: 0 },
+    { id: 'synth_circuit_rare', buildingId: 'research_lab', minBuildingLevel: 2, name: '合成星核矩阵芯片', output: { itemType: 'material', itemId: 'mat_circuit_rare', quantity: 1 }, costCores: 450, costMaterials: [{ itemType: 'material', itemId: 'mat_circuit_uncommon', quantity: 3 }], durationSeconds: 2700, dailyLimit: 0 },
+
+    // ================= 能源研究站 · Lv.3 普通直合稀有（4 条） =================
+    { id: 'synth_energy_rare_direct', buildingId: 'research_lab', minBuildingLevel: 3, name: '直合量子充能芯', output: { itemType: 'material', itemId: 'mat_energy_rare', quantity: 1 }, costCores: 880, costMaterials: [{ itemType: 'material', itemId: 'mat_energy_common', quantity: 10 }], durationSeconds: 4500, dailyLimit: 0 },
+    { id: 'synth_mech_rare_direct', buildingId: 'research_lab', minBuildingLevel: 3, name: '直合智脑中枢元件', output: { itemType: 'material', itemId: 'mat_mech_rare', quantity: 1 }, costCores: 880, costMaterials: [{ itemType: 'material', itemId: 'mat_mech_common', quantity: 10 }], durationSeconds: 4500, dailyLimit: 0 },
+    { id: 'synth_crystal_rare_direct', buildingId: 'research_lab', minBuildingLevel: 3, name: '直合高纯量子魔方', output: { itemType: 'material', itemId: 'mat_crystal_rare', quantity: 1 }, costCores: 880, costMaterials: [{ itemType: 'material', itemId: 'mat_crystal_common', quantity: 10 }], durationSeconds: 4500, dailyLimit: 0 },
+    { id: 'synth_circuit_rare_direct', buildingId: 'research_lab', minBuildingLevel: 3, name: '直合星核矩阵芯片', output: { itemType: 'material', itemId: 'mat_circuit_rare', quantity: 1 }, costCores: 880, costMaterials: [{ itemType: 'material', itemId: 'mat_circuit_common', quantity: 10 }], durationSeconds: 4500, dailyLimit: 0 },
+
+    // ================= 战术补给工坊 · 严格按 超频 < 回溯 < 磁铁 < 扩槽 < 洗牌 =================
+    { id: 'craft_booster_overclock', buildingId: 'supply_workshop', minBuildingLevel: 1, name: '制造超频模块', output: { itemType: 'booster', itemId: 'booster_overclock', quantity: 1 }, costCores: 120, costMaterials: [{ itemType: 'material', itemId: 'mat_energy_common', quantity: 1 }], durationSeconds: 180, dailyLimit: 3 },
+    { id: 'craft_prop_undo', buildingId: 'supply_workshop', minBuildingLevel: 1, name: '制造回溯单元', output: { itemType: 'prop', itemId: 'undo', quantity: 1 }, costCores: 180, costMaterials: [{ itemType: 'material', itemId: 'mat_mech_common', quantity: 1 }, { itemType: 'material', itemId: 'mat_circuit_common', quantity: 1 }], durationSeconds: 300, dailyLimit: 3 },
+    { id: 'craft_prop_magnet', buildingId: 'supply_workshop', minBuildingLevel: 2, name: '制造磁吸核心', output: { itemType: 'prop', itemId: 'magnet', quantity: 1 }, costCores: 280, costMaterials: [{ itemType: 'material', itemId: 'mat_crystal_common', quantity: 2 }, { itemType: 'material', itemId: 'mat_energy_common', quantity: 1 }], durationSeconds: 600, dailyLimit: 2 },
+    { id: 'craft_prop_extra_slot', buildingId: 'supply_workshop', minBuildingLevel: 3, name: '制造扩容坞位', output: { itemType: 'prop', itemId: 'extra_slot', quantity: 1 }, costCores: 420, costMaterials: [{ itemType: 'material', itemId: 'mat_mech_uncommon', quantity: 1 }, { itemType: 'material', itemId: 'mat_circuit_uncommon', quantity: 1 }], durationSeconds: 900, dailyLimit: 2 },
+    { id: 'craft_prop_shuffle', buildingId: 'supply_workshop', minBuildingLevel: 4, name: '制造重排信标', output: { itemType: 'prop', itemId: 'shuffle', quantity: 1 }, costCores: 620, costMaterials: [{ itemType: 'material', itemId: 'mat_circuit_rare', quantity: 1 }], durationSeconds: 1500, dailyLimit: 1 },
 ];
 
 export function applyRemoteConfigSummary(summary: any): void {
@@ -447,34 +535,72 @@ export function getMaterialDef(materialId: string): MaterialDef | undefined {
     return V2_MATERIALS.find((m) => m.id === materialId);
 }
 
+export function getCommonMaterials(): MaterialDef[] {
+    return V2_MATERIALS.filter((m) => m.enabled && m.quality === 'common');
+}
+
 export function getLevelDropMaterials(level: number): MaterialDef[] {
     return V2_MATERIALS.filter((m) => m.enabled && m.dropLevels.includes(level));
+}
+
+export function getSceneTargetedMaterials(sceneId: SceneId): Array<{ level: number; material: MaterialDef }> {
+    const startLv = (() => {
+        const order: SceneId[] = [
+            'star_mine',
+            'cyber_city',
+            'deep_lab',
+            'star_fortress',
+            'luminous_nebula',
+            'binary_corridor',
+            'pulsar_abyss',
+            'lost_ruins',
+            'event_horizon',
+            'genesis_singularity',
+        ];
+        const idx = order.indexOf(sceneId);
+        return idx >= 0 ? idx * 20 + 1 : 1;
+    })();
+    const endLv = startLv + 19;
+    const out: Array<{ level: number; material: MaterialDef }> = [];
+    for (let lv = startLv; lv <= endLv; lv++) {
+        for (const m of getLevelDropMaterials(lv)) {
+            out.push({ level: lv, material: m });
+        }
+    }
+    return out;
 }
 
 export function getBuildingDef(buildingId: string): BuildingDef | undefined {
     return V2_BUILDINGS.find((b) => b.id === buildingId);
 }
 
+export function normalizeQuality(quality: MaterialQuality): 'common' | 'uncommon' | 'rare' | 'legendary' {
+    if (quality === 'epic' || quality === 'legendary') return 'legendary';
+    if (quality === 'rare') return 'rare';
+    if (quality === 'uncommon') return 'uncommon';
+    return 'common';
+}
+
 export function getQualityLabel(quality: MaterialQuality): string {
-    const map: Record<MaterialQuality, string> = {
+    const norm = normalizeQuality(quality);
+    const map: Record<'common' | 'uncommon' | 'rare' | 'legendary', string> = {
         common: '普通',
-        uncommon: '优秀',
+        uncommon: '精良',
         rare: '稀有',
-        epic: '史诗',
         legendary: '传说',
     };
-    return map[quality] || '普通';
+    return map[norm];
 }
 
 export function getQualityColor(quality: MaterialQuality): string {
-    const map: Record<MaterialQuality, string> = {
+    const norm = normalizeQuality(quality);
+    const map: Record<'common' | 'uncommon' | 'rare' | 'legendary', string> = {
         common: '#94A3B8',
         uncommon: '#34D399',
-        rare: '#38BDF8',
-        epic: '#C084FC',
+        rare: '#C084FC',
         legendary: '#FACC15',
     };
-    return map[quality] || '#94A3B8';
+    return map[norm];
 }
 
 export function getPropDisplayName(propId: string): string {

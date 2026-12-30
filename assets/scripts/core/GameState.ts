@@ -9,7 +9,7 @@ import {
 import { getStarMapNode } from '../data/StarMapConfig';
 import { ApiClient } from '../net/ApiClient';
 import { ServerClock } from '../net/ServerClock';
-import { getAdRule, V2_STAMINA_RULES, type AdScene, type ItemType } from '../data/V2Config';
+import { COMMON_POOL_PITY_KEY, getAdRule, V2_STAMINA_RULES, type AdScene, type ItemType } from '../data/V2Config';
 
 export type GamePhase =
     | 'home'
@@ -558,6 +558,14 @@ export class GameState {
     }
 
     public getEndlessPity(materialId: string): number {
+        return this.getPityForLevel(0, materialId);
+    }
+
+    public getCommonPoolPity(): number {
+        return this.getPityForLevel(0, COMMON_POOL_PITY_KEY);
+    }
+
+    public getMaterialPity(materialId: string): number {
         return this.getPityForLevel(0, materialId);
     }
 

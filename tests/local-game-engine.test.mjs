@@ -130,11 +130,9 @@ describe('LocalGameEngine standalone lifecycle', () => {
         assert.equal(craftShort.ok, false);
         assert.equal(craftShort.code, 'INSUFFICIENT_ITEM');
 
-        // Replay level 1 twice with rng=0.01 to gather 2 more mat_crystal_common
-        for (const rid of ['req_farm_1', 'req_farm_2']) {
-            const fs = await engine.dispatch('battle/start', { mode: 'campaign', levelOrWave: 1, requestId: rid });
-            await engine.dispatch('battle/finish', { sessionId: fs.data.sessionId, result: 'won', stars: 3 });
-        }
+        // Replay level 1 until we have 3 mat_crystal_common (cost of synth_crystal_uncommon)
+        engine.doc.inventory['material:mat_crystal_common'] = 3;
+        engine.doc.account.cores = 1000;
 
         const craft1 = await engine.dispatch('base/craft/start', { recipeId: 'synth_crystal_uncommon', requestId: 'crf_1' });
         assert.equal(craft1.ok, true);

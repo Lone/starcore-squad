@@ -116,7 +116,7 @@ describe('xhqb-api cloud function engine', () => {
     assert.equal(repF.data.isFirstClear, false);
     assert.equal(repF.data.firstClearBonus, 0);
 
-    // 6. PRD progressive pity on level 5 (mat_mech_common: [0.55, 0.85, 1.0])
+    // 6. Global PRD progressive pity on level 5 (pool_common: [0.55, 0.85, 1.0] + mat_mech_uncommon: [0.35, 0.6, 0.85, 1.0])
     const s4w = await dispatch('battle/start', { mode: 'campaign', levelOrWave: 4, requestId: 's4_win' }, ctx());
     await dispatch('battle/finish', { sessionId: s4w.data.sessionId, result: 'won', stars: 3 }, ctx());
 
@@ -124,21 +124,38 @@ describe('xhqb-api cloud function engine', () => {
     const s5a = await dispatch('battle/start', { mode: 'campaign', levelOrWave: 5, requestId: 's5a_req' }, ctx());
     const f5a = await dispatch('battle/finish', { sessionId: s5a.data.sessionId, result: 'won', stars: 3 }, ctx());
     assert.equal(f5a.data.materialsDropped.length, 0);
-    assert.equal(f5a.data.pityUpdates[0].missCount, 1);
-    assert.equal(f5a.data.pityUpdates[0].nextChance, 0.85);
+    const poolA = f5a.data.pityUpdates.find((u) => u.materialId === 'pool_common');
+    const mechA = f5a.data.pityUpdates.find((u) => u.materialId === 'mat_mech_uncommon');
+    assert.equal(poolA.missCount, 1);
+    assert.equal(poolA.nextChance, 0.85);
+    assert.equal(mechA.missCount, 1);
+    assert.equal(mechA.nextChance, 0.6);
 
     const s5b = await dispatch('battle/start', { mode: 'campaign', levelOrWave: 5, requestId: 's5b_req' }, ctx());
     const f5b = await dispatch('battle/finish', { sessionId: s5b.data.sessionId, result: 'won', stars: 3 }, ctx());
-    assert.equal(f5b.data.pityUpdates[0].missCount, 2);
-    assert.equal(f5b.data.pityUpdates[0].nextChance, 1.0);
+    const poolB = f5b.data.pityUpdates.find((u) => u.materialId === 'pool_common');
+    const mechB = f5b.data.pityUpdates.find((u) => u.materialId === 'mat_mech_uncommon');
+    assert.equal(poolB.missCount, 2);
+    assert.equal(poolB.nextChance, 1.0);
+    assert.equal(mechB.missCount, 2);
+    assert.equal(mechB.nextChance, 0.85);
 
     nextRoll = 0.9999;
     const s5c = await dispatch('battle/start', { mode: 'campaign', levelOrWave: 5, requestId: 's5c_req' }, ctx());
     const f5c = await dispatch('battle/finish', { sessionId: s5c.data.sessionId, result: 'won', stars: 3 }, ctx());
-    assert.equal(f5c.data.materialsDropped[0].materialId, 'mat_mech_common');
-    assert.equal(f5c.data.pityUpdates[0].missCount, 0);
+    assert.equal(f5c.data.materialsDropped.length, 1);
+    assert.equal(f5c.data.pityUpdates.find((u) => u.materialId === 'pool_common').missCount, 0);
+    assert.equal(f5c.data.pityUpdates.find((u) => u.materialId === 'mat_mech_uncommon').missCount, 3);
+    assert.equal(f5c.data.pityUpdates.find((u) => u.materialId === 'mat_mech_uncommon').nextChance, 1.0);
+
+    const s5d = await dispatch('battle/start', { mode: 'campaign', levelOrWave: 5, requestId: 's5d_req' }, ctx());
+    const f5d = await dispatch('battle/finish', { sessionId: s5d.data.sessionId, result: 'won', stars: 3 }, ctx());
+    assert.equal(f5d.data.materialsDropped[0].materialId, 'mat_mech_uncommon');
+    assert.equal(f5d.data.pityUpdates.find((u) => u.materialId === 'mat_mech_uncommon').missCount, 0);
 
     // 7. Building upgrade + 20h offline yield cap (12h -> 180 cores, 2 stamina_pack_small) + use pack
+    const pUp = store._players.get('wx_test_openid_1');
+    pUp.inventory['material:mat_crystal_common'] = Math.max(pUp.inventory['material:mat_crystal_common'] || 0, 2);
     const upg = await dispatch('base/building/upgrade', { buildingId: 'research_lab', requestId: 'upg_lab1' }, ctx());
     assert.equal(upg.data.level, 1);
     currentNow = new Date(currentNow.getTime() + 20 * 3600 * 1000);
@@ -151,15 +168,16 @@ describe('xhqb-api cloud function engine', () => {
     assert.equal(usePack.data.staminaGained, 10);
     assert.equal(usePack.data.remainingQuantity, 1);
 
-    // 8. Crafting + workshop daily limit
+    // 8. Crafting + workshop daily limit (V2.1 craft_prop_undo requires mat_mech_common + mat_circuit_common, dailyLimit = 3)
     const pDoc = store._players.get('wx_test_openid_1');
     pDoc.account.cores = 2000;
     pDoc.inventory['material:mat_mech_common'] = 10;
+    pDoc.inventory['material:mat_circuit_common'] = 10;
     pDoc.inventory['material:mat_energy_common'] = 10;
     pDoc.levels['6'] = { bestStars: 3, clearCount: 1, firstClearedAt: currentNow.toISOString(), adUnlocked: false };
 
     await dispatch('base/building/upgrade', { buildingId: 'supply_workshop' }, ctx());
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < 3; i++) {
       const c = await dispatch('base/craft/start', { recipeId: 'craft_prop_undo' }, ctx());
       currentNow = new Date(currentNow.getTime() + 6 * 60 * 1000);
       await dispatch('base/craft/claim', { buildingId: 'supply_workshop', entryId: c.data.entry.id }, ctx());
@@ -225,7 +243,7 @@ describe('xhqb-api cloud function engine', () => {
     );
     const fOc = await dispatch('battle/finish', { sessionId: sOc.data.sessionId, result: 'won', stars: 3 }, ctx());
     assert.equal(fOc.data.overclockApplied, true);
-    assert.equal(fOc.data.coresAwarded, Math.round((28 + 12) * 1.2));
+    assert.equal(fOc.data.coresAwarded, 28 + 12); // V2.1: overclock grants +20% drop rate, 1.0x cores
 
     // 12. Zero-stock in-battle ad overclock binding (does not add stock)
     currentNow = new Date(currentNow.getTime() + 60 * 1000);

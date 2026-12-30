@@ -32,6 +32,7 @@ import {
 } from '../data/V2Config';
 import { ApiClient, ApiError } from '../net/ApiClient';
 import { ServerClock } from '../net/ServerClock';
+import { createMaterialIconNode } from './MaterialIconView';
 import { Colors, DESIGN_HEIGHT, DESIGN_WIDTH } from './Theme';
 import { createButton, createGlobalPageHeader, createLabel, createUINode, drawRoundRect } from './UIHelper';
 
@@ -460,16 +461,23 @@ export class BasePageView {
                         1.4
                     );
                     const mName = matDef?.name || mc.itemId;
-                    createLabel(
+                    createMaterialIconNode(`MatIcon_${def.id}_${mc.itemId}`, chip, mc.itemId, 30, {
+                        quality: matDef?.quality,
+                        frameRadius: 6,
+                        borderWidth: 1.4,
+                    }).setPosition(-chipW / 2 + 22, 0);
+                    const chipLbl = createLabel(
                         `MatTxt_${mc.itemId}`,
                         chip,
                         `${mName} ${owned}/${mc.quantity}`,
-                        16,
+                        15,
                         enough ? '#6EE7B7' : '#FDA4AF',
                         true,
-                        chipW - 14,
+                        chipW - 46,
                         28
                     );
+                    chipLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
+                    chipLbl.node.setPosition(16, 0);
                     const btn = chip.addComponent(Button);
                     btn.transition = Button.Transition.SCALE;
                     btn.zoomScale = 0.94;
@@ -693,10 +701,10 @@ export class BasePageView {
             }
         }
 
-        // 2) 配方分区
-        const sections: Array<{ id: 'research_lab' | 'supply_workshop'; title: string }> = [
-            { id: 'research_lab', title: '能源研究站 · 材料升阶合成' },
-            { id: 'supply_workshop', title: '战术补给工坊 · 每日限量制造' },
+        // 2) 配方分区（研究站细分 3 组：普通→精良 / 精良→稀有 / 普通直合稀有；工坊按强度顺位排序）
+        const sections: Array<{ id: 'research_lab' | 'supply_workshop'; title: string; subtitle?: string }> = [
+            { id: 'research_lab', title: '能源研究站 · 材料升阶合成', subtitle: '传说材料仅限无尽裂隙获取，不可合成' },
+            { id: 'supply_workshop', title: '战术补给工坊 · 阶梯道具制造', subtitle: '难度顺位：超频 < 回溯 < 磁吸 < 扩槽 < 洗牌' },
         ];
         for (const sec of sections) {
             const bState = gs.getBuildingState(sec.id);
@@ -710,39 +718,58 @@ export class BasePageView {
                 '#38BDF8',
                 true,
                 640,
-                32
+                30
             );
             sLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
-            sLbl.node.setPosition(0, yCursor - 16);
-            yCursor -= 38;
+            sLbl.node.setPosition(0, yCursor - 15);
+            yCursor -= 32;
+            if (sec.subtitle) {
+                const subLbl = createLabel(`CraftSub_${sec.id}`, content, sec.subtitle, 15, '#94A3B8', false, 640, 22);
+                subLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
+                subLbl.node.setPosition(0, yCursor - 11);
+                yCursor -= 26;
+            }
 
             const recipes = getRecipesByBuilding(sec.id);
-            for (const r of recipes) {
+            const renderRecipeCard = (r: (typeof recipes)[number]) => {
                 const usedToday = bState?.dailyCraftCounts?.[r.id] ?? 0;
                 const limitHit = r.dailyLimit > 0 && usedToday >= r.dailyLimit;
                 const bLocked = bLv < r.minBuildingLevel;
                 const outMat = r.output.itemType === 'material' ? getMaterialDef(r.output.itemId) : undefined;
+                const primaryCostMatId = r.costMaterials[0]?.itemId;
                 const accent = outMat ? getQualityColor(outMat.quality) : '#7DD3FC';
 
-                const rowH = 140;
+                const rowH = 142;
                 const card = createUINode(`Recipe_${r.id}`, content, cardW, rowH);
                 card.setPosition(0, yCursor - rowH / 2);
                 drawRoundRect(card, cardW, rowH, 16, '#101E42F0', bLocked ? '#475569' : accent, bLocked ? 1.2 : 1.6);
 
+                const iconMatId = outMat ? outMat.id : primaryCostMatId;
+                if (iconMatId) {
+                    createMaterialIconNode(`RIcon_${r.id}`, card, iconMatId, 58, {
+                        quality: outMat?.quality ?? getMaterialDef(iconMatId)?.quality,
+                        showGlow: Boolean(outMat && outMat.quality === 'rare'),
+                        dimmed: bLocked,
+                    }).setPosition(-282, 0);
+                }
+
+                const textLeftOffset = iconMatId ? -58 : -90;
+                const textW = iconMatId ? 380 : 444;
+
                 const durMin = Math.max(1, Math.round(r.durationSeconds / 60));
                 const limitTag = r.dailyLimit > 0 ? ` · 今日 ${usedToday}/${r.dailyLimit}` : '';
-                const rTitle = createLabel(`RT_${r.id}`, card, `${r.name}（${durMin}分钟${limitTag}）`, 20, bLocked ? Colors.textSub : accent, true, 444, 30);
+                const rTitle = createLabel(`RT_${r.id}`, card, `${r.name}（${durMin}分钟${limitTag}）`, 20, bLocked ? Colors.textSub : accent, true, textW, 30);
                 rTitle.horizontalAlign = Label.HorizontalAlign.LEFT;
-                rTitle.node.setPosition(-90, 32);
+                rTitle.node.setPosition(textLeftOffset, 32);
 
                 const costParts = [`${r.costCores} 晶核`];
                 for (const cm of r.costMaterials) {
                     const owned = gs.getMaterialCount(cm.itemId);
                     costParts.push(`${getItemDisplayName(cm.itemType, cm.itemId)} ${owned}/${cm.quantity}`);
                 }
-                const costLbl = createLabel(`RC_${r.id}`, card, `消耗：${costParts.join(' · ')}`, 17, '#CBD5E1', false, 444, 52, true);
+                const costLbl = createLabel(`RC_${r.id}`, card, `消耗：${costParts.join(' · ')}`, 16, '#CBD5E1', false, textW, 56, true);
                 costLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
-                costLbl.node.setPosition(-90, -20);
+                costLbl.node.setPosition(textLeftOffset, -20);
 
                 const evalRes = evaluateCraftStart(snapshot, r);
                 const btnText = limitHit
@@ -792,6 +819,24 @@ export class BasePageView {
                 ).node.setPosition(232, 0);
 
                 yCursor -= rowH + 10;
+            };
+
+            if (sec.id === 'research_lab') {
+                const groups = [
+                    { label: '普通 → 精良（研究站 Lv.1）', color: '#34D399', list: recipes.filter((r) => r.minBuildingLevel === 1) },
+                    { label: '精良 → 稀有（研究站 Lv.2）', color: '#C084FC', list: recipes.filter((r) => r.minBuildingLevel === 2) },
+                    { label: '普通直合稀有（研究站 Lv.3 · 10 合 1）', color: '#FDE047', list: recipes.filter((r) => r.minBuildingLevel >= 3) },
+                ];
+                for (const grp of groups) {
+                    if (grp.list.length === 0) continue;
+                    const gl = createLabel(`RGrp_${grp.label}`, content, grp.label, 17, grp.color, true, 640, 26);
+                    gl.horizontalAlign = Label.HorizontalAlign.LEFT;
+                    gl.node.setPosition(0, yCursor - 13);
+                    yCursor -= 30;
+                    for (const r of grp.list) renderRecipeCard(r);
+                }
+            } else {
+                for (const r of recipes) renderRecipeCard(r);
             }
         }
 

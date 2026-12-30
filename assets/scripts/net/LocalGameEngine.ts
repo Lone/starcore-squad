@@ -6,7 +6,11 @@
  */
 import { getSceneById, getSceneForLevel, SCENES, TOTAL_CAMPAIGN_LEVELS, ENDLESS_UNLOCK_LEVEL } from '../data/GameTypes';
 import {
+    COMMON_POOL_PITY_CURVE,
+    COMMON_POOL_PITY_KEY,
+    getCommonMaterials,
     getLevelDropMaterials,
+    SCENE_COMMON_BIAS,
     V2_AD_RULES,
     V2_BOOSTERS,
     V2_BUILDINGS,
@@ -34,8 +38,8 @@ const LEVEL_STAMINA_COST = 3;
 const FAIL_STAMINA_REFUND = 0;
 const FREE_STAMINA_MAX_LEVEL = 3;
 const MAX_OFFLINE_PROD_SECONDS = 12 * 3600;
-const SPEEDUP_CORES_PER_MINUTE = 2;
-const OVERCLOCK_CORE_MULTIPLIER = 1.2;
+const SPEEDUP_CORES_PER_MINUTE = 4;
+const OVERCLOCK_CORE_MULTIPLIER = 1.0;
 const OVERCLOCK_DROP_BONUS = 0.2;
 const SCENE_UNLOCK_PREV_CLEARED = 15;
 
@@ -90,39 +94,53 @@ interface MissionTemplate {
 }
 
 const CONSTRUCTION_MISSIONS: MissionTemplate[] = [
+    // Tier 1：仅晶核 / 小能量包 / 普通材料
     { id: 'con_clear_3', category: 'construction', tier: 1, title: '星域先遣勘探', description: '完成 3 个星域关卡，解锁能源研究站蓝图。', eventType: 'clear_level', target: 3, rewardCores: 120, rewardItems: [{ itemType: 'material', itemId: 'mat_crystal_common', quantity: 2 }], jumpTarget: { view: 'select', sceneId: 'star_mine', level: 1 } },
     { id: 'con_build_research_lab', category: 'construction', tier: 1, title: '建造能源研究站', description: '在星际基地建造「能源研究站」，开启材料加工合成。', eventType: 'build_or_upgrade', target: 1, targetBuildingId: 'research_lab', targetBuildingLevel: 1, rewardCores: 150, rewardItems: [{ itemType: 'stamina_pack', itemId: 'stamina_pack_small', quantity: 1 }], jumpTarget: { view: 'base', buildingId: 'research_lab' } },
-    { id: 'con_upgrade_energy_core_2', category: 'construction', tier: 1, title: '扩容中央能源核心', description: '收集粗制晶矿簇与基础能源电池，将中央能源核心升至 2 级。', eventType: 'build_or_upgrade', target: 2, targetBuildingId: 'energy_core', targetBuildingLevel: 2, rewardCores: 200, rewardItems: [{ itemType: 'stamina_pack', itemId: 'stamina_pack_small', quantity: 1 }], jumpTarget: { view: 'base', buildingId: 'energy_core' } },
-    { id: 'con_build_supply_workshop', category: 'construction', tier: 2, title: '建造战术补给工坊', description: '通关 6 关后建造「战术补给工坊」，可限量制造局内道具与超频模块。', eventType: 'build_or_upgrade', target: 1, targetBuildingId: 'supply_workshop', targetBuildingLevel: 1, rewardCores: 220, rewardItems: [{ itemType: 'booster', itemId: 'booster_overclock', quantity: 1 }], jumpTarget: { view: 'base', buildingId: 'supply_workshop' } },
+    { id: 'con_upgrade_energy_core_2', category: 'construction', tier: 1, title: '扩容中央能源核心', description: '收集粗制晶矿簇与基础能源电池，将中央能源核心升至 2 级。', eventType: 'build_or_upgrade', target: 2, targetBuildingId: 'energy_core', targetBuildingLevel: 2, rewardCores: 200, rewardItems: [{ itemType: 'stamina_pack', itemId: 'stamina_pack_small', quantity: 1 }, { itemType: 'material', itemId: 'mat_circuit_common', quantity: 2 }], jumpTarget: { view: 'base', buildingId: 'energy_core' } },
+
+    // Tier 2：超频 / 回溯 / 精良材料（工坊 Lv.2 解锁并奖励磁吸核心）
+    { id: 'con_build_supply_workshop', category: 'construction', tier: 2, title: '建造战术补给工坊', description: '通关 6 关后建造「战术补给工坊」，可限量制造超频与回溯。', eventType: 'build_or_upgrade', target: 1, targetBuildingId: 'supply_workshop', targetBuildingLevel: 1, rewardCores: 220, rewardItems: [{ itemType: 'booster', itemId: 'booster_overclock', quantity: 1 }], jumpTarget: { view: 'base', buildingId: 'supply_workshop' } },
     { id: 'con_build_comms_tower', category: 'construction', tier: 2, title: '建造星际通讯塔', description: '通关 10 关后建造「星际通讯塔」，扩展每日委托槽位并提升奖励。', eventType: 'build_or_upgrade', target: 1, targetBuildingId: 'comms_tower', targetBuildingLevel: 1, rewardCores: 260, rewardItems: [{ itemType: 'stamina_pack', itemId: 'stamina_pack_medium', quantity: 1 }], jumpTarget: { view: 'base', buildingId: 'comms_tower' } },
-    { id: 'con_clear_20', category: 'construction', tier: 2, title: '征服星际矿场', description: '累计通关 20 个星域关卡，解锁无尽裂隙模式。', eventType: 'clear_level', target: 20, rewardCores: 280, rewardItems: [{ itemType: 'booster', itemId: 'booster_overclock', quantity: 1 }, { itemType: 'prop', itemId: 'magnet', quantity: 1 }], jumpTarget: { view: 'select', sceneId: 'star_mine', level: 20 } },
-    { id: 'con_upgrade_research_lab_2', category: 'construction', tier: 2, title: '升级能源研究站', description: '将能源研究站升至 2 级，解锁稀有材料合成。', eventType: 'build_or_upgrade', target: 2, targetBuildingId: 'research_lab', targetBuildingLevel: 2, rewardCores: 320, rewardItems: [{ itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 1 }, { itemType: 'prop', itemId: 'shuffle', quantity: 1 }], jumpTarget: { view: 'base', buildingId: 'research_lab' } },
-    { id: 'con_upgrade_workshop_2', category: 'construction', tier: 2, title: '扩建战术补给工坊', description: '将战术补给工坊升至 2 级，解锁扩容坞位制造。', eventType: 'build_or_upgrade', target: 2, targetBuildingId: 'supply_workshop', targetBuildingLevel: 2, rewardCores: 360, rewardItems: [{ itemType: 'prop', itemId: 'extra_slot', quantity: 1 }, { itemType: 'booster', itemId: 'booster_overclock', quantity: 1 }], jumpTarget: { view: 'base', buildingId: 'supply_workshop' } },
+    { id: 'con_clear_20', category: 'construction', tier: 2, title: '征服星际矿场', description: '累计通关 20 个星域关卡，解锁无尽裂隙模式。', eventType: 'clear_level', target: 20, rewardCores: 280, rewardItems: [{ itemType: 'booster', itemId: 'booster_overclock', quantity: 1 }, { itemType: 'prop', itemId: 'undo', quantity: 1 }], jumpTarget: { view: 'select', sceneId: 'star_mine', level: 20 } },
+    { id: 'con_upgrade_research_lab_2', category: 'construction', tier: 2, title: '升级能源研究站', description: '将能源研究站升至 2 级，解锁精良→稀有合成。', eventType: 'build_or_upgrade', target: 2, targetBuildingId: 'research_lab', targetBuildingLevel: 2, rewardCores: 320, rewardItems: [{ itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 1 }, { itemType: 'prop', itemId: 'undo', quantity: 1 }], jumpTarget: { view: 'base', buildingId: 'research_lab' } },
+    { id: 'con_upgrade_workshop_2', category: 'construction', tier: 2, title: '扩建战术补给工坊', description: '将战术补给工坊升至 2 级，解锁磁吸核心制造。', eventType: 'build_or_upgrade', target: 2, targetBuildingId: 'supply_workshop', targetBuildingLevel: 2, rewardCores: 360, rewardItems: [{ itemType: 'prop', itemId: 'magnet', quantity: 1 }, { itemType: 'booster', itemId: 'booster_overclock', quantity: 1 }], jumpTarget: { view: 'base', buildingId: 'supply_workshop' } },
     { id: 'con_upgrade_energy_core_3', category: 'construction', tier: 2, title: '三级能源中枢', description: '将中央能源核心升至 3 级，能量上限提升至 40。', eventType: 'build_or_upgrade', target: 3, targetBuildingId: 'energy_core', targetBuildingLevel: 3, rewardCores: 400, rewardItems: [{ itemType: 'stamina_pack', itemId: 'stamina_pack_medium', quantity: 1 }], jumpTarget: { view: 'base', buildingId: 'energy_core' } },
+
+    // Tier 3：精良/稀有材料 + 磁吸/扩容坞位
     { id: 'con_clear_40', category: 'construction', tier: 3, title: '进军星环天区', description: '累计通关 40 个星域关卡。', eventType: 'clear_level', target: 40, rewardCores: 450, rewardItems: [{ itemType: 'material', itemId: 'mat_crystal_uncommon', quantity: 2 }, { itemType: 'booster', itemId: 'booster_overclock', quantity: 1 }], jumpTarget: { view: 'select', sceneId: 'cyber_city', level: 21 } },
-    { id: 'con_upgrade_comms_tower_3', category: 'construction', tier: 3, title: '升级星际通讯塔', description: '将星际通讯塔升至 3 级，每日晶核奖励提升至 ×1.2。', eventType: 'build_or_upgrade', target: 3, targetBuildingId: 'comms_tower', targetBuildingLevel: 3, rewardCores: 480, rewardItems: [{ itemType: 'stamina_pack', itemId: 'stamina_pack_medium', quantity: 1 }, { itemType: 'prop', itemId: 'undo', quantity: 2 }], jumpTarget: { view: 'base', buildingId: 'comms_tower' } },
-    { id: 'con_clear_60', category: 'construction', tier: 3, title: '深入深空实验室', description: '累计通关 60 个星域关卡。', eventType: 'clear_level', target: 60, rewardCores: 560, rewardItems: [{ itemType: 'material', itemId: 'mat_energy_rare', quantity: 1 }, { itemType: 'prop', itemId: 'magnet', quantity: 2 }], jumpTarget: { view: 'select', sceneId: 'deep_lab', level: 41 } },
-    { id: 'con_clear_80', category: 'construction', tier: 3, title: '攻克星际要塞', description: '累计通关 80 个星域关卡。', eventType: 'clear_level', target: 80, rewardCores: 660, rewardItems: [{ itemType: 'material', itemId: 'mat_mech_rare', quantity: 1 }, { itemType: 'booster', itemId: 'booster_overclock', quantity: 2 }], jumpTarget: { view: 'select', sceneId: 'star_fortress', level: 61 } },
-    { id: 'con_upgrade_energy_core_5', category: 'construction', tier: 4, title: '满载能源核心', description: '将中央能源核心升至满级 5 级，能量上限达 50。', eventType: 'build_or_upgrade', target: 5, targetBuildingId: 'energy_core', targetBuildingLevel: 5, rewardCores: 750, rewardItems: [{ itemType: 'stamina_pack', itemId: 'stamina_pack_medium', quantity: 2 }, { itemType: 'material', itemId: 'mat_crystal_rare', quantity: 1 }], jumpTarget: { view: 'base', buildingId: 'energy_core' } },
-    { id: 'con_clear_120', category: 'construction', tier: 4, title: '远征深空星域', description: '累计通关 120 个星域关卡。', eventType: 'clear_level', target: 120, rewardCores: 800, rewardItems: [{ itemType: 'booster', itemId: 'booster_overclock', quantity: 2 }, { itemType: 'prop', itemId: 'extra_slot', quantity: 2 }], jumpTarget: { view: 'starmap' } },
+    { id: 'con_upgrade_comms_tower_3', category: 'construction', tier: 3, title: '升级星际通讯塔', description: '将星际通讯塔升至 3 级，每日晶核奖励提升至 ×1.2。', eventType: 'build_or_upgrade', target: 3, targetBuildingId: 'comms_tower', targetBuildingLevel: 3, rewardCores: 480, rewardItems: [{ itemType: 'material', itemId: 'mat_circuit_uncommon', quantity: 1 }, { itemType: 'prop', itemId: 'undo', quantity: 2 }], jumpTarget: { view: 'base', buildingId: 'comms_tower' } },
+    { id: 'con_clear_60', category: 'construction', tier: 3, title: '深入深空实验室', description: '累计通关 60 个星域关卡。', eventType: 'clear_level', target: 60, rewardCores: 560, rewardItems: [{ itemType: 'material', itemId: 'mat_energy_rare', quantity: 1 }, { itemType: 'prop', itemId: 'magnet', quantity: 1 }], jumpTarget: { view: 'select', sceneId: 'deep_lab', level: 41 } },
+    { id: 'con_clear_80', category: 'construction', tier: 3, title: '攻克星际要塞', description: '累计通关 80 个星域关卡。', eventType: 'clear_level', target: 80, rewardCores: 660, rewardItems: [{ itemType: 'material', itemId: 'mat_mech_rare', quantity: 1 }, { itemType: 'prop', itemId: 'extra_slot', quantity: 1 }], jumpTarget: { view: 'select', sceneId: 'star_fortress', level: 61 } },
+
+    // Tier 4：稀有材料 + 扩容坞位 / 重排信标
+    { id: 'con_upgrade_energy_core_5', category: 'construction', tier: 4, title: '满载能源核心', description: '将中央能源核心升至满级 5 级，能量上限达 50。', eventType: 'build_or_upgrade', target: 5, targetBuildingId: 'energy_core', targetBuildingLevel: 5, rewardCores: 750, rewardItems: [{ itemType: 'stamina_pack', itemId: 'stamina_pack_medium', quantity: 2 }, { itemType: 'material', itemId: 'mat_crystal_rare', quantity: 1 }, { itemType: 'prop', itemId: 'extra_slot', quantity: 1 }], jumpTarget: { view: 'base', buildingId: 'energy_core' } },
+    { id: 'con_clear_120', category: 'construction', tier: 4, title: '远征深空星域', description: '累计通关 120 个星域关卡。', eventType: 'clear_level', target: 120, rewardCores: 800, rewardItems: [{ itemType: 'material', itemId: 'mat_circuit_rare', quantity: 1 }, { itemType: 'prop', itemId: 'shuffle', quantity: 1 }], jumpTarget: { view: 'starmap' } },
 ];
 
 const DAILY_MISSION_POOL: MissionTemplate[] = [
+    // Tier 1：仅晶核 / 小能量包 / 普通材料
     { id: 'daily_clear_2', category: 'daily', tier: 1, title: '日常巡航闯关', description: '今日成功通关任意 2 个星域关卡。', eventType: 'clear_level', target: 2, rewardCores: 80, rewardItems: [{ itemType: 'material', itemId: 'mat_crystal_common', quantity: 1 }], jumpTarget: { view: 'starmap' } },
     { id: 'daily_earn_cores_100', category: 'daily', tier: 1, title: '收集晶核资源', description: '今日累计获取 100 晶核。', eventType: 'earn_cores', target: 100, rewardCores: 70, rewardItems: [{ itemType: 'stamina_pack', itemId: 'stamina_pack_small', quantity: 1 }], jumpTarget: { view: 'starmap' } },
     { id: 'daily_claim_prod', category: 'daily', tier: 1, title: '基地产出巡检', description: '前往基地领取 1 次中央能源核心离线产出。', eventType: 'claim_base_prod', target: 1, rewardCores: 60, jumpTarget: { view: 'base', buildingId: 'energy_core' } },
-    { id: 'daily_collect_energy_common', category: 'daily', tier: 1, title: '回收能源电池', description: '在星际矿场第 6、8 关获取 1 个基础能源电池。', eventType: 'collect_material', target: 1, targetMaterialId: 'mat_energy_common', requiredMinClearedLevels: 5, requiredSceneId: 'star_mine', rewardCores: 95, rewardItems: [{ itemType: 'material', itemId: 'mat_mech_common', quantity: 1 }], jumpTarget: { view: 'select', sceneId: 'star_mine', level: 6 } },
-    { id: 'daily_collect_mech_common', category: 'daily', tier: 1, title: '补给合金齿轮', description: '在星际矿场第 5、11、15 关获取 1 个合金齿轮组。', eventType: 'collect_material', target: 1, targetMaterialId: 'mat_mech_common', requiredMinClearedLevels: 4, requiredSceneId: 'star_mine', rewardCores: 95, rewardItems: [{ itemType: 'material', itemId: 'mat_energy_common', quantity: 1 }], jumpTarget: { view: 'select', sceneId: 'star_mine', level: 5 } },
+    { id: 'daily_collect_energy_common', category: 'daily', tier: 1, title: '回收能源电池', description: '通关任意主线关卡收集 1 个基础能源电池。', eventType: 'collect_material', target: 1, targetMaterialId: 'mat_energy_common', requiredMinClearedLevels: 2, requiredSceneId: 'star_mine', rewardCores: 90, rewardItems: [{ itemType: 'material', itemId: 'mat_mech_common', quantity: 1 }], jumpTarget: { view: 'starmap' } },
+    { id: 'daily_collect_mech_common', category: 'daily', tier: 1, title: '补给合金齿轮', description: '通关任意主线关卡收集 1 个合金齿轮组。', eventType: 'collect_material', target: 1, targetMaterialId: 'mat_mech_common', requiredMinClearedLevels: 2, requiredSceneId: 'star_mine', rewardCores: 90, rewardItems: [{ itemType: 'material', itemId: 'mat_energy_common', quantity: 1 }], jumpTarget: { view: 'starmap' } },
+    { id: 'daily_collect_circuit_common', category: 'daily', tier: 1, title: '采集基础电路板', description: '通关任意主线关卡收集 1 个基础电路板。', eventType: 'collect_material', target: 1, targetMaterialId: 'mat_circuit_common', requiredMinClearedLevels: 3, requiredSceneId: 'star_mine', rewardCores: 95, rewardItems: [{ itemType: 'stamina_pack', itemId: 'stamina_pack_small', quantity: 1 }], jumpTarget: { view: 'starmap' } },
+
+    // Tier 2：小能量包 / 超频 / 回溯 / 精良材料
     { id: 'daily_craft_1', category: 'daily', tier: 2, title: '工坊加工委托', description: '在能源研究站或战术补给工坊完成 1 次加工/制造。', eventType: 'craft_item', target: 1, requiredBuildingId: 'research_lab', rewardCores: 120, rewardItems: [{ itemType: 'booster', itemId: 'booster_overclock', quantity: 1 }], jumpTarget: { view: 'base', buildingId: 'research_lab' } },
-    { id: 'daily_clear_4_mid', category: 'daily', tier: 2, title: '深度星域推进', description: '今日成功通关任意 4 个星域关卡。', eventType: 'clear_level', target: 4, requiredMinClearedLevels: 15, rewardCores: 140, rewardItems: [{ itemType: 'stamina_pack', itemId: 'stamina_pack_small', quantity: 1 }], jumpTarget: { view: 'starmap' } },
+    { id: 'daily_use_overclock', category: 'daily', tier: 2, title: '极速超频调度', description: '今日在局内激活 1 次「超频」模块。', eventType: 'use_overclock', target: 1, requiredBuildingId: 'supply_workshop', rewardCores: 125, rewardItems: [{ itemType: 'stamina_pack', itemId: 'stamina_pack_small', quantity: 1 }], jumpTarget: { view: 'starmap' } },
+    { id: 'daily_clear_4_mid', category: 'daily', tier: 2, title: '深度星域推进', description: '今日成功通关任意 4 个星域关卡。', eventType: 'clear_level', target: 4, requiredMinClearedLevels: 15, rewardCores: 140, rewardItems: [{ itemType: 'prop', itemId: 'undo', quantity: 1 }], jumpTarget: { view: 'starmap' } },
+    { id: 'daily_collect_uncommon', category: 'daily', tier: 2, title: '采集精良材料', description: '今日通关获取任意 1 个精良品质材料。', eventType: 'collect_material', targetQuality: 'uncommon', target: 1, requiredMinClearedLevels: 18, rewardCores: 150, rewardItems: [{ itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 1 }], jumpTarget: { view: 'select', sceneId: 'cyber_city', level: 25 } },
+
+    // Tier 3：中能量包 / 精良材料 / 磁吸 / 扩容坞位（日常池不白送洗牌）
+    { id: 'daily_clear_6_high', category: 'daily', tier: 3, title: '星域强袭行动', description: '今日成功通关任意 6 个星域关卡。', eventType: 'clear_level', target: 6, requiredMinClearedLevels: 35, rewardCores: 190, rewardItems: [{ itemType: 'prop', itemId: 'magnet', quantity: 1 }], jumpTarget: { view: 'starmap' } },
+    { id: 'daily_collect_rare', category: 'daily', tier: 3, title: '回收稀有战略品', description: '今日通关攻坚关获取任意 1 个稀有品质材料。', eventType: 'collect_material', targetQuality: 'rare', target: 1, requiredMinClearedLevels: 45, rewardCores: 210, rewardItems: [{ itemType: 'stamina_pack', itemId: 'stamina_pack_medium', quantity: 1 }], jumpTarget: { view: 'select', sceneId: 'deep_lab', level: 50 } },
     { id: 'daily_endless_1', category: 'daily', tier: 3, title: '无尽裂隙试炼', description: '今日在无尽裂隙中通关任意 1 个裂隙关卡。', eventType: 'endless_clear', target: 1, requiredMinClearedLevels: ENDLESS_UNLOCK_LEVEL, requiredEndlessUnlocked: true, rewardCores: 180, rewardItems: [{ itemType: 'material', itemId: 'mat_crystal_uncommon', quantity: 1 }], jumpTarget: { view: 'endless' } },
     { id: 'daily_collect_rift_shard', category: 'daily', tier: 3, title: '裂隙星晶采集', description: '前往无尽裂隙收集 1 个裂隙星晶。', eventType: 'collect_material', target: 1, targetMaterialId: 'mat_rift_shard', requiredMinClearedLevels: ENDLESS_UNLOCK_LEVEL, requiredEndlessUnlocked: true, rewardCores: 220, rewardItems: [{ itemType: 'stamina_pack', itemId: 'stamina_pack_medium', quantity: 1 }], jumpTarget: { view: 'endless', materialId: 'mat_rift_shard' } },
-    { id: 'daily_collect_void_core', category: 'daily', tier: 3, title: '虚空碎片回收', description: '前往无尽裂隙收集 1 个虚空核心碎片。', eventType: 'collect_material', target: 1, targetMaterialId: 'mat_void_core', requiredMinClearedLevels: ENDLESS_UNLOCK_LEVEL, requiredEndlessUnlocked: true, rewardCores: 240, rewardItems: [{ itemType: 'booster', itemId: 'booster_overclock', quantity: 1 }], jumpTarget: { view: 'endless', materialId: 'mat_void_core' } },
-    { id: 'daily_collect_astral_essence', category: 'daily', tier: 3, title: '星渊暗质采样', description: '前往无尽裂隙收集 1 个星渊暗质。', eventType: 'collect_material', target: 1, targetMaterialId: 'mat_astral_essence', requiredMinClearedLevels: ENDLESS_UNLOCK_LEVEL, requiredEndlessUnlocked: true, rewardCores: 240, rewardItems: [{ itemType: 'prop', itemId: 'magnet', quantity: 1 }], jumpTarget: { view: 'endless', materialId: 'mat_astral_essence' } },
-    { id: 'daily_use_overclock', category: 'daily', tier: 2, title: '极速超频调度', description: '今日在局内激活 1 次「超频」模块。', eventType: 'use_overclock', target: 1, requiredBuildingId: 'supply_workshop', rewardCores: 125, rewardItems: [{ itemType: 'stamina_pack', itemId: 'stamina_pack_small', quantity: 1 }], jumpTarget: { view: 'starmap' } },
-    { id: 'daily_collect_uncommon', category: 'daily', tier: 2, title: '采集优秀材料', description: '今日通关获取任意 1 个优秀品质材料。', eventType: 'collect_material', targetQuality: 'uncommon', target: 1, requiredMinClearedLevels: 18, rewardCores: 150, rewardItems: [{ itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 1 }], jumpTarget: { view: 'select', sceneId: 'cyber_city', level: 24 } },
-    { id: 'daily_clear_6_high', category: 'daily', tier: 3, title: '星域强袭行动', description: '今日成功通关任意 6 个星域关卡。', eventType: 'clear_level', target: 6, requiredMinClearedLevels: 35, rewardCores: 190, rewardItems: [{ itemType: 'booster', itemId: 'booster_overclock', quantity: 1 }], jumpTarget: { view: 'starmap' } },
-    { id: 'daily_collect_rare', category: 'daily', tier: 3, title: '回收稀有战略品', description: '今日通关获取任意 1 个稀有品质材料。', eventType: 'collect_material', targetQuality: 'rare', target: 1, requiredMinClearedLevels: 45, rewardCores: 210, rewardItems: [{ itemType: 'stamina_pack', itemId: 'stamina_pack_medium', quantity: 1 }], jumpTarget: { view: 'select', sceneId: 'deep_lab', level: 50 } },
+    { id: 'daily_collect_void_core', category: 'daily', tier: 3, title: '虚空碎片回收', description: '前往无尽裂隙收集 1 个虚空核心碎片。', eventType: 'collect_material', target: 1, targetMaterialId: 'mat_void_core', requiredMinClearedLevels: ENDLESS_UNLOCK_LEVEL, requiredEndlessUnlocked: true, rewardCores: 240, rewardItems: [{ itemType: 'prop', itemId: 'magnet', quantity: 1 }], jumpTarget: { view: 'endless', materialId: 'mat_void_core' } },
+    { id: 'daily_collect_astral_essence', category: 'daily', tier: 3, title: '星渊暗质采样', description: '前往无尽裂隙收集 1 个星渊暗质。', eventType: 'collect_material', target: 1, targetMaterialId: 'mat_astral_essence', requiredMinClearedLevels: ENDLESS_UNLOCK_LEVEL, requiredEndlessUnlocked: true, rewardCores: 240, rewardItems: [{ itemType: 'prop', itemId: 'extra_slot', quantity: 1 }], jumpTarget: { view: 'endless', materialId: 'mat_astral_essence' } },
+    { id: 'daily_collect_genesis_relic', category: 'daily', tier: 3, title: '创世奇点探索', description: '前往无尽裂隙收集 1 个创世奇点印。', eventType: 'collect_material', target: 1, targetMaterialId: 'mat_genesis_relic', requiredMinClearedLevels: ENDLESS_UNLOCK_LEVEL, requiredEndlessUnlocked: true, rewardCores: 260, rewardItems: [{ itemType: 'prop', itemId: 'extra_slot', quantity: 1 }], jumpTarget: { view: 'endless', materialId: 'mat_genesis_relic' } },
 ];
 
 const DAILY_BONUS_TIERS = [
@@ -131,7 +149,7 @@ const DAILY_BONUS_TIERS = [
         minSceneIndex: 0,
         rewardCores: 100,
         fixedItems: [{ itemType: 'stamina_pack', itemId: 'stamina_pack_small', quantity: 1 }],
-        randomPool: ['prop:undo', 'prop:shuffle', 'prop:magnet', 'prop:extra_slot'],
+        randomPool: ['booster:booster_overclock', 'prop:undo', 'material:mat_energy_common', 'material:mat_circuit_common'],
     },
     {
         tier: 2,
@@ -141,17 +159,17 @@ const DAILY_BONUS_TIERS = [
             { itemType: 'stamina_pack', itemId: 'stamina_pack_small', quantity: 1 },
             { itemType: 'booster', itemId: 'booster_overclock', quantity: 1 },
         ],
-        randomPool: ['material:mat_energy_uncommon', 'material:mat_mech_uncommon', 'material:mat_crystal_uncommon'],
+        randomPool: ['material:mat_energy_uncommon', 'material:mat_mech_uncommon', 'material:mat_crystal_uncommon', 'material:mat_circuit_uncommon', 'prop:magnet'],
     },
     {
         tier: 3,
         minSceneIndex: 3,
-        rewardCores: 240,
+        rewardCores: 260,
         fixedItems: [
             { itemType: 'stamina_pack', itemId: 'stamina_pack_medium', quantity: 1 },
             { itemType: 'booster', itemId: 'booster_overclock', quantity: 1 },
         ],
-        randomPool: ['material:mat_energy_rare', 'material:mat_mech_rare', 'material:mat_crystal_rare'],
+        randomPool: ['material:mat_energy_rare', 'material:mat_mech_rare', 'material:mat_crystal_rare', 'material:mat_circuit_rare', 'prop:extra_slot', 'prop:shuffle'],
     },
 ];
 
@@ -822,7 +840,7 @@ export class LocalGameEngine {
                 return {
                     materialId: d.materialId,
                     name: mat?.name || d.materialId,
-                    quality: mat?.quality || 'epic',
+                    quality: mat?.quality || 'legendary',
                     isSpecial: Boolean(d.isSpecial),
                     baseChance: d.baseChance,
                     missCount,
@@ -1064,6 +1082,10 @@ export class LocalGameEngine {
                 staminaPacks: V2_STAMINA_PACKS,
                 boosters: V2_BOOSTERS,
                 adRules: V2_AD_RULES,
+                dailyBonusTiers: DAILY_BONUS_TIERS,
+                commonPoolPityKey: COMMON_POOL_PITY_KEY,
+                commonPoolPityCurve: COMMON_POOL_PITY_CURVE,
+                sceneCommonBias: SCENE_COMMON_BIAS,
             };
         }
 
@@ -1329,13 +1351,63 @@ export class LocalGameEngine {
                     );
                 }
 
+                // 1) 普通材料通用底池（所有主线关共享全局保底 0:pool_common；命中后按星域偏向抽取 1 种）
+                const commonMats = getCommonMaterials();
+                if (commonMats.length > 0) {
+                    const poolPityKey = `0:${COMMON_POOL_PITY_KEY}`;
+                    const poolMiss = doc.dropPities[poolPityKey] || 0;
+                    const poolCurve = COMMON_POOL_PITY_CURVE;
+                    const poolBase = poolCurve[Math.min(poolMiss, poolCurve.length - 1)];
+                    const poolEff = Math.min(1, poolBase + dropBonus);
+                    if (this.rngFn() < poolEff) {
+                        const biasCat = SCENE_COMMON_BIAS[sc.id];
+                        const weights = commonMats.map((m) => (m.category === biasCat ? 0.4 : 0.2));
+                        const totalW = weights.reduce((a, b) => a + b, 0);
+                        let pick = this.rngFn() * totalW;
+                        let picked = commonMats[commonMats.length - 1];
+                        for (let i = 0; i < commonMats.length; i++) {
+                            pick -= weights[i];
+                            if (pick <= 0) {
+                                picked = commonMats[i];
+                                break;
+                            }
+                        }
+                        this.addInvQty(doc, 'material', picked.id, 1);
+                        materialsDropped.push({ materialId: picked.id, name: picked.name, quantity: 1 });
+                        doc.dropPities[poolPityKey] = 0;
+                        pityUpdates.push({
+                            materialId: COMMON_POOL_PITY_KEY,
+                            name: '普通材料',
+                            missCount: 0,
+                            nextChance: poolCurve[0],
+                            guaranteedIn: poolCurve.length,
+                        });
+                        claimableMissions.push(
+                            ...this.advanceMissions(doc, { type: 'collect_material', amount: 1, materialId: picked.id }, now)
+                        );
+                    } else {
+                        const nextMiss = poolMiss + 1;
+                        doc.dropPities[poolPityKey] = nextMiss;
+                        const nextChance = poolCurve[Math.min(nextMiss, poolCurve.length - 1)];
+                        pityUpdates.push({
+                            materialId: COMMON_POOL_PITY_KEY,
+                            name: '普通材料',
+                            missCount: nextMiss,
+                            nextChance,
+                            guaranteedIn: Math.max(1, poolCurve.length - nextMiss),
+                        });
+                    }
+                }
+
+                // 2) 指定常规关精良材料 / 攻坚关稀有材料（全局材料保底 0:<matId>，5~10 星域额外掉率加成）
                 const dropDefs = getLevelDropMaterials(session.levelOrWave);
                 for (const mat of dropDefs) {
-                    const pityKey = `${session.levelOrWave}:${mat.id}`;
+                    const pityKey = `0:${mat.id}`;
                     const missCount = doc.dropPities[pityKey] || 0;
                     const curve = mat.pityCurve;
+                    const tierBonus = sc.index >= 4 ? (mat.quality === 'rare' ? 0.1 : 0.05) : 0;
                     const baseChance = curve[Math.min(missCount, curve.length - 1)];
-                    const effChance = Math.min(1, baseChance + dropBonus);
+                    const effChance = Math.min(1, baseChance + tierBonus + dropBonus);
                     if (this.rngFn() < effChance) {
                         this.addInvQty(doc, 'material', mat.id, 1);
                         materialsDropped.push({ materialId: mat.id, name: mat.name, quantity: 1 });
@@ -1344,7 +1416,7 @@ export class LocalGameEngine {
                             materialId: mat.id,
                             name: mat.name,
                             missCount: 0,
-                            nextChance: curve[0],
+                            nextChance: Math.min(1, curve[0] + tierBonus),
                             guaranteedIn: curve.length,
                         });
                         claimableMissions.push(
@@ -1353,7 +1425,7 @@ export class LocalGameEngine {
                     } else {
                         const nextMiss = missCount + 1;
                         doc.dropPities[pityKey] = nextMiss;
-                        const nextChance = curve[Math.min(nextMiss, curve.length - 1)];
+                        const nextChance = Math.min(1, curve[Math.min(nextMiss, curve.length - 1)] + tierBonus);
                         pityUpdates.push({
                             materialId: mat.id,
                             name: mat.name,

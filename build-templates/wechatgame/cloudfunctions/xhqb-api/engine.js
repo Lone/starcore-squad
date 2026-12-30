@@ -15,6 +15,9 @@ const {
   SPEEDUP_CORES_PER_MINUTE,
   OVERCLOCK_CORE_MULTIPLIER,
   OVERCLOCK_DROP_BONUS,
+  COMMON_POOL_PITY_KEY,
+  COMMON_POOL_PITY_CURVE,
+  SCENE_COMMON_BIAS,
   SCENES,
   MATERIALS,
   ENDLESS_TIER_CONFIGS,
@@ -31,6 +34,7 @@ const {
   MISSION_MAP,
   getSceneForLevel,
   getSceneById,
+  getCommonMaterials,
   getLevelDropMaterials,
   getPublicConfigSummary,
 } = require('./config');
@@ -227,7 +231,7 @@ function formatEndlessGroupPayload(doc, now, rng) {
       return {
         materialId: d.materialId,
         name: mat?.name || d.materialId,
-        quality: mat?.quality || 'epic',
+        quality: mat?.quality || 'legendary',
         isSpecial: Boolean(d.isSpecial),
         baseChance: d.baseChance,
         missCount,
@@ -1065,23 +1069,59 @@ async function dispatch(action, rawPayload, ctx) {
           doc.account.currentLevel = Math.min(TOTAL_CAMPAIGN_LEVELS, Math.max(doc.account.currentLevel, session.levelOrWave + 1));
         }
 
+        // 1) 普通材料通用底池（所有主线关共享全局保底 0:pool_common；命中后按星域偏向抽取 1 种）
+        const commonMats = getCommonMaterials();
+        if (commonMats.length > 0) {
+          const poolPityKey = `0:${COMMON_POOL_PITY_KEY}`;
+          const poolMiss = doc.dropPities[poolPityKey] || 0;
+          const poolCurve = COMMON_POOL_PITY_CURVE;
+          const poolBase = poolCurve[Math.min(poolMiss, poolCurve.length - 1)];
+          const poolEff = Math.min(1, poolBase + dropBonus);
+          if (rng() < poolEff) {
+            const biasCat = SCENE_COMMON_BIAS[sc.id];
+            const weights = commonMats.map((m) => (m.category === biasCat ? 0.4 : 0.2));
+            const totalW = weights.reduce((a, b) => a + b, 0);
+            let pick = rng() * totalW;
+            let picked = commonMats[commonMats.length - 1];
+            for (let i = 0; i < commonMats.length; i++) {
+              pick -= weights[i];
+              if (pick <= 0) {
+                picked = commonMats[i];
+                break;
+              }
+            }
+            addInvQty(doc, 'material', picked.id, 1);
+            materialsDropped.push({ materialId: picked.id, name: picked.name, quantity: 1 });
+            doc.dropPities[poolPityKey] = 0;
+            pityUpdates.push({ materialId: COMMON_POOL_PITY_KEY, name: '普通材料', missCount: 0, nextChance: poolCurve[0], guaranteedIn: poolCurve.length });
+            claimableMissions.push(...advanceMissions(doc, { type: 'collect_material', amount: 1, materialId: picked.id }, now));
+          } else {
+            const nextMiss = poolMiss + 1;
+            doc.dropPities[poolPityKey] = nextMiss;
+            const nextChance = poolCurve[Math.min(nextMiss, poolCurve.length - 1)];
+            pityUpdates.push({ materialId: COMMON_POOL_PITY_KEY, name: '普通材料', missCount: nextMiss, nextChance, guaranteedIn: Math.max(1, poolCurve.length - nextMiss) });
+          }
+        }
+
+        // 2) 指定常规关精良材料 / 攻坚关稀有材料（全局材料保底 0:<matId>，5~10 星域额外掉率加成）
         const dropDefs = getLevelDropMaterials(session.levelOrWave);
         for (const mat of dropDefs) {
-          const pityKey = `${session.levelOrWave}:${mat.id}`;
+          const pityKey = `0:${mat.id}`;
           const missCount = doc.dropPities[pityKey] || 0;
           const curve = mat.pityCurve;
+          const tierBonus = sc.index >= 4 ? (mat.quality === 'rare' ? 0.1 : 0.05) : 0;
           const baseChance = curve[Math.min(missCount, curve.length - 1)];
-          const effChance = Math.min(1, baseChance + dropBonus);
+          const effChance = Math.min(1, baseChance + tierBonus + dropBonus);
           if (rng() < effChance) {
             addInvQty(doc, 'material', mat.id, 1);
             materialsDropped.push({ materialId: mat.id, name: mat.name, quantity: 1 });
             doc.dropPities[pityKey] = 0;
-            pityUpdates.push({ materialId: mat.id, name: mat.name, missCount: 0, nextChance: curve[0], guaranteedIn: curve.length });
+            pityUpdates.push({ materialId: mat.id, name: mat.name, missCount: 0, nextChance: Math.min(1, curve[0] + tierBonus), guaranteedIn: curve.length });
             claimableMissions.push(...advanceMissions(doc, { type: 'collect_material', amount: 1, materialId: mat.id }, now));
           } else {
             const nextMiss = missCount + 1;
             doc.dropPities[pityKey] = nextMiss;
-            const nextChance = curve[Math.min(nextMiss, curve.length - 1)];
+            const nextChance = Math.min(1, curve[Math.min(nextMiss, curve.length - 1)] + tierBonus);
             pityUpdates.push({ materialId: mat.id, name: mat.name, missCount: nextMiss, nextChance, guaranteedIn: Math.max(1, curve.length - nextMiss) });
           }
         }

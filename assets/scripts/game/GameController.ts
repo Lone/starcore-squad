@@ -28,6 +28,7 @@ import { BundleLoader } from '../core/BundleLoader';
 import {
     getNextOverclockSpeed,
     getSpeedIconKey,
+    resolveHomeVerticalLayout,
     resolveLockedSlotBadgeState,
     resolvePropBadgeState,
 } from '../core/GameplayHudHelper';
@@ -43,6 +44,7 @@ import {
     getMaterialDef,
     getQualityColor,
     getQualityLabel,
+    getSceneTargetedMaterials,
     V2_BOOSTERS,
     V2_BUILDINGS,
     V2_MATERIALS,
@@ -50,6 +52,7 @@ import {
     V2_STAMINA_RULES,
     type StaminaPackId,
 } from '../data/V2Config';
+import { createMaterialIconNode } from '../ui/MaterialIconView';
 import {
     ENDLESS_UNLOCK_LEVEL,
     getPartRepairLore,
@@ -320,8 +323,10 @@ export class GameController extends Component {
     protected onLoad(): void {
         view.setDesignResolutionSize(DESIGN_WIDTH, DESIGN_HEIGHT, ResolutionPolicy.FIXED_WIDTH);
         const vis = view.getVisibleSize();
-        this.fullWidth = Math.max(DESIGN_WIDTH, Math.ceil(vis.width));
-        this.fullHeight = Math.max(DESIGN_HEIGHT, Math.ceil(vis.height));
+        const visW = Math.floor(vis.width);
+        const visH = Math.floor(vis.height);
+        this.fullWidth = visW > 0 ? Math.max(DESIGN_WIDTH, visW) : DESIGN_WIDTH;
+        this.fullHeight = visH > 0 ? Math.max(960, visH) : DESIGN_HEIGHT;
 
         Platform.share.enableShareMenu();
         const insets = Platform.system.getSafeAreaInsets(this.fullWidth, this.fullHeight);
@@ -1029,23 +1034,21 @@ export class GameController extends Component {
             });
         }
 
-        // 计算垂直布局（兼容 9:16、20:9 长屏与较矮屏）
+        // 计算垂直布局（兼容超矮屏、VOL-AL00 短宽屏、16:9 与 20:9 长屏；高度不足时优先压缩中央机器人舞台以保障底部 Tab 完整展示）
         const topSafe = Math.max(UITokens.safeArea.topMin, this.safeTop);
         const homeSafeBottom = Math.max(UITokens.safeArea.bottomMin, this.safeBottom);
-        const titleY = Math.min(capsuleBarY - 140, this.fullHeight / 2 - topSafe - 132);
-        const sloganY = titleY - 112;
-
-        const navContentH = 104;
-        const navArchH = 140;
-        const navTopY = -this.fullHeight / 2 + homeSafeBottom + navContentH;
+        const homeLayout = resolveHomeVerticalLayout({
+            fullHeight: this.fullHeight,
+            capsuleBarY,
+            topSafe,
+            homeSafeBottom,
+        });
+        const { titleY, sloganY, navContentH, navArchH, endlessY, playY, hintY } = homeLayout;
         const endlessW = 476;
         const endlessH = 113;
         const playW = 488;
         const playH = 142;
         const hintH = 52;
-        const endlessY = navTopY + Math.round(endlessH / 2) + 38;
-        const playY = endlessY + Math.round(endlessH / 2 + playH / 2) + 8;
-        const hintY = playY + Math.round(playH / 2 + hintH / 2) + 8;
 
         // 主标题 Logo（优先显示 3D title_logo.png，未加载前文字兜底）
         this.homeTitleFallbackNode = createUINode('HomeTitleFallback', this.homeLayer, 560, 120);
@@ -1076,12 +1079,9 @@ export class GameController extends Component {
         sloganLbl.shadowOffset = new Vec2(0, -1.5);
         sloganLbl.shadowBlur = 2;
 
-        // 中央主角 + 紧凑机械圆台舞台（纯展示不可点击，按上下可用空间等比缩放）
-        const stageTop = sloganY - 22;
-        const stageBottom = hintY + hintH / 2 + 4;
-        const availStageH = Math.max(200, stageTop - stageBottom);
-        this.homeMascotBaseY = Math.round((stageTop + stageBottom) / 2);
-        this.homeMascotStageBaseScale = Math.min(1, availStageH / 410);
+        // 中央主角 + 紧凑机械圆台舞台（纯展示不可点击，按上下可用空间等比缩放，矮屏优先压缩自身保障底部 Tab）
+        this.homeMascotBaseY = homeLayout.mascotBaseY;
+        this.homeMascotStageBaseScale = homeLayout.mascotScale;
 
         this.homeMascotStageNode = createUINode('HomeMascotStage', this.homeLayer, 500, 468);
         this.homeMascotStageNode.setPosition(0, this.homeMascotBaseY);
@@ -1680,16 +1680,25 @@ export class GameController extends Component {
         items.forEach((item, idx) => {
             const row = createUINode(`BaseReqItem_${item.key}`, listParent, rowW, rowH);
             row.setPosition(0, -idx * (rowH + rowGap) - rowH / 2);
+            const matId = item.key.startsWith('mat_') ? item.key.slice(4) : '';
+            const hasMatIcon = Boolean(matId && getMaterialDef(matId));
+            const iconOffset = hasMatIcon ? 56 : 0;
 
             if (item.met) {
                 drawRoundRect(row, rowW, rowH, 14, '#0F2438DD', '#34D399', 1.2);
-                const tLbl = createLabel(`Title_${idx}`, row, `✓ ${item.title}`, 20, '#6EE7B7', true, rowW - 140, 28);
+                if (hasMatIcon) {
+                    createMaterialIconNode(`ReqIcon_${idx}`, row, matId, 44, {
+                        quality: getMaterialDef(matId)?.quality,
+                        frameRadius: 10,
+                    }).setPosition(-rowW / 2 + 34, 0);
+                }
+                const tLbl = createLabel(`Title_${idx}`, row, `✓ ${item.title}`, 20, '#6EE7B7', true, rowW - 140 - iconOffset, 28);
                 tLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
-                tLbl.node.setPosition(-54, 18);
+                tLbl.node.setPosition(-54 + iconOffset / 2, 18);
 
-                const dLbl = createLabel(`Detail_${idx}`, row, item.detail, 16, '#94A3B8', false, rowW - 140, 38, true);
+                const dLbl = createLabel(`Detail_${idx}`, row, item.detail, 16, '#94A3B8', false, rowW - 140 - iconOffset, 38, true);
                 dLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
-                dLbl.node.setPosition(-54, -18);
+                dLbl.node.setPosition(-54 + iconOffset / 2, -18);
 
                 const badge = createUINode(`Badge_${idx}`, row, 88, 34);
                 badge.setPosition(rowW / 2 - 62, 0);
@@ -1697,10 +1706,16 @@ export class GameController extends Component {
                 createLabel(`BadgeTxt_${idx}`, badge, '已满足', 16, '#6EE7B7', true, 80, 26);
             } else {
                 const hasAction = Boolean(item.action);
-                const textW = hasAction ? rowW - 182 : rowW - 40;
-                const textCenterX = hasAction ? -70 : 0;
+                const textW = (hasAction ? rowW - 182 : rowW - 40) - iconOffset;
+                const textCenterX = (hasAction ? -70 : 0) + iconOffset / 2;
 
                 drawRoundRect(row, rowW, rowH, 14, '#1A1935F0', '#FB7185', 1.6);
+                if (hasMatIcon) {
+                    createMaterialIconNode(`ReqIcon_${idx}`, row, matId, 44, {
+                        quality: getMaterialDef(matId)?.quality,
+                        frameRadius: 10,
+                    }).setPosition(-rowW / 2 + 34, 0);
+                }
                 const tLbl = createLabel(`Title_${idx}`, row, `✗ ${item.title}`, 21, '#FDA4AF', true, textW, 28);
                 tLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
                 tLbl.node.setPosition(textCenterX, 20);
@@ -2225,27 +2240,33 @@ export class GameController extends Component {
         let rowY = listTopY - 46;
         for (const d of stage.drops) {
             const qCol = getQualityColor(d.quality);
-            const card = createUINode(`EDrop_${d.materialId}`, panel, 518, 56);
+            const card = createUINode(`EDrop_${d.materialId}`, panel, 518, 60);
             card.setPosition(0, rowY);
             drawRoundRect(
                 card,
                 518,
-                56,
+                60,
                 12,
                 d.isTaskTarget ? '#3B1D06F2' : '#0F1C3DF2',
                 d.isTaskTarget ? '#FDE047' : qCol,
                 d.isTaskTarget ? 2.2 : 1.5
             );
-            const nameTxt = `${getQualityLabel(d.quality)} · ${d.name}${d.isSpecial ? '（特殊）' : ''}`;
-            const nl = createLabel('DName', card, nameTxt, 18, qCol, true, 300, 28);
+            createMaterialIconNode(`EDropIcon_${d.materialId}`, card, d.materialId, 42, {
+                quality: d.quality,
+                showGlow: d.quality === 'legendary' || d.quality === 'epic',
+                frameRadius: 10,
+            }).setPosition(-226, 0);
+
+            const nameTxt = `${getQualityLabel(d.quality)} · ${d.name}${d.isSpecial ? '（传说）' : ''}`;
+            const nl = createLabel('DName', card, nameTxt, 17, qCol, true, 256, 28);
             nl.horizontalAlign = Label.HorizontalAlign.LEFT;
-            nl.node.setPosition(-96, 0);
+            nl.node.setPosition(-68, 0);
 
             if (d.isTaskTarget) {
-                const tb = createUINode('DTaskTag', card, 62, 24);
-                tb.setPosition(80, 0);
-                drawRoundRect(tb, 62, 24, 12, '#7C2D12', '#FDE047', 1.4);
-                createLabel('DTxt', tb, '任务', 14, '#FEF08A', true, 56, 20);
+                const tb = createUINode('DTaskTag', card, 56, 24);
+                tb.setPosition(84, 0);
+                drawRoundRect(tb, 56, 24, 12, '#7C2D12', '#FDE047', 1.4);
+                createLabel('DTxt', tb, '任务', 13, '#FEF08A', true, 50, 20);
             }
 
             const chancePct = Math.round(d.effectiveChance * 100);
@@ -2253,15 +2274,15 @@ export class GameController extends Component {
                 'DProb',
                 card,
                 `${chancePct}%（${d.guaranteedIn}次必出）`,
-                16,
+                15,
                 '#6EE7B7',
                 true,
-                156,
+                148,
                 28
             );
             pl.horizontalAlign = Label.HorizontalAlign.RIGHT;
-            pl.node.setPosition(170, 0);
-            rowY -= 64;
+            pl.node.setPosition(174, 0);
+            rowY -= 66;
         }
 
         const btnY = -panelH / 2 + 64;
@@ -3754,8 +3775,35 @@ export class GameController extends Component {
             40
         );
 
-        // 自适应高度 ScrollView + Mask 滚动像素画廊（支持任意屏高滑动查看全部 50 关）
-        const viewTop = tabY - 46;
+        // 本星域高阶掉落速览条
+        const sceneDrops = getSceneTargetedMaterials(this.selectedSceneId);
+        let viewTop = tabY - 46;
+        if (sceneDrops.length > 0) {
+            const stripY = tabY - 56;
+            const stripH = 42;
+            const strip = createUINode('SelectDropStrip', this.selectLayer, bannerW, stripH);
+            strip.setPosition(0, stripY);
+            drawRoundRect(strip, bannerW, stripH, 16, '#0B1636E2', '#38BDF8', 1.4);
+            const gap = 8;
+            const itemW = Math.floor((bannerW - 24 - (sceneDrops.length - 1) * gap) / sceneDrops.length);
+            const sx = -bannerW / 2 + 12 + itemW / 2;
+            sceneDrops.forEach((entry, idx) => {
+                const qCol = getQualityColor(entry.material.quality);
+                const chip = createUINode(`SDropChip_${entry.level}`, strip, itemW, 32);
+                chip.setPosition(sx + idx * (itemW + gap), 0);
+                drawRoundRect(chip, itemW, 32, 10, '#102046E6', qCol, 1.2);
+                createMaterialIconNode(`SDropIcon_${entry.level}`, chip, entry.material.id, 22, {
+                    quality: entry.material.quality,
+                    showFrame: false,
+                }).setPosition(-itemW / 2 + 16, 0);
+                const lbl = createLabel(`SDropTxt_${entry.level}`, chip, `第${entry.level}关`, 14, qCol, true, itemW - 30, 22);
+                lbl.horizontalAlign = Label.HorizontalAlign.LEFT;
+                lbl.node.setPosition(14, 0);
+            });
+            viewTop = stripY - 30;
+        }
+
+        // 自适应高度 ScrollView + Mask 滚动像素画廊（支持任意屏高滑动查看全部 20 关）
         const viewBottom = -this.fullHeight / 2 + this.safeBottom + 12;
         const viewW = 684;
         const viewH = Math.max(360, Math.floor(viewTop - viewBottom));
@@ -3842,6 +3890,17 @@ export class GameController extends Component {
 
             if (isBoss) {
                 createLabel(`LvBoss_${lv}`, cell, '守', 13, '#FDE047', true, 22, 18).node.setPosition(44, 41);
+            }
+
+            const lvDrops = getLevelDropMaterials(lv);
+            if (lvDrops.length > 0) {
+                const topDrop = lvDrops[0];
+                createMaterialIconNode(`LvDrop_${lv}`, cell, topDrop.id, 26, {
+                    quality: topDrop.quality,
+                    frameRadius: 13,
+                    borderWidth: 1.6,
+                    bgHex: '#0A1633F2',
+                }).setPosition(cellW / 2 - 16, isBoss ? 14 : 38);
             }
 
             if (unlocked) {
@@ -5409,7 +5468,7 @@ export class GameController extends Component {
                 const label = initialPanel?.getChildByName('WinEndlessDesc')?.getComponent(Label);
                 if (label && label.isValid) {
                     label.string = settle
-                        ? `成功回收「${ses.patternName}」\n奖励：+${settle.coresAwarded ?? 0} 晶核${settle.overclockApplied ? ' · 超频+20%' : ''}\n累计征服：${gs.save.endlessBestWave} 裂隙`
+                        ? `成功回收「${ses.patternName}」\n奖励：+${settle.coresAwarded ?? 0} 晶核${settle.overclockApplied ? ' · 超频掉率+20%' : ''}\n累计征服：${gs.save.endlessBestWave} 裂隙`
                         : `成功回收「${ses.patternName}」\n结算同步失败，请稍后刷新`;
                 }
                 return;
@@ -5440,14 +5499,14 @@ export class GameController extends Component {
         const coresAwarded = settle?.coresAwarded ?? 0;
         const firstClearBonus = settle?.firstClearBonus ?? 0;
         const drops: Array<{ name: string; quantity: number }> = settle?.materialsDropped ?? [];
-        const pityUpdates: Array<{ name: string; nextChance: number; guaranteedIn: number }> = settle?.pityUpdates ?? [];
+        const pityUpdates: Array<{ materialId?: string; name: string; nextChance: number; guaranteedIn: number }> = settle?.pityUpdates ?? [];
         const lines = [
-            `晶核奖励：+${coresAwarded}${firstClearBonus > 0 ? `（含首通 +${firstClearBonus}）` : ''}${settle?.overclockApplied ? ' · 超频+20%' : ''}`,
+            `晶核奖励：+${coresAwarded}${firstClearBonus > 0 ? `（含首通 +${firstClearBonus}）` : ''}${settle?.overclockApplied ? ' · 超频掉率+20%' : ''}`,
         ];
         if (drops.length > 0) {
             lines.push(`掉落材料：${drops.map((d) => `${d.name}×${d.quantity}`).join('、')}`);
         } else if (pityUpdates.length > 0) {
-            const p = pityUpdates[0];
+            const p = pityUpdates.find((it) => it.materialId && it.materialId !== 'pool_common') || pityUpdates[0];
             lines.push(`探测度提升：${p.name} 下次掉率 ${Math.round(p.nextChance * 100)}%（再探 ${p.guaranteedIn} 次必得）`);
         }
         if (!prevEndlessUnlocked && gs.isEndlessUnlocked()) {
@@ -5480,8 +5539,7 @@ export class GameController extends Component {
             );
 
             if (hasDrops) {
-                const pattern = getCampaignLevel(ses.endlessNodeConfig?.patternLevel ?? 1);
-                this.createVictoryThumbnail('WinEndlessThumb', panel, 138, pattern).setPosition(0, 174);
+                this.createDroppedMaterialCards('WinEndlessDropCards', panel, drops, 138);
             }
 
             const dropText = hasDrops
@@ -5492,7 +5550,7 @@ export class GameController extends Component {
                 panel,
                 settlePending
                     ? `成功回收「${ses.patternName}」\n奖励结算中…`
-                    : `成功回收「${ses.patternName}」\n奖励：+${coresAwarded} 晶核${settle?.overclockApplied ? ' · 超频+20%' : ''}${dropText}\n累计征服：${gs.save.endlessBestWave} 裂隙`,
+                    : `成功回收「${ses.patternName}」\n奖励：+${coresAwarded} 晶核${settle?.overclockApplied ? ' · 超频掉率+20%' : ''}${dropText}\n累计征服：${gs.save.endlessBestWave} 裂隙`,
                 21,
                 Colors.textMain,
                 false,
@@ -5500,7 +5558,7 @@ export class GameController extends Component {
                 hasDrops ? 148 : 118,
                 true
             );
-            descLb.node.setPosition(0, hasDrops ? 16 : 104);
+            descLb.node.setPosition(0, hasDrops ? 12 : 104);
 
             const nextBtnY = hasDrops ? -102 : -14;
             const actionRowY = hasDrops ? -184 : -98;
@@ -5555,18 +5613,17 @@ export class GameController extends Component {
 
             if (hasDrops) {
                 createLabel('WinStars', panel, starStr, 46, Colors.warning, true, 400, 56).node.setPosition(0, 232);
-                const pattern = getCampaignLevel(ses.levelOrWave);
-                this.createVictoryThumbnail('WinThumb', panel, 148, pattern).setPosition(0, 120);
+                this.createDroppedMaterialCards('WinDropCards', panel, drops, 114);
                 createLabel(
                     'WinCollectTitle',
                     panel,
-                    `获得「${ses.patternName}」掉落物品`,
-                    23,
+                    `获得掉落材料（${drops.length} 种）`,
+                    22,
                     '#FEF08A',
                     true,
                     496,
-                    38
-                ).node.setPosition(0, 14);
+                    34
+                ).node.setPosition(0, 12);
 
                 const detailLb = createLabel(
                     'WinDetail',
@@ -5636,6 +5693,68 @@ export class GameController extends Component {
             this.activeWinPanel = panel;
             return panel;
         }
+
+    /**
+     * 绘制通关结算弹窗里的实际掉落材料 16×16 像素画卡片（支持 1 件居中大卡 / 多件横向等距并排）。
+     */
+    private createDroppedMaterialCards(
+        name: string,
+        parent: Node,
+        drops: Array<{ materialId: string; name: string; quantity: number }>,
+        centerY: number
+    ): Node {
+        const count = Math.min(3, drops.length);
+        const cardW = count === 1 ? 196 : count === 2 ? 192 : 156;
+        const cardH = count === 1 ? 156 : 148;
+        const gap = count === 1 ? 0 : count === 2 ? 22 : 14;
+        const iconSize = count === 1 ? 92 : count === 2 ? 78 : 66;
+        const totalW = count * cardW + Math.max(0, count - 1) * gap;
+
+        const container = createUINode(name, parent, totalW, cardH);
+        container.setPosition(0, centerY);
+
+        for (let i = 0; i < count; i++) {
+            const d = drops[i];
+            const matDef = getMaterialDef(d.materialId);
+            const qCol = getQualityColor(matDef?.quality ?? 'common');
+            const qLabel = getQualityLabel(matDef?.quality ?? 'common');
+            const cx = -totalW / 2 + cardW / 2 + i * (cardW + gap);
+
+            const card = createUINode(`${name}_${i}`, container, cardW, cardH);
+            card.setPosition(cx, 0);
+            drawRoundRect(card, cardW, cardH, 16, '#122248F5', qCol, 2.4);
+
+            createMaterialIconNode(`${name}_Icon_${i}`, card, d.materialId, iconSize, {
+                quality: matDef?.quality ?? 'common',
+                showGlow: true,
+                badgeText: `×${d.quantity}`,
+            }).setPosition(0, 18);
+
+            createLabel(
+                `${name}_Name_${i}`,
+                card,
+                d.name,
+                count === 1 ? 18 : 15,
+                '#F8FAFC',
+                true,
+                cardW - 14,
+                24
+            ).node.setPosition(0, -cardH / 2 + 34);
+
+            createLabel(
+                `${name}_Q_${i}`,
+                card,
+                qLabel,
+                13,
+                qCol,
+                true,
+                cardW - 14,
+                18
+            ).node.setPosition(0, -cardH / 2 + 14);
+        }
+
+        return container;
+    }
 
     /**
      * 绘制通关弹窗里的本关像素画缩略图（与关卡列表 WorldMapView.drawPixelArt 已通关节点完全一致：剔除主导背景字符，仅绘纯净前景像素）
