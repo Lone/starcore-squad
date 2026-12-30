@@ -109,7 +109,7 @@ def quantize_grid(im_rgb: Image.Image, n: int, max_colors: int, merge_thresh: fl
                 fx0, fx1 = int(c * cell), max(int(c * cell) + 1, int((c + 1) * cell))
                 full_patch = a[fy0:fy1, fx0:fx1].reshape(-1, 3)
                 lum = 0.299 * full_patch[:, 0] + 0.587 * full_patch[:, 1] + 0.114 * full_patch[:, 2]
-                if float(np.mean(lum < 55)) >= 0.15:
+                if float(np.mean(lum < 55)) >= 0.26:
                     row.append((17, 24, 39))
                     continue
 
@@ -147,13 +147,16 @@ def quantize_grid(im_rgb: Image.Image, n: int, max_colors: int, merge_thresh: fl
     return cells, palette
 
 
-def despeckle_12x12(idx_grid):
-    """简单形态学去碎点：若某非主背景格的4邻域全不同于自身，则并入邻域众数。"""
+def despeckle_grid(idx_grid, protected_indices=None):
+    """4邻域去孤立碎点：非描边单像素若4邻域全不同于自身，并入邻域众数。"""
     n = len(idx_grid)
+    protected = protected_indices or set()
     out = [row[:] for row in idx_grid]
     for r in range(n):
         for c in range(n):
             cur = idx_grid[r][c]
+            if cur in protected:
+                continue
             nbrs = []
             for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1)):
                 nr, nc = r + dr, c + dc
@@ -173,15 +176,20 @@ def process_image(src_path: str, crop: bool = False):
     # 统一色表：36x36 用 A..N，12x12 映射到同一 palette 中最近色（或并入）
     keys = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
     palette_list = pal36[:]
-    palette_hex = {keys[i]: "#%02X%02X%02X" % palette_list[i] for i in range(len(palette_list))}
 
-    grid_large = []
-    for row in cells36:
-        line = ""
-        for col in row:
-            idx = min(range(len(palette_list)), key=lambda i: rgb_dist(col, palette_list[i]))
-            line += keys[idx]
-        grid_large.append(line)
+    idx_grid36 = [
+        [min(range(len(palette_list)), key=lambda i: rgb_dist(col, palette_list[i])) for col in row]
+        for row in cells36
+    ]
+    outline_idx = {i for i, rgb in enumerate(palette_list) if (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) < 45}
+    idx_grid36 = despeckle_grid(idx_grid36, protected_indices=outline_idx)
+
+    # 剔除因去噪后不再使用的色号，保持调色板紧凑
+    used_ids = sorted({idx for row in idx_grid36 for idx in row})
+    remap = {old_i: new_i for new_i, old_i in enumerate(used_ids)}
+    palette_list = [palette_list[old_i] for old_i in used_ids]
+    palette_hex = {keys[i]: "#%02X%02X%02X" % palette_list[i] for i in range(len(palette_list))}
+    grid_large = ["".join(keys[remap[idx]] for idx in row) for row in idx_grid36]
 
     # 12x12 映射并去碎点（限制最多使用 7 个色号）
     pal12_mapped = [min(range(len(palette_list)), key=lambda i: rgb_dist(c, palette_list[i])) for c in pal12]
@@ -193,7 +201,7 @@ def process_image(src_path: str, crop: bool = False):
             r_idx.append(pal12_mapped[best_p12])
         idx_grid12.append(r_idx)
 
-    idx_grid12 = despeckle_12x12(idx_grid12)
+    idx_grid12 = despeckle_grid(idx_grid12)
     grid_small = ["".join(keys[idx] for idx in row) for row in idx_grid12]
 
     flat36 = "".join(grid_large)
