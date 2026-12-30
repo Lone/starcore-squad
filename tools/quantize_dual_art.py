@@ -92,7 +92,7 @@ def crop_foreground_square(im_rgb: Image.Image, bg_thresh: float = 30.0, pad_rat
     return canvas
 
 
-def quantize_grid(im_rgb: Image.Image, n: int, max_colors: int, merge_thresh: float):
+def quantize_grid(im_rgb: Image.Image, n: int, max_colors: int, merge_thresh: float, preserve_outline: bool = False):
     w, h = im_rgb.size
     side = min(w, h)
     x0, y0 = (w - side) // 2, (h - side) // 2
@@ -104,10 +104,19 @@ def quantize_grid(im_rgb: Image.Image, n: int, max_colors: int, merge_thresh: fl
     for r in range(n):
         row = []
         for c in range(n):
-            ys = int(r * cell + cell * 0.25)
-            ye = max(ys + 1, int(r * cell + cell * 0.75))
-            xs = int(c * cell + cell * 0.25)
-            xe = max(xs + 1, int(c * cell + cell * 0.75))
+            if preserve_outline:
+                fy0, fy1 = int(r * cell), max(int(r * cell) + 1, int((r + 1) * cell))
+                fx0, fx1 = int(c * cell), max(int(c * cell) + 1, int((c + 1) * cell))
+                full_patch = a[fy0:fy1, fx0:fx1].reshape(-1, 3)
+                lum = 0.299 * full_patch[:, 0] + 0.587 * full_patch[:, 1] + 0.114 * full_patch[:, 2]
+                if float(np.mean(lum < 55)) >= 0.15:
+                    row.append((17, 24, 39))
+                    continue
+
+            ys = int(r * cell + cell * 0.22)
+            ye = max(ys + 1, int(r * cell + cell * 0.78))
+            xs = int(c * cell + cell * 0.22)
+            xe = max(xs + 1, int(c * cell + cell * 0.78))
             patch = a[ys:ye, xs:xe].reshape(-1, 3)
             row.append(tuple(int(v) for v in np.median(patch, axis=0)))
         cells.append(row)
@@ -158,7 +167,7 @@ def despeckle_12x12(idx_grid):
 def process_image(src_path: str, crop: bool = False):
     raw = Image.open(src_path).convert("RGB")
     im = crop_foreground_square(raw) if crop else raw
-    cells36, pal36 = quantize_grid(im, 36, 14, 40.0)
+    cells36, pal36 = quantize_grid(im, 36, 14, 40.0, preserve_outline=True)
     cells12, pal12 = quantize_grid(im, 12, 7, 65.0)
 
     # 统一色表：36x36 用 A..N，12x12 映射到同一 palette 中最近色（或并入）
