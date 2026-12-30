@@ -3,6 +3,7 @@
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
 const { dispatch } = require('../engine');
+const { getMaterialDropLevels } = require('../config');
 
 function createMemoryStore() {
   const players = new Map();
@@ -116,12 +117,19 @@ describe('xhqb-api cloud function engine', () => {
     assert.equal(repF.data.isFirstClear, false);
     assert.equal(repF.data.firstClearBonus, 0);
 
-    // 6. V2.2 capped 90% progressive drop chance (never hits 1.0 even after misses!)
+    // 6. V2.2 capped 90% progressive drop chance on today's rotated drop level (never hits 1.0 even after misses!)
     const s4w = await dispatch('battle/start', { mode: 'campaign', levelOrWave: 4, requestId: 's4_win' }, ctx());
     await dispatch('battle/finish', { sessionId: s4w.data.sessionId, result: 'won', stars: 3 }, ctx());
 
+    const mechLv = getMaterialDropLevels('mat_mech_uncommon', '2026-12-28')[0];
+    const pForMech = store._players.get('wx_test_openid_1');
+    for (let lv = 1; lv <= mechLv; lv++) {
+      pForMech.levels[String(lv)] = pForMech.levels[String(lv)] || { bestStars: 3, clearCount: 1, firstClearedAt: currentNow.toISOString(), adUnlocked: false };
+    }
+    pForMech.account.stamina = 30;
+
     nextRoll = 0.95; // Above 90% cap -> MUST still miss even at top pity tier
-    const s5a = await dispatch('battle/start', { mode: 'campaign', levelOrWave: 5, requestId: 's5a_req' }, ctx());
+    const s5a = await dispatch('battle/start', { mode: 'campaign', levelOrWave: mechLv, requestId: 's5a_req' }, ctx());
     const f5a = await dispatch('battle/finish', { sessionId: s5a.data.sessionId, result: 'won', stars: 3 }, ctx());
     assert.equal(f5a.data.materialsDropped.length, 0);
     const poolA = f5a.data.pityUpdates.find((u) => u.materialId === 'pool_common');
@@ -131,18 +139,18 @@ describe('xhqb-api cloud function engine', () => {
     assert.equal(mechA.missCount, 1);
     assert.equal(mechA.nextChance, 0.55);
 
-    const s5b = await dispatch('battle/start', { mode: 'campaign', levelOrWave: 5, requestId: 's5b_req' }, ctx());
+    const s5b = await dispatch('battle/start', { mode: 'campaign', levelOrWave: mechLv, requestId: 's5b_req' }, ctx());
     const f5b = await dispatch('battle/finish', { sessionId: s5b.data.sessionId, result: 'won', stars: 3 }, ctx());
     assert.equal(f5b.data.pityUpdates.find((u) => u.materialId === 'pool_common').nextChance, 0.9);
     assert.equal(f5b.data.pityUpdates.find((u) => u.materialId === 'mat_mech_uncommon').nextChance, 0.75);
 
-    const s5c = await dispatch('battle/start', { mode: 'campaign', levelOrWave: 5, requestId: 's5c_req' }, ctx());
+    const s5c = await dispatch('battle/start', { mode: 'campaign', levelOrWave: mechLv, requestId: 's5c_req' }, ctx());
     const f5c = await dispatch('battle/finish', { sessionId: s5c.data.sessionId, result: 'won', stars: 3 }, ctx());
     assert.equal(f5c.data.materialsDropped.length, 0, '0.95 roll must still miss at 90% cap');
     assert.equal(f5c.data.pityUpdates.find((u) => u.materialId === 'mat_mech_uncommon').nextChance, 0.9);
 
     nextRoll = 0.89; // Below 90% cap -> hits!
-    const s5d = await dispatch('battle/start', { mode: 'campaign', levelOrWave: 5, requestId: 's5d_req' }, ctx());
+    const s5d = await dispatch('battle/start', { mode: 'campaign', levelOrWave: mechLv, requestId: 's5d_req' }, ctx());
     const f5d = await dispatch('battle/finish', { sessionId: s5d.data.sessionId, result: 'won', stars: 3 }, ctx());
     assert.ok(f5d.data.materialsDropped.some((d) => d.materialId === 'mat_mech_uncommon'));
     assert.equal(f5d.data.pityUpdates.find((u) => u.materialId === 'mat_mech_uncommon').missCount, 0);

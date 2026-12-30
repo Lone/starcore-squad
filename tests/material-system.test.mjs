@@ -29,6 +29,7 @@ const {
     getDropSignalHint,
     getItemInventoryCap,
     getLevelDropMaterials,
+    getMaterialDropLevels,
     getQualityColor,
     getQualityLabel,
     ITEM_INVENTORY_CAPS,
@@ -121,24 +122,61 @@ describe('Material System V2.1 parity & pixel art', () => {
         );
         assert.equal(totalCores, 30080);
 
-        // First 4 scenes cover all 4 uncommon & all 4 rare materials, and all 10 scenes have drops
-        const seenUncommon = new Set();
-        const seenRare = new Set();
-        for (let lv = 1; lv <= 80; lv++) {
-            for (const m of getLevelDropMaterials(lv)) {
-                if (m.quality === 'uncommon') seenUncommon.add(m.id);
-                if (m.quality === 'rare') seenRare.add(m.id);
+        // Daily rotating drop parity across multiple days + uniqueness + early-access constraints
+        const testDays = ['2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31'];
+        for (const dk of testDays) {
+            for (const m of V2_MATERIALS) {
+                assert.deepEqual(
+                    getMaterialDropLevels(m.id, dk),
+                    cloudCfg.getMaterialDropLevels(m.id, dk),
+                    `drop levels mismatch for ${m.id} on ${dk}`
+                );
+            }
+            for (let lv = 1; lv <= 200; lv++) {
+                assert.deepEqual(
+                    getLevelDropMaterials(lv, dk).map((x) => x.id),
+                    cloudCfg.getLevelDropMaterials(lv, dk).map((x) => x.id),
+                    `level ${lv} drops mismatch on ${dk}`
+                );
+            }
+            const seenUncommon = new Set();
+            const seenRare = new Set();
+            for (let lv = 1; lv <= 80; lv++) {
+                for (const m of getLevelDropMaterials(lv, dk)) {
+                    if (m.quality === 'uncommon') seenUncommon.add(m.id);
+                    if (m.quality === 'rare') seenRare.add(m.id);
+                }
+            }
+            assert.equal(seenUncommon.size, 4, `first 4 scenes must cover all uncommon on ${dk}`);
+            assert.equal(seenRare.size, 4, `first 4 scenes must cover all rare on ${dk}`);
+            assert.equal(getLevelDropMaterials(1, dk).length, 0, 'Lv.1 must stay free of targeted drops');
+            assert.equal(getLevelDropMaterials(2, dk).length, 0, 'Lv.2 must stay free of targeted drops');
+            for (let scIdx = 0; scIdx < 10; scIdx++) {
+                const start = scIdx * 20 + 1;
+                const end = start + 19;
+                let uEarly = 0;
+                let rMid = 0;
+                let total = 0;
+                for (let lv = start; lv <= end; lv++) {
+                    const ms = getLevelDropMaterials(lv, dk);
+                    assert.ok(ms.length <= 1, `scene ${scIdx} lv ${lv} must not overlap drops`);
+                    total += ms.length;
+                    const offset = lv - start + 1;
+                    for (const m of ms) {
+                        if (m.quality === 'uncommon' && offset <= 9) uEarly += 1;
+                        if (m.quality === 'rare' && offset >= 6 && offset <= 12) rMid += 1;
+                    }
+                }
+                assert.equal(total, 4, `scene ${scIdx} should have 2 uncommon + 2 rare on ${dk}`);
+                assert.equal(uEarly, 1, `scene ${scIdx} should have 1 early uncommon on ${dk}`);
+                assert.equal(rMid, 1, `scene ${scIdx} should have 1 mid rare on ${dk}`);
             }
         }
-        assert.equal(seenUncommon.size, 4);
-        assert.equal(seenRare.size, 4);
-        for (let scIdx = 0; scIdx < 10; scIdx++) {
-            const start = scIdx * 20 + 1;
-            const end = start + 19;
-            let count = 0;
-            for (let lv = start; lv <= end; lv++) count += getLevelDropMaterials(lv).length;
-            assert.equal(count, 4, `scene ${scIdx} should have 2 uncommon + 2 rare targeted levels`);
-        }
+        // Consecutive days genuinely rotate drop locations
+        const dayDiffs = V2_MATERIALS
+            .filter((m) => m.quality === 'uncommon' || m.quality === 'rare')
+            .filter((m) => JSON.stringify(getMaterialDropLevels(m.id, '2026-12-28')) !== JSON.stringify(getMaterialDropLevels(m.id, '2026-12-29')));
+        assert.ok(dayDiffs.length > 0, 'daily drop rotation must change positions across days');
     });
 
     it('validates all 16 materials have crisp 16x16 pixel art grids and valid hex colors', () => {
@@ -194,10 +232,12 @@ describe('Material System V2.1 parity & pixel art', () => {
         const droppedCommon = V2_MATERIALS.find((m) => m.id === f3.data.materialsDropped[0].materialId);
         assert.equal(droppedCommon?.quality, 'common');
 
-        // Cross-scene rare pity: miss mat_energy_rare at level 10 -> inherited at level 50!
+        // Cross-scene rare pity: miss mat_energy_rare at today's first rotated drop level -> inherited globally!
+        const rareLevels = getMaterialDropLevels('mat_energy_rare', '2026-12-30');
+        assert.ok(rareLevels.length >= 2);
         rngVal = 0.99;
-        const s10 = await engine.dispatch('battle/start', { mode: 'campaign', levelOrWave: 10, requestId: 'rare_miss_10' });
-        await engine.dispatch('battle/finish', { sessionId: s10.data.sessionId, result: 'won', stars: 3 });
+        const sRare = await engine.dispatch('battle/start', { mode: 'campaign', levelOrWave: rareLevels[0], requestId: 'rare_miss_rot' });
+        await engine.dispatch('battle/finish', { sessionId: sRare.data.sessionId, result: 'won', stars: 3 });
         const stRare = await engine.dispatch('player/state');
         const rPity = stRare.data.state.dropPities.find((p) => p.level === 0 && p.materialId === 'mat_energy_rare');
         assert.equal(rPity?.missCount, 1);

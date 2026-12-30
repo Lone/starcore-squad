@@ -27,6 +27,10 @@ class ServerClockImpl {
         return new Date(this.nowMs());
     }
 
+    public getDayKey(): string {
+        return new Date(this.nowMs() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+    }
+
     public formatCountdown(totalSeconds: number): string {
         const s = Math.max(0, Math.floor(totalSeconds));
         const hours = Math.floor(s / 3600);

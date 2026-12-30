@@ -19,6 +19,7 @@ import { GameState } from '../core/GameState';
 import { getCampaignLevel, PixelArtLevelDef } from '../data/PixelArtLibrary';
 import { getLevelDropMaterials } from '../data/V2Config';
 import { WorldMapSceneConfig } from '../data/WorldMapConfig';
+import { ServerClock } from '../net/ServerClock';
 import {
     clampMapCamera,
     computeMapScaleBounds,
@@ -243,6 +244,7 @@ export class WorldMapView {
         }
 
         const nodesLayer = createUINode('NodesLayer', this.mapContainer, cfg.worldWidth, cfg.worldHeight);
+        const dropDayKey = ServerClock.getDayKey();
         for (const lvCfg of cfg.levels) {
             const lv = lvCfg.level;
             const pos = this.toLocal(lvCfg.x, lvCfg.y);
@@ -413,8 +415,8 @@ export class WorldMapView {
                 }
             }
 
-            // 定向高阶材料掉落角标（右上角 32×32 品质框像素图，不遮挡关号与星级）
-            const dropMats = getLevelDropMaterials(lv);
+            // 定向高阶材料掉落角标（右上角 32×32 品质框像素图，每日 0 点轮换，不遮挡关号与星级）
+            const dropMats = getLevelDropMaterials(lv, dropDayKey);
             if (dropMats.length > 0) {
                 const topMat = dropMats[0];
                 const badgeSize = 32;

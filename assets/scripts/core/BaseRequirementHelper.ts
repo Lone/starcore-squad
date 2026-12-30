@@ -5,6 +5,7 @@ import {
     getItemDisplayName,
     getItemInventoryCap,
     getMaterialDef,
+    getMaterialDropLevels,
     V2_CRAFT_RECIPES,
 } from '../data/V2Config';
 import type { BuildingDef, BuildingId, CraftRecipeDef } from '../data/V2Config';
@@ -55,6 +56,7 @@ export interface BaseRequirementSnapshot {
     getBuildingLevel: (buildingId: string) => number;
     getBuildingQueueInfo: (buildingId: string) => BaseBuildingQueueInfo;
     getDailyCraftUsed: (buildingId: string, recipeId: string) => number;
+    dayKey?: string;
 }
 
 export function resolveCoresGuideAction(snapshot: BaseRequirementSnapshot): BaseGuideAction {
@@ -94,16 +96,17 @@ export function resolveMaterialGuide(
         };
     }
 
-    // 优先匹配已解锁关卡，其次匹配所在星域已解锁的首个掉落关
+    // 优先匹配当日刷新出该材料的已解锁关卡，其次匹配所在星域已解锁的首个掉落关
+    const todayLevels = getMaterialDropLevels(materialId, snapshot.dayKey);
     let targetLv: number | undefined;
-    for (const lv of matDef.dropLevels) {
+    for (const lv of todayLevels) {
         if (snapshot.isLevelUnlocked(lv)) {
             targetLv = lv;
             break;
         }
     }
     if (targetLv === undefined) {
-        for (const lv of matDef.dropLevels) {
+        for (const lv of todayLevels) {
             const sc = getSceneForLevel(lv);
             if (snapshot.isSceneUnlocked(sc.id)) {
                 targetLv = lv;
@@ -114,7 +117,7 @@ export function resolveMaterialGuide(
     if (targetLv !== undefined) {
         const sc = getSceneForLevel(targetLv);
         return {
-            sourceHint: `掉落：${sc.name} 第 ${targetLv} 关`,
+            sourceHint: `今日掉落：${sc.name} 第 ${targetLv} 关`,
             action: { type: 'level', sceneId: sc.id, level: targetLv, label: `前往第${targetLv}关` },
         };
     }
@@ -133,14 +136,14 @@ export function resolveMaterialGuide(
     }
 
     // 均不可达时引导星图前往目标星域解锁
-    const firstLv = matDef.dropLevels[0];
+    const firstLv = todayLevels[0];
     const sc = firstLv
         ? getSceneForLevel(firstLv)
         : matDef.sourceScenes[0]
             ? getSceneById(matDef.sourceScenes[0])
             : getSceneById('star_mine');
     return {
-        sourceHint: firstLv ? `需先解锁【${sc.name}】· 第 ${firstLv} 关掉落` : `需先解锁【${sc.name}】`,
+        sourceHint: firstLv ? `需先解锁【${sc.name}】· 今日第 ${firstLv} 关掉落` : `需先解锁【${sc.name}】`,
         action: { type: 'starmap', sceneId: sc.id, label: '前往星图' },
     };
 }

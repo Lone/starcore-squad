@@ -1234,7 +1234,7 @@ async function dispatch(action, rawPayload, ctx) {
         }
 
         // 2) 指定常规关精良材料 / 攻坚关稀有材料（全局材料保底 0:<matId>，5~10 星域额外掉率加成）
-        const dropDefs = getLevelDropMaterials(session.levelOrWave);
+        const dropDefs = getLevelDropMaterials(session.levelOrWave, getDayKey(now));
         for (const mat of dropDefs) {
           const pityKey = `0:${mat.id}`;
           const missCount = doc.dropPities[pityKey] || 0;

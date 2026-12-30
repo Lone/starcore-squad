@@ -17,6 +17,7 @@ import {
     getAdRule,
     getDropSignalHint,
     getItemInventoryCap,
+    getMaterialDropLevels,
     getQualityColor,
     getQualityLabel,
     MAX_DROP_CHANCE,
@@ -41,7 +42,7 @@ export interface WarehousePageCallbacks {
     onTabChange?: (tab: WarehouseSubTab) => void;
     onSelectMaterial?: (materialId: string) => void;
     onShowToast: (msg: string, duration?: number) => void;
-    onJumpToScene: (sceneId: SceneId) => void;
+    onJumpToScene: (sceneId: SceneId, focusLevel?: number) => void;
     onGoEndless?: (materialId: string) => void;
     onOpenCodex: () => void;
     onStateChanged: () => void;
@@ -262,13 +263,14 @@ export class WarehousePageView {
 
             createLabel(`Name_${mat.id}`, card, mat.name, 19, Colors.textMain, true, cardW - 14, 26).node.setPosition(0, -14);
             createLabel(`Qty_${mat.id}`, card, `持有 ${qty}`, 16, qty > 0 ? '#FEF08A' : '#64748B', true, cardW - 14, 22).node.setPosition(0, -40);
+            const todayLevels = getMaterialDropLevels(mat.id, ServerClock.getDayKey());
             const dropShort = mat.sourceEndless
                 ? '无尽裂隙 · 不可合成'
                 : mat.sourceAllCampaign
                     ? '所有主线关卡'
-                    : normQ === 'rare'
-                        ? `攻坚关 ${mat.dropLevels.slice(0, 2).join('/')}…`
-                        : `指定关 ${mat.dropLevels.slice(0, 2).join('/')}…`;
+                    : todayLevels.length > 0
+                        ? `今日第 ${todayLevels.slice(0, 2).join('/')}… 关`
+                        : '每日 0 点轮换';
             createLabel(`Drop_${mat.id}`, card, dropShort, 14, mat.sourceEndless ? '#FACC15' : Colors.textSub, false, cardW - 14, 20).node.setPosition(0, -64);
 
             const btn = card.addComponent(Button);
@@ -291,7 +293,8 @@ export class WarehousePageView {
         const isEndlessMat = Boolean(mat.sourceEndless);
         const isCommonPool = Boolean(mat.sourceAllCampaign);
         const normQ = normalizeQuality(mat.quality);
-        const firstLv = mat.dropLevels[0] || Math.max(1, gs.save.currentLevel);
+        const todayLevels = getMaterialDropLevels(mat.id, ServerClock.getDayKey());
+        const firstLv = todayLevels[0] || Math.max(1, gs.save.currentLevel);
         const firstSceneId = (mat.sourceScenes[0] || 'star_mine') as SceneId;
         const sceneNames = mat.sourceScenes.slice(0, 3).map((sid) => getSceneById(sid).name).join(' / ') + (mat.sourceScenes.length > 3 ? ' 等' : '');
         const missCount = isCommonPool ? gs.getCommonPoolPity() : gs.getMaterialPity(mat.id);
@@ -322,7 +325,7 @@ export class WarehousePageView {
             ? '出处：无尽裂隙专属掉落（传说材料 · 不可合成）'
             : isCommonPool
                 ? '出处：所有主线关卡（1~200 关）共享底池随机掉落'
-                : `出处：${sceneNames}（第 ${mat.dropLevels.join('/')} 关）`;
+                : `今日出处（0 点刷新）：${sceneNames}（第 ${todayLevels.join('/')} 关）`;
         const dSrc = createLabel('DetailSrc', detail, srcText, 16, isEndlessMat ? '#FACC15' : '#BAE6FD', true, 464, 38, true);
         dSrc.horizontalAlign = Label.HorizontalAlign.LEFT;
         dSrc.node.setPosition(-80, -32);
@@ -363,15 +366,15 @@ export class WarehousePageView {
                         'star_mine', 'cyber_city', 'deep_lab', 'star_fortress', 'luminous_nebula',
                         'binary_corridor', 'pulsar_abyss', 'lost_ruins', 'event_horizon', 'genesis_singularity',
                     ];
-                    this.callbacks.onJumpToScene(sceneIds[scIdx] || 'star_mine');
+                    this.callbacks.onJumpToScene(sceneIds[scIdx] || 'star_mine', lv);
                 } else {
-                    const unlockLv = mat.dropLevels.find((lv) => gs.isLevelUnlocked(lv)) ?? firstLv;
+                    const unlockLv = todayLevels.find((lv) => gs.isLevelUnlocked(lv)) ?? firstLv;
                     const scIdx = Math.min(9, Math.floor((unlockLv - 1) / 20));
                     const sceneIds: SceneId[] = [
                         'star_mine', 'cyber_city', 'deep_lab', 'star_fortress', 'luminous_nebula',
                         'binary_corridor', 'pulsar_abyss', 'lost_ruins', 'event_horizon', 'genesis_singularity',
                     ];
-                    this.callbacks.onJumpToScene(sceneIds[scIdx] || firstSceneId);
+                    this.callbacks.onJumpToScene(sceneIds[scIdx] || firstSceneId, unlockLv);
                 }
             },
             '#FFD08A',

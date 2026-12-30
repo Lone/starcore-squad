@@ -1828,7 +1828,13 @@ export class GameController extends Component {
                 onTabChange: (tab) => this.router.updateCurrent({ tab }),
                 onSelectMaterial: (matId) => this.router.updateCurrent({ selectedMaterialId: matId }),
                 onShowToast: (msg, dur) => this.showToast(msg, dur),
-                onJumpToScene: (sceneId) => this.showLevelSelect(sceneId),
+                onJumpToScene: (sceneId, focusLevel) => {
+                    if (GameState.instance.isSceneUnlocked(sceneId)) {
+                        this.showLevelSelect(sceneId, focusLevel);
+                    } else {
+                        this.showStarMap(sceneId);
+                    }
+                },
                 onGoEndless: (matId) => this.onEndlessEntryClick(matId),
                 onOpenCodex: () => this.showCodex(),
                 onStateChanged: () => this.refreshHomeHUD(),
@@ -2329,7 +2335,7 @@ export class GameController extends Component {
             void AdService.preloadScene('unlock_level');
         }
 
-        const targetedDrops = getLevelDropMaterials(level);
+        const targetedDrops = getLevelDropMaterials(level, ServerClock.getDayKey());
         const commonMats = getCommonMaterials();
         const biasCat = SCENE_COMMON_BIAS[scene.id];
         const biasMat = commonMats.find((m) => m.category === biasCat) || commonMats[0];
@@ -4101,7 +4107,7 @@ export class GameController extends Component {
                 createLabel(`LvBoss_${lv}`, cell, '守', 13, '#FDE047', true, 22, 18).node.setPosition(44, 41);
             }
 
-            const lvDrops = getLevelDropMaterials(lv);
+            const lvDrops = getLevelDropMaterials(lv, ServerClock.getDayKey());
             if (lvDrops.length > 0) {
                 const topDrop = lvDrops[0];
                 createMaterialIconNode(`LvDrop_${lv}`, cell, topDrop.id, 26, {

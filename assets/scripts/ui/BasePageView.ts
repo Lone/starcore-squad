@@ -158,6 +158,7 @@ export class BasePageView {
         const gs = GameState.instance;
         const coreState = gs.getBuildingState('energy_core');
         return {
+            dayKey: ServerClock.getDayKey(),
             // 与服务端 getTotalClearedLevels 口径一致：按实际通关不同关卡数计数
             clearedLevels: Object.keys(gs.save.levelStars).length,
             currentLevel: gs.save.currentLevel,

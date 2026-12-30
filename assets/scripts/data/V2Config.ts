@@ -527,6 +527,7 @@ export function applyRemoteConfigSummary(summary: any): void {
     }
     if (Array.isArray(summary.materials) && summary.materials.length > 0) {
         V2_MATERIALS = summary.materials.filter((m: MaterialDef) => m && m.id);
+        dailyDropCache.clear();
     }
     if (Array.isArray(summary.buildings) && summary.buildings.length > 0) {
         V2_BUILDINGS = summary.buildings.filter((b: BuildingDef) => b && b.enabled);
@@ -627,51 +628,152 @@ export function getCommonMaterials(): MaterialDef[] {
     return V2_MATERIALS.filter((m) => m.enabled && m.quality === 'common');
 }
 
-export function getLevelDropMaterials(level: number): MaterialDef[] {
-    return V2_MATERIALS.filter((m) => m.enabled && m.dropLevels.includes(level));
+const SCENE_ORDER: SceneId[] = [
+    'star_mine',
+    'cyber_city',
+    'deep_lab',
+    'star_fortress',
+    'luminous_nebula',
+    'binary_corridor',
+    'pulsar_abyss',
+    'lost_ruins',
+    'event_horizon',
+    'genesis_singularity',
+];
+
+interface DailyDropSchedule {
+    dayKey: string;
+    levelToMats: Map<number, MaterialDef[]>;
+    matToLevels: Map<string, number[]>;
+}
+
+const dailyDropCache = new Map<string, DailyDropSchedule>();
+
+function hashString32(str: string): number {
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) {
+        h ^= str.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+}
+
+function createSeededRng(seed: number): () => number {
+    let s = seed >>> 0;
+    return () => {
+        s = (s + 0x6d2b79f5) >>> 0;
+        let t = Math.imul(s ^ (s >>> 15), 1 | s);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+}
+
+function pickUniqueOffset(pool: number[], used: Set<number>, rng: () => number): number {
+    const candidates = pool.filter((n) => !used.has(n));
+    const chosen = candidates.length > 0
+        ? candidates[Math.floor(rng() * candidates.length) % candidates.length]
+        : pool[0];
+    used.add(chosen);
+    return chosen;
+}
+
+export function getShanghaiDayKey(date: Date = new Date()): string {
+    return new Date(date.getTime() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
+function getDailyDropSchedule(dayKey?: string): DailyDropSchedule {
+    const dk = dayKey || getShanghaiDayKey();
+    const cached = dailyDropCache.get(dk);
+    if (cached) return cached;
+
+    const levelToMats = new Map<number, MaterialDef[]>();
+    const matToLevels = new Map<string, number[]>();
+    const byId = (a: MaterialDef, b: MaterialDef) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+    for (let scIdx = 0; scIdx < SCENE_ORDER.length; scIdx++) {
+        const scId = SCENE_ORDER[scIdx];
+        const startLv = scIdx * 20 + 1;
+        const uncommonMats = V2_MATERIALS
+            .filter((m) => m.enabled && !m.sourceAllCampaign && !m.sourceEndless && m.quality === 'uncommon' && m.sourceScenes.includes(scId))
+            .sort(byId);
+        const rareMats = V2_MATERIALS
+            .filter((m) => m.enabled && !m.sourceAllCampaign && !m.sourceEndless && m.quality === 'rare' && m.sourceScenes.includes(scId))
+            .sort(byId);
+
+        const rng = createSeededRng(hashString32(`daily_mat_drops_v1:${dk}:${scId}`));
+        if (uncommonMats.length === 2 && rng() < 0.5) {
+            const tmp = uncommonMats[0];
+            uncommonMats[0] = uncommonMats[1];
+            uncommonMats[1] = tmp;
+        }
+        if (rareMats.length === 2 && rng() < 0.5) {
+            const tmp = rareMats[0];
+            rareMats[0] = rareMats[1];
+            rareMats[1] = tmp;
+        }
+
+        const used = new Set<number>();
+        const earlyUncommonPool = scIdx === 0 ? [3, 4, 5, 6, 7, 8, 9] : [1, 2, 3, 4, 5, 6, 7, 8, 9];
+        const midRarePool = [6, 7, 8, 9, 10, 11, 12];
+        const latePool = [11, 12, 13, 14, 15, 16, 17, 18, 19, 20];
+        const lateRarePool = [13, 14, 15, 16, 17, 18, 19, 20];
+
+        const assignments: Array<{ mat: MaterialDef; offset: number }> = [];
+        if (uncommonMats[0]) assignments.push({ mat: uncommonMats[0], offset: pickUniqueOffset(earlyUncommonPool, used, rng) });
+        if (rareMats[0]) assignments.push({ mat: rareMats[0], offset: pickUniqueOffset(midRarePool, used, rng) });
+        if (rareMats[1]) assignments.push({ mat: rareMats[1], offset: pickUniqueOffset(lateRarePool, used, rng) });
+        if (uncommonMats[1]) assignments.push({ mat: uncommonMats[1], offset: pickUniqueOffset(latePool, used, rng) });
+
+        for (const a of assignments) {
+            const lv = startLv + a.offset - 1;
+            const lList = levelToMats.get(lv);
+            if (lList) lList.push(a.mat);
+            else levelToMats.set(lv, [a.mat]);
+
+            const mList = matToLevels.get(a.mat.id);
+            if (mList) mList.push(lv);
+            else matToLevels.set(a.mat.id, [lv]);
+        }
+    }
+
+    for (const arr of matToLevels.values()) {
+        arr.sort((a, b) => a - b);
+    }
+
+    const schedule: DailyDropSchedule = { dayKey: dk, levelToMats, matToLevels };
+    if (dailyDropCache.size >= 8) {
+        const oldest = dailyDropCache.keys().next().value;
+        if (oldest) dailyDropCache.delete(oldest);
+    }
+    dailyDropCache.set(dk, schedule);
+    return schedule;
+}
+
+export function getMaterialDropLevels(materialId: string, dayKey?: string): number[] {
+    const levels = getDailyDropSchedule(dayKey).matToLevels.get(materialId);
+    return levels ? levels.slice() : [];
+}
+
+export function getLevelDropMaterials(level: number, dayKey?: string): MaterialDef[] {
+    const mats = getDailyDropSchedule(dayKey).levelToMats.get(level);
+    return mats ? mats.slice() : [];
 }
 
 export function getSceneClearRewards(sceneId: SceneId): { baseClearCores: number; firstClearBonusCores: number } {
-    const order: SceneId[] = [
-        'star_mine',
-        'cyber_city',
-        'deep_lab',
-        'star_fortress',
-        'luminous_nebula',
-        'binary_corridor',
-        'pulsar_abyss',
-        'lost_ruins',
-        'event_horizon',
-        'genesis_singularity',
-    ];
-    const idx = Math.max(0, order.indexOf(sceneId));
+    const idx = Math.max(0, SCENE_ORDER.indexOf(sceneId));
     return {
         baseClearCores: 28 + idx * 10,
         firstClearBonusCores: 45 + idx * 15,
     };
 }
 
-export function getSceneTargetedMaterials(sceneId: SceneId): Array<{ level: number; material: MaterialDef }> {
-    const startLv = (() => {
-        const order: SceneId[] = [
-            'star_mine',
-            'cyber_city',
-            'deep_lab',
-            'star_fortress',
-            'luminous_nebula',
-            'binary_corridor',
-            'pulsar_abyss',
-            'lost_ruins',
-            'event_horizon',
-            'genesis_singularity',
-        ];
-        const idx = order.indexOf(sceneId);
-        return idx >= 0 ? idx * 20 + 1 : 1;
-    })();
+export function getSceneTargetedMaterials(sceneId: SceneId, dayKey?: string): Array<{ level: number; material: MaterialDef }> {
+    const idx = SCENE_ORDER.indexOf(sceneId);
+    const startLv = idx >= 0 ? idx * 20 + 1 : 1;
     const endLv = startLv + 19;
     const out: Array<{ level: number; material: MaterialDef }> = [];
     for (let lv = startLv; lv <= endLv; lv++) {
-        for (const m of getLevelDropMaterials(lv)) {
+        for (const m of getLevelDropMaterials(lv, dayKey)) {
             out.push({ level: lv, material: m });
         }
     }
