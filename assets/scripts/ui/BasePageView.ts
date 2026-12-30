@@ -47,6 +47,8 @@ export interface BasePageCallbacks {
     onJumpToLevel: (sceneId: SceneId, level: number) => void;
     onShowRequirementModal: (evaluation: BaseRequirementEvaluation) => void;
     onExecuteGuideAction?: (action: BaseGuideAction) => void;
+    onOpenSpaceEvent?: () => void;
+    onOpenShieldCharge?: () => void;
     onStateChanged: () => void;
 }
 
@@ -392,6 +394,61 @@ export class BasePageView {
 
         yCursor -= yieldH + 14;
 
+        // 1.5) 基地防御护盾充能条（投入任意普通材料，每 1 个 +25%，满 100% 自动拦截危机转捷报）
+        const shield = gs.getBaseShield();
+        const shieldPct = Math.max(0, Math.min(100, Math.round((shield.charge / Math.max(1, shield.maxCharge)) * 100)));
+        const shieldFull = shield.charge >= shield.maxCharge;
+        const shieldH = 88;
+        const shieldCard = createUINode('BaseShieldCard', content, cardW, shieldH);
+        shieldCard.setPosition(0, yCursor - shieldH / 2);
+        drawRoundRect(shieldCard, cardW, shieldH, 16, '#0D2144F4', shieldFull ? '#FDE047' : '#38BDF8', shieldFull ? 2.2 : 1.5);
+
+        const sTitle = createLabel(
+            'ShieldTitle',
+            shieldCard,
+            shieldFull ? '基地防御护盾 · 已就绪（自动拦截下次危机）' : `基地防御护盾 · ${shieldPct}%`,
+            19,
+            shieldFull ? '#FDE047' : '#7DD3FC',
+            true,
+            430,
+            26
+        );
+        sTitle.horizontalAlign = Label.HorizontalAlign.LEFT;
+        sTitle.node.setPosition(-96, 18);
+
+        const barW = 420;
+        const barH = 18;
+        const barTrack = createUINode('ShieldTrack', shieldCard, barW, barH);
+        barTrack.setPosition(-102, -16);
+        drawRoundRect(barTrack, barW, barH, 9, '#081228', '#334155', 1.2);
+        if (shieldPct > 0) {
+            const fillW = Math.max(16, Math.round((barW * shieldPct) / 100));
+            const barFill = createUINode('ShieldFill', barTrack, fillW, barH - 4);
+            barFill.setPosition(-barW / 2 + fillW / 2, 0);
+            drawRoundRect(barFill, fillW, barH - 4, 7, shieldFull ? '#FACC15' : '#38BDF8');
+        }
+
+        createButton(
+            'ShieldChargeBtn',
+            shieldCard,
+            shieldFull ? '已满 100%' : '护盾充能',
+            156,
+            52,
+            shieldFull ? Colors.slotEmpty : '#0284C7',
+            Colors.textMain,
+            19,
+            () => {
+                if (shieldFull) {
+                    this.callbacks.onShowToast('基地护盾已充能至 100%，将自动拦截下次危机');
+                } else {
+                    this.callbacks.onOpenShieldCharge?.();
+                }
+            },
+            shieldFull ? Colors.cardBorder : '#7DD3FC'
+        ).node.setPosition(230, 0);
+
+        yCursor -= shieldH + 14;
+
         // 2) 4 栋启用建筑完整卡片
         for (const def of V2_BUILDINGS) {
             const st = gs.getBuildingState(def.id);
@@ -403,6 +460,7 @@ export class BasePageView {
             const cardH = matCosts.length > 0 && !isMax ? 228 : 180;
 
             const isHighlighted = Boolean(this.highlightBuildingId && this.highlightBuildingId === def.id);
+            const isDamaged = gs.isBuildingDamaged(def.id);
             if (isHighlighted) {
                 highlightOffsetY = Math.max(0, Math.abs(yCursor) - 20);
             }
@@ -413,11 +471,23 @@ export class BasePageView {
                 cardW,
                 cardH,
                 18,
-                isHighlighted ? '#162A56F6' : '#101E42F0',
-                isHighlighted ? '#FDE047' : locked ? '#475569' : '#38BDF8',
-                isHighlighted ? 3.0 : locked ? 1.4 : 2
+                isDamaged ? '#2A1224F6' : isHighlighted ? '#162A56F6' : '#101E42F0',
+                isDamaged ? '#FB7185' : isHighlighted ? '#FDE047' : locked ? '#475569' : '#38BDF8',
+                isDamaged || isHighlighted ? 3.0 : locked ? 1.4 : 2
             );
-            if (isHighlighted) {
+            if (isDamaged) {
+                const dmgTag = createUINode(`BldDmg_${def.id}`, card, 132, 28);
+                dmgTag.setPosition(cardW / 2 - 80, cardH / 2 - 22);
+                drawRoundRect(dmgTag, 132, 28, 10, '#881337', '#FB7185', 1.4);
+                createLabel(`BldDmgTxt_${def.id}`, dmgTag, '⚠ 受损·抢修', 14, '#FFE4E6', true, 122, 22);
+                const db = dmgTag.addComponent(Button);
+                db.transition = Button.Transition.SCALE;
+                db.zoomScale = 0.92;
+                dmgTag.on(Button.EventType.CLICK, () => {
+                    AudioManager.playClick();
+                    this.callbacks.onOpenSpaceEvent?.();
+                });
+            } else if (isHighlighted) {
                 const tag = createUINode(`BldTarget_${def.id}`, card, 68, 26);
                 tag.setPosition(cardW / 2 - 48, cardH / 2 - 22);
                 drawRoundRect(tag, 68, 26, 8, '#FACC15', '#FEF08A', 1.2);

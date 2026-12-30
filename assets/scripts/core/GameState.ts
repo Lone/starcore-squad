@@ -130,6 +130,35 @@ export interface ServerRedDots {
     base: boolean;
     mission: boolean;
     claimableMissionCount: number;
+    event?: boolean;
+}
+
+export interface ServerBaseShieldState {
+    charge: number;
+    maxCharge: number;
+    chargePerCommon: number;
+}
+
+export type SpaceEventType = 'meteor_storm' | 'alien_blockade' | 'pirate_raid';
+
+export interface ServerSpaceEventState {
+    id: string;
+    type: SpaceEventType;
+    status: 'active' | 'shield_intercepted';
+    dayKey: string;
+    title: string;
+    description: string;
+    effectText: string;
+    createdAt: string;
+    expiresAt: string;
+    remainingSeconds: number;
+    targetBuildingId?: string;
+    targetSceneId?: SceneId;
+    seizedMaterials: Array<{ itemType: 'material'; itemId: string; quantity: number }>;
+    repairCostCores: number;
+    repairCostMaterials: Array<{ itemType: 'material'; itemId: string; quantity: number }>;
+    rewardPreview: { cores: number; rewardText: string };
+    shieldIntercepted: boolean;
 }
 
 export interface ServerEndlessDrop {
@@ -185,6 +214,8 @@ export interface ServerPlayerState {
     missions: ServerMissionState[];
     dailyBonus?: ServerDailyBonusState;
     endlessGroup?: ServerEndlessGroupState;
+    baseShield?: ServerBaseShieldState;
+    spaceEvent?: ServerSpaceEventState | null;
     adQuotas: ServerAdQuota[];
     redDots: ServerRedDots;
 }
@@ -559,6 +590,28 @@ export class GameState {
 
     public getEndlessGroup(): ServerEndlessGroupState | null {
         return this.serverState?.endlessGroup ?? null;
+    }
+
+    public getBaseShield(): ServerBaseShieldState {
+        return this.serverState?.baseShield ?? { charge: 0, maxCharge: 100, chargePerCommon: 25 };
+    }
+
+    public getSpaceEvent(): ServerSpaceEventState | null {
+        return this.serverState?.spaceEvent ?? null;
+    }
+
+    public isSceneBlockaded(sceneId: SceneId): boolean {
+        const ev = this.serverState?.spaceEvent;
+        return Boolean(
+            ev && ev.status === 'active' && !ev.shieldIntercepted && ev.type === 'alien_blockade' && ev.targetSceneId === sceneId
+        );
+    }
+
+    public isBuildingDamaged(buildingId: string): boolean {
+        const ev = this.serverState?.spaceEvent;
+        return Boolean(
+            ev && ev.status === 'active' && !ev.shieldIntercepted && ev.type === 'meteor_storm' && ev.targetBuildingId === buildingId
+        );
     }
 
     public getEndlessPity(materialId: string): number {

@@ -384,6 +384,131 @@ describe('LocalGameEngine standalone lifecycle', () => {
         );
         assert.equal(doc.endlessMissionMiss.counts.mat_rift_shard, 0);
     });
+
+    it('supports space events (unlock>=40, meteor debuff, blockade guard, pirate seize/expire, shield intercept)', async () => {
+        let nowMs = Date.parse('2026-12-29T04:00:00.000Z');
+        let nextRoll = 0.01;
+        const store = new LocalSaveStore();
+        store.clear();
+        const engine = new LocalGameEngine({ store, nowFn: () => new Date(nowMs), rngFn: () => nextRoll });
+
+        // Below Lv.40: never triggers space event
+        const stLow = await engine.dispatch('player/state');
+        assert.equal(stLow.data.state.spaceEvent, null);
+        assert.equal(stLow.data.state.redDots.event, false);
+
+        const doc = engine.doc;
+        doc.account.maxClearedLevel = 45;
+        doc.account.cores = 2000;
+        for (let lv = 1; lv <= 45; lv++) {
+            doc.levels[String(lv)] = { bestStars: 3, clearCount: 1, firstClearedAt: new Date(nowMs).toISOString(), adUnlocked: false };
+        }
+        doc.sceneUnlocks.cyber_city = { unlockMethod: 'progress', unlockedAt: new Date(nowMs).toISOString() };
+        doc.sceneUnlocks.deep_lab = { unlockMethod: 'progress', unlockedAt: new Date(nowMs).toISOString() };
+        doc.inventory['material:mat_energy_common'] = 10;
+        doc.inventory['material:mat_mech_common'] = 10;
+        doc.inventory['material:mat_crystal_common'] = 10;
+        doc.inventory['material:mat_circuit_common'] = 10;
+        doc.buildings.energy_core.prodLastClaimAt = new Date(nowMs - 4 * 3600 * 1000).toISOString();
+
+        // 1) meteor_storm (rng=0.01 picks first eligible type meteor_storm + energy_core)
+        doc.spaceEventMeta.lastCheckedDayKey = '';
+        const stEv = await engine.dispatch('player/state');
+        const ev = stEv.data.state.spaceEvent;
+        assert.ok(ev, 'expected space event after Lv.40');
+        assert.equal(ev.type, 'meteor_storm');
+        assert.equal(ev.targetBuildingId, 'energy_core');
+        assert.equal(stEv.data.state.redDots.event, true);
+        const coreB = stEv.data.state.buildings.find((b) => b.buildingId === 'energy_core');
+        assert.equal(coreB.pendingYield.pendingCores, 30); // 4h * 15 = 60, damaged -50% => 30
+
+        const res1 = await engine.dispatch('event/resolve', { eventId: ev.id, requestId: 'ev_res_1' });
+        assert.equal(res1.ok, true);
+        assert.equal(res1.data.coresAwarded, 40);
+        assert.equal(res1.data.rewardMaterials.length, 1);
+
+        // 2) alien_blockade never locks frontier scene (deep_lab), blocks star_mine battle/start
+        doc.spaceEvent = {
+            id: 'ev_blk_test',
+            type: 'alien_blockade',
+            status: 'active',
+            dayKey: '2026-12-29',
+            title: '外星舰队封锁',
+            description: 'test',
+            effectText: 'test',
+            createdAt: new Date(nowMs).toISOString(),
+            expiresAt: new Date(nowMs + 24 * 3600 * 1000).toISOString(),
+            targetSceneId: 'star_mine',
+            seizedMaterials: [],
+            repairCostCores: 180,
+            repairCostMaterials: [{ itemType: 'material', itemId: 'mat_energy_common', quantity: 2 }],
+            rewardPreview: { cores: 60, rewardText: 'test' },
+            shieldIntercepted: false,
+        };
+        const blkStart = await engine.dispatch('battle/start', { mode: 'campaign', levelOrWave: 1, requestId: 'blk_s1' });
+        assert.equal(blkStart.ok, false);
+        assert.equal(blkStart.code, 'SCENE_EVENT_BLOCKED');
+        const resBlk = await engine.dispatch('event/resolve', { eventId: 'ev_blk_test', requestId: 'ev_res_blk' });
+        assert.equal(resBlk.ok, true);
+
+        // 3) pirate_raid seizes common materials, restores on resolve, loses on 24h expiry
+        doc.spaceEvent = null;
+        doc.spaceEventMeta.lastCheckedDayKey = '';
+        nextRoll = 0.7; // with quietDays=0? force hit with quietDays=2 (0.90)
+        doc.spaceEventMeta.consecutiveQuietDays = 2;
+        const beforeCommon = doc.inventory['material:mat_energy_common'];
+        // Directly construct pirate_raid via high index rng sequence
+        let seq = [0.1, 0.9, 0.9];
+        let sIdx = 0;
+        const engPirate = new LocalGameEngine({
+            store,
+            nowFn: () => new Date(nowMs),
+            rngFn: () => seq[sIdx++ % seq.length],
+        });
+        doc.spaceEventMeta.lastCheckedDayKey = '';
+        engPirate.doc = doc;
+        const stPirate = await engPirate.dispatch('player/state');
+        const pEv = stPirate.data.state.spaceEvent;
+        assert.equal(pEv.type, 'pirate_raid');
+        assert.ok(pEv.seizedMaterials.length >= 1);
+        const seizedSum = pEv.seizedMaterials.reduce((s, x) => s + x.quantity, 0);
+        assert.ok(seizedSum >= 2 && seizedSum <= 3);
+        const afterSeize = doc.inventory['material:mat_energy_common'];
+        assert.ok(afterSeize <= beforeCommon);
+
+        // Expire pirate event -> seized materials remain gone (suppress next-day re-roll to assert pure expiry)
+        const totalCommonAfterSeize = ['mat_energy_common', 'mat_mech_common', 'mat_crystal_common', 'mat_circuit_common']
+            .reduce((sum, id) => sum + (doc.inventory[`material:${id}`] || 0), 0);
+        doc.spaceEventMeta.lastCheckedDayKey = '2026-12-30';
+        nowMs += 25 * 3600 * 1000;
+        const stExpired = await engPirate.dispatch('player/state');
+        assert.equal(stExpired.data.state.spaceEvent, null);
+        const totalCommonAfterExpire = ['mat_energy_common', 'mat_mech_common', 'mat_crystal_common', 'mat_circuit_common']
+            .reduce((sum, id) => sum + (doc.inventory[`material:${id}`] || 0), 0);
+        assert.equal(totalCommonAfterExpire, totalCommonAfterSeize);
+
+        // 4) Shield charge (4 common -> 100%) intercepts next crisis into free shield_intercepted reward
+        const ch1 = await engine.dispatch('event/shield_charge', { materialId: 'mat_crystal_common', quantity: 4, requestId: 'sh_1' });
+        assert.equal(ch1.ok, true);
+        assert.equal(ch1.data.charge, 100);
+        const chFull = await engine.dispatch('event/shield_charge', { materialId: 'mat_crystal_common', quantity: 1, requestId: 'sh_2' });
+        assert.equal(chFull.ok, false);
+        assert.equal(chFull.code, 'SHIELD_ALREADY_FULL');
+
+        nextRoll = 0.01;
+        doc.spaceEvent = null;
+        doc.spaceEventMeta.lastCheckedDayKey = '';
+        const stShieldEv = await engine.dispatch('player/state');
+        assert.equal(stShieldEv.data.state.spaceEvent.shieldIntercepted, true);
+        assert.equal(stShieldEv.data.state.baseShield.charge, 0);
+        const resShield = await engine.dispatch('event/resolve', {
+            eventId: stShieldEv.data.state.spaceEvent.id,
+            requestId: 'ev_res_shield',
+        });
+        assert.equal(resShield.ok, true);
+        assert.equal(resShield.data.shieldIntercepted, true);
+        assert.equal(resShield.data.coresAwarded, 60);
+    });
 });
 
 describe('RuntimeConfig online/standalone switching', () => {

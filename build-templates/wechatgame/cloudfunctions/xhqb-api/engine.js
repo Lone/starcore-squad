@@ -7,6 +7,11 @@ const {
   ENDLESS_UNLOCK_LEVEL,
   ENDLESS_DAILY_FREE_REFRESHES,
   ENDLESS_MISSION_APPEAR_CURVE,
+  SPACE_EVENT_UNLOCK_LEVEL,
+  SPACE_EVENT_DURATION_SECONDS,
+  SPACE_EVENT_TRIGGER_CURVE,
+  BASE_SHIELD_MAX,
+  BASE_SHIELD_CHARGE_PER_COMMON,
   INITIAL_CORES,
   BASE_STAMINA_MAX,
   STAMINA_REGEN_SECONDS,
@@ -409,6 +414,13 @@ function createInitialPlayerDoc(openid, now) {
     missions: {},
     dailyBonuses: {},
     adQuotas: {},
+    baseShield: { charge: 0 },
+    spaceEvent: null,
+    spaceEventMeta: {
+      lastCheckedDayKey: '',
+      lastTriggeredDayKey: '',
+      consecutiveQuietDays: 0,
+    },
     createdAt: nowIso,
     updatedAt: nowIso,
   };
@@ -430,6 +442,13 @@ function ensureDocShape(doc, openid, now) {
   doc.missions = doc.missions || {};
   doc.dailyBonuses = doc.dailyBonuses || {};
   doc.adQuotas = doc.adQuotas || {};
+  doc.baseShield = doc.baseShield || { charge: 0 };
+  if (doc.spaceEvent === undefined) doc.spaceEvent = null;
+  doc.spaceEventMeta = doc.spaceEventMeta || {
+    lastCheckedDayKey: '',
+    lastTriggeredDayKey: '',
+    consecutiveQuietDays: 0,
+  };
   for (const cfg of BUILDINGS) {
     if (!cfg.enabled) continue;
     if (!doc.buildings[cfg.id]) {
@@ -570,7 +589,209 @@ function syncBuildingUnlocks(doc) {
   }
 }
 
-function computeEnergyCorePendingYield(bState, now) {
+function isBuildingDamagedByEvent(doc, buildingId) {
+  const ev = doc.spaceEvent;
+  return Boolean(
+    ev && ev.status === 'active' && !ev.shieldIntercepted && ev.type === 'meteor_storm' && ev.targetBuildingId === buildingId
+  );
+}
+
+function isSceneBlockadedByEvent(doc, sceneId) {
+  const ev = doc.spaceEvent;
+  return Boolean(
+    ev && ev.status === 'active' && !ev.shieldIntercepted && ev.type === 'alien_blockade' && ev.targetSceneId === sceneId
+  );
+}
+
+function syncSpaceEvent(doc, now, rng) {
+  if (doc.spaceEvent) {
+    const expMs = Date.parse(doc.spaceEvent.expiresAt || '');
+    if (!Number.isFinite(expMs) || now.getTime() >= expMs) {
+      doc.spaceEvent = null;
+    } else {
+      return doc.spaceEvent;
+    }
+  }
+  if ((doc.account?.maxClearedLevel || 0) < SPACE_EVENT_UNLOCK_LEVEL) {
+    return null;
+  }
+  const dayKey = getDayKey(now);
+  const meta = doc.spaceEventMeta || (doc.spaceEventMeta = {
+    lastCheckedDayKey: '',
+    lastTriggeredDayKey: '',
+    consecutiveQuietDays: 0,
+  });
+  if (meta.lastCheckedDayKey === dayKey) {
+    return null;
+  }
+  meta.lastCheckedDayKey = dayKey;
+
+  const curve = SPACE_EVENT_TRIGGER_CURVE.length > 0 ? SPACE_EVENT_TRIGGER_CURVE : [0.5, 0.8, 0.9];
+  const quietDays = Math.max(0, Number(meta.consecutiveQuietDays) || 0);
+  const prob = Math.min(MAX_DROP_CHANCE, curve[Math.min(quietDays, curve.length - 1)]);
+  if (rng() >= prob) {
+    meta.consecutiveQuietDays = quietDays + 1;
+    return null;
+  }
+  meta.consecutiveQuietDays = 0;
+  meta.lastTriggeredDayKey = dayKey;
+
+  const commonMats = getCommonMaterials();
+  const builtBuildings = BUILDINGS.filter((b) => b.enabled && (doc.buildings[b.id]?.level || 0) >= 1);
+  const unlockedSceneList = SCENES.filter((sc) => isSceneUnlocked(doc, sc.id));
+  const totalCommonQty = commonMats.reduce((s, m) => s + getInvQty(doc, 'material', m.id), 0);
+
+  const eligible = [];
+  if (builtBuildings.length > 0) eligible.push('meteor_storm');
+  if (unlockedSceneList.length >= 2) eligible.push('alien_blockade');
+  if (totalCommonQty >= 3) eligible.push('pirate_raid');
+  if (eligible.length === 0) return null;
+
+  const evType = eligible[Math.floor(rng() * eligible.length) % eligible.length];
+  const createdAt = now.toISOString();
+  const expiresAt = new Date(now.getTime() + SPACE_EVENT_DURATION_SECONDS * 1000).toISOString();
+  const evId = genId('ev');
+
+  doc.baseShield = doc.baseShield || { charge: 0 };
+  if ((doc.baseShield.charge || 0) >= BASE_SHIELD_MAX) {
+    doc.baseShield.charge = 0;
+    doc.spaceEvent = {
+      id: evId,
+      type: evType,
+      status: 'shield_intercepted',
+      dayKey,
+      title: '护盾拦截捷报',
+      description: '基地防御护盾成功拦下深空危机，所有设施与物资安然无恙！',
+      effectText: '全额拦截 · 可免费回收残骸战利品',
+      createdAt,
+      expiresAt,
+      seizedMaterials: [],
+      repairCostCores: 0,
+      repairCostMaterials: [],
+      rewardPreview: { cores: 60, rewardText: '随机精良材料 ×1 + 60 晶核' },
+      shieldIntercepted: true,
+    };
+    return doc.spaceEvent;
+  }
+
+  if (evType === 'meteor_storm') {
+    const target = builtBuildings[Math.floor(rng() * builtBuildings.length) % builtBuildings.length];
+    const themeMatMap = {
+      energy_core: 'mat_energy_common',
+      research_lab: 'mat_crystal_common',
+      supply_workshop: 'mat_mech_common',
+      comms_tower: 'mat_circuit_common',
+    };
+    const effectMap = {
+      energy_core: '离线晶核产速暂降至 50%',
+      research_lab: '新排程合成耗时增加 30%',
+      supply_workshop: '新排程制造耗时增加 30%',
+      comms_tower: '每日委托晶核加成暂回 1.0×',
+    };
+    const matId = themeMatMap[target.id] || 'mat_mech_common';
+    doc.spaceEvent = {
+      id: evId,
+      type: 'meteor_storm',
+      status: 'active',
+      dayKey,
+      title: '陨石磁暴来袭',
+      description: `高能陨石磁暴波及了【${target.name}】，需要紧急抢修！`,
+      effectText: effectMap[target.id] || '建筑运转效率受损',
+      createdAt,
+      expiresAt,
+      targetBuildingId: target.id,
+      seizedMaterials: [],
+      repairCostCores: 100,
+      repairCostMaterials: [{ itemType: 'material', itemId: matId, quantity: 3 }],
+      rewardPreview: { cores: 40, rewardText: '随机精良材料 ×1 + 40 晶核' },
+      shieldIntercepted: false,
+    };
+    return doc.spaceEvent;
+  }
+
+  if (evType === 'alien_blockade') {
+    const highestIdx = Math.max(...unlockedSceneList.map((s) => s.index));
+    const nonFrontier = unlockedSceneList.filter((s) => s.index < highestIdx);
+    const targetScene = nonFrontier[Math.floor(rng() * nonFrontier.length) % nonFrontier.length];
+    const pool = commonMats.slice();
+    const picked = [];
+    while (picked.length < 2 && pool.length > 0) {
+      const i = Math.floor(rng() * pool.length) % pool.length;
+      picked.push(pool.splice(i, 1)[0].id);
+    }
+    doc.spaceEvent = {
+      id: evId,
+      type: 'alien_blockade',
+      status: 'active',
+      dayKey,
+      title: '外星舰队封锁',
+      description: `未知舰队封锁了【${targetScene.name}】航道，24 小时内暂不可抵达。`,
+      effectText: `【${targetScene.name}】航道受阻（主线最新星域不受影响）`,
+      createdAt,
+      expiresAt,
+      targetSceneId: targetScene.id,
+      seizedMaterials: [],
+      repairCostCores: 180,
+      repairCostMaterials: picked.map((id) => ({ itemType: 'material', itemId: id, quantity: 2 })),
+      rewardPreview: { cores: 60, rewardText: '精良/稀有材料 ×1 + 60 晶核' },
+      shieldIntercepted: false,
+    };
+    return doc.spaceEvent;
+  }
+
+  const seizeTarget = Math.min(totalCommonQty, rng() < 0.5 ? 2 : 3);
+  const stockList = commonMats
+    .map((m) => ({ id: m.id, qty: getInvQty(doc, 'material', m.id) }))
+    .filter((x) => x.qty > 0)
+    .sort((a, b) => b.qty - a.qty);
+  let remain = seizeTarget;
+  const seizedMap = new Map();
+  for (const entry of stockList) {
+    if (remain <= 0) break;
+    const take = Math.min(entry.qty, remain);
+    if (take > 0) {
+      addInvQty(doc, 'material', entry.id, -take);
+      seizedMap.set(entry.id, (seizedMap.get(entry.id) || 0) + take);
+      remain -= take;
+    }
+  }
+  const seizedMaterials = Array.from(seizedMap.entries()).map(([itemId, quantity]) => ({
+    itemType: 'material',
+    itemId,
+    quantity,
+  }));
+  const otherWithStock = commonMats.find((m) => !seizedMap.has(m.id) && getInvQty(doc, 'material', m.id) >= 1);
+  const repairCostCores = otherWithStock ? 120 : 150;
+  const repairCostMaterials = otherWithStock
+    ? [{ itemType: 'material', itemId: otherWithStock.id, quantity: 1 }]
+    : [];
+  doc.spaceEvent = {
+    id: evId,
+    type: 'pirate_raid',
+    status: 'active',
+    dayKey,
+    title: '星际海盗劫掠',
+    description: '海盗突袭并劫持了一批基础材料，24 小时内未追回将永久丢失！',
+    effectText: `被劫 ${seizeTarget} 个普通材料（稀有/传说与能量包安全）`,
+    createdAt,
+    expiresAt,
+    seizedMaterials,
+    repairCostCores,
+    repairCostMaterials,
+    rewardPreview: { cores: 0, rewardText: '全额追回被劫材料 + 随机精良材料 ×1' },
+    shieldIntercepted: false,
+  };
+  return doc.spaceEvent;
+}
+
+function formatSpaceEventPayload(doc, now, rng) {
+  const ev = syncSpaceEvent(doc, now, rng);
+  if (!ev) return null;
+  const remainingSeconds = Math.max(0, Math.floor((Date.parse(ev.expiresAt) - now.getTime()) / 1000));
+  return { ...ev, remainingSeconds };
+}
+
+function computeEnergyCorePendingYield(bState, now, damaged = false) {
   const cfg = BUILDING_MAP.get('energy_core');
   const lvlCfg = cfg.levels.find((l) => l.level === Math.max(1, bState.level));
   if (!lvlCfg || !bState.prodLastClaimAt) {
@@ -582,7 +803,8 @@ function computeEnergyCorePendingYield(bState, now) {
   }
   const elapsedSeconds = Math.min(rawElapsed, MAX_OFFLINE_PROD_SECONDS);
   const capped = rawElapsed >= MAX_OFFLINE_PROD_SECONDS;
-  const pendingCores = Math.min(lvlCfg.coresStorageCap, Math.floor((elapsedSeconds / 3600) * lvlCfg.coresPerHour));
+  const rawCores = Math.min(lvlCfg.coresStorageCap, Math.floor((elapsedSeconds / 3600) * lvlCfg.coresPerHour));
+  const pendingCores = damaged ? Math.floor(rawCores * 0.5) : rawCores;
   const packInterval = lvlCfg.staminaPackIntervalSeconds || 0;
   const packCap = lvlCfg.staminaPackStorageCap || 0;
   const pendingStaminaPacks =
@@ -821,10 +1043,14 @@ function formatStatePayload(doc, now, rng = Math.random) {
     };
   });
 
+  const spaceEvent = formatSpaceEventPayload(doc, now, rng);
   const buildings = BUILDINGS.filter((b) => b.enabled).map((cfg) => {
     const st = doc.buildings[cfg.id];
     const queue = Array.isArray(st.craftQueue) ? st.craftQueue : [];
-    const pendingYield = cfg.id === 'energy_core' ? computeEnergyCorePendingYield(st, now) : null;
+    const pendingYield =
+      cfg.id === 'energy_core'
+        ? computeEnergyCorePendingYield(st, now, isBuildingDamagedByEvent(doc, 'energy_core'))
+        : null;
     const readyCraftCount = queue.filter((q) => Date.parse(q.finishAt) <= now.getTime()).length;
     const dailyCraftCounts = st.dailyCraft && st.dailyCraft.dayKey === dayKey ? st.dailyCraft.counts || {} : {};
     return {
@@ -863,6 +1089,11 @@ function formatStatePayload(doc, now, rng = Math.random) {
     }));
 
   const dailyBonus = computeDailyBonusState(doc, now);
+  const baseShield = {
+    charge: Math.max(0, Math.min(BASE_SHIELD_MAX, Number(doc.baseShield?.charge || 0))),
+    maxCharge: BASE_SHIELD_MAX,
+    chargePerCommon: BASE_SHIELD_CHARGE_PER_COMMON,
+  };
   const claimableMissionCount =
     missions.filter((m) => m.status === 'claimable').length + (dailyBonus.status === 'claimable' ? 1 : 0);
   const coreSt = buildings.find((b) => b.buildingId === 'energy_core');
@@ -895,11 +1126,14 @@ function formatStatePayload(doc, now, rng = Math.random) {
     missions,
     dailyBonus,
     endlessGroup,
+    baseShield,
+    spaceEvent,
     adQuotas,
     redDots: {
       base: hasBaseClaimable,
       mission: claimableMissionCount > 0,
       claimableMissionCount,
+      event: Boolean(spaceEvent),
     },
   };
 }
@@ -1002,6 +1236,10 @@ async function dispatch(action, rawPayload, ctx) {
             throw new AppError('LEVEL_LOCKED', 'Level is not unlocked yet');
           }
           sceneId = getSceneForLevel(levelOrWave).id;
+          syncSpaceEvent(doc, now, rng);
+          if (isSceneBlockadedByEvent(doc, sceneId)) {
+            throw new AppError('SCENE_EVENT_BLOCKED', 'Scene is temporarily blockaded by alien fleet');
+          }
           clearCount = doc.levels[String(levelOrWave)]?.clearCount || 0;
           const isFreeFirstClear = levelOrWave <= FREE_STAMINA_MAX_LEVEL && clearCount === 0;
           staminaCost = isFreeFirstClear ? 0 : LEVEL_STAMINA_COST;
@@ -1365,7 +1603,8 @@ async function dispatch(action, rawPayload, ctx) {
         if (!st || st.level < 1) throw new AppError('BUILDING_NOT_BUILT', 'Central energy core not active');
         ensureMissions(doc, now);
 
-        const pending = computeEnergyCorePendingYield(st, now);
+        syncSpaceEvent(doc, now, rng);
+        const pending = computeEnergyCorePendingYield(st, now, isBuildingDamagedByEvent(doc, 'energy_core'));
         if (pending.pendingCores <= 0 && pending.pendingStaminaPacks <= 0) {
           throw new AppError('NOTHING_TO_CLAIM', 'No offline yield ready yet');
         }
@@ -1437,7 +1676,9 @@ async function dispatch(action, rawPayload, ctx) {
         for (const mat of recipe.costMaterials) {
           addInvQty(doc, mat.itemType, mat.itemId, -mat.quantity);
         }
-        const durationSec = Math.max(30, Math.round(recipe.durationSeconds * (lvlCfg.craftTimeMultiplier || 1.0)));
+        syncSpaceEvent(doc, now, rng);
+        const damageMult = isBuildingDamagedByEvent(doc, recipe.buildingId) ? 1.3 : 1.0;
+        const durationSec = Math.max(30, Math.round(recipe.durationSeconds * (lvlCfg.craftTimeMultiplier || 1.0) * damageMult));
         const entry = {
           id: genId('craft'),
           recipeId: recipe.id,
@@ -1506,9 +1747,10 @@ async function dispatch(action, rawPayload, ctx) {
         if (m.status === 'claimed') throw new AppError('MISSION_ALREADY_CLAIMED', 'Mission already claimed');
         if (m.status !== 'claimable') throw new AppError('MISSION_NOT_COMPLETE', 'Mission is not ready to claim');
         const tmpl = MISSION_MAP.get(missionId);
+        syncSpaceEvent(doc, now, rng);
         const commsLv = doc.buildings.comms_tower?.level || 0;
         const commsMult =
-          m.category === 'daily'
+          m.category === 'daily' && !isBuildingDamagedByEvent(doc, 'comms_tower')
             ? (BUILDING_MAP.get('comms_tower').levels.find((l) => l.level === commsLv) || {}).missionRewardMultiplier || 1.0
             : 1.0;
         const coresReward = Math.round(tmpl.rewardCores * commsMult);
@@ -1557,8 +1799,11 @@ async function dispatch(action, rawPayload, ctx) {
       const { result } = await runIdempotent(tx, openid, payload.requestId, 'mission_claim_all', async () => {
         ensureMissions(doc, now);
         const dayKey = getDayKey(now);
+        syncSpaceEvent(doc, now, rng);
         const commsLv = doc.buildings.comms_tower?.level || 0;
-        const dailyMult = (BUILDING_MAP.get('comms_tower').levels.find((l) => l.level === commsLv) || {}).missionRewardMultiplier || 1.0;
+        const dailyMult = isBuildingDamagedByEvent(doc, 'comms_tower')
+          ? 1.0
+          : (BUILDING_MAP.get('comms_tower').levels.find((l) => l.level === commsLv) || {}).missionRewardMultiplier || 1.0;
 
         let totalCoresReward = 0;
         const claimedMissionIds = [];
@@ -1747,6 +1992,124 @@ async function dispatch(action, rawPayload, ctx) {
         return { adScene, usedCount: doc.adQuotas[qKey].usedCount, dailyLimit: rule.dailyLimit, grant };
       });
       return { ...result, replayed };
+    }
+
+    if (action === 'event/shield_charge') {
+      const { result } = await runIdempotent(tx, openid, payload.requestId, 'event_shield_charge', async () => {
+        const materialId = String(payload.materialId || '');
+        const mat = MATERIAL_MAP.get(materialId);
+        if (!mat || !mat.enabled || mat.quality !== 'common') {
+          throw new AppError('INVALID_ITEM', 'Only common materials can charge base shield');
+        }
+        doc.baseShield = doc.baseShield || { charge: 0 };
+        const curCharge = Math.max(0, Math.min(BASE_SHIELD_MAX, Number(doc.baseShield.charge || 0)));
+        if (curCharge >= BASE_SHIELD_MAX) {
+          throw new AppError('SHIELD_ALREADY_FULL', 'Base shield is already at 100%');
+        }
+        const maxNeed = Math.ceil((BASE_SHIELD_MAX - curCharge) / BASE_SHIELD_CHARGE_PER_COMMON);
+        const requestedQty = Math.max(1, Math.min(10, Math.floor(Number(payload.quantity) || 1)));
+        const usedQuantity = Math.min(requestedQty, maxNeed);
+        const remainingMaterialQuantity = addInvQty(doc, 'material', materialId, -usedQuantity);
+        const nextCharge = Math.min(BASE_SHIELD_MAX, curCharge + usedQuantity * BASE_SHIELD_CHARGE_PER_COMMON);
+        doc.baseShield.charge = nextCharge;
+        await touchSave();
+        return {
+          charge: nextCharge,
+          maxCharge: BASE_SHIELD_MAX,
+          materialId,
+          usedQuantity,
+          remainingMaterialQuantity,
+        };
+      });
+      return result;
+    }
+
+    if (action === 'event/resolve') {
+      const { result } = await runIdempotent(tx, openid, payload.requestId, 'event_resolve', async () => {
+        ensureMissions(doc, now);
+        const ev = syncSpaceEvent(doc, now, rng);
+        if (!ev || (payload.eventId && ev.id !== String(payload.eventId))) {
+          throw new AppError('EVENT_NOT_FOUND', 'Space event not found or expired');
+        }
+
+        const uncommonMats = MATERIALS.filter((m) => m.enabled && !m.sourceEndless && m.quality === 'uncommon');
+        const rareMats = MATERIALS.filter((m) => m.enabled && !m.sourceEndless && m.quality === 'rare');
+        const rewardMaterials = [];
+        const restoredMaterials = [];
+        const claimableMissions = [];
+
+        if (ev.shieldIntercepted) {
+          const coresAwarded = Number(ev.rewardPreview?.cores || 60);
+          doc.account.cores += coresAwarded;
+          claimableMissions.push(...advanceMissions(doc, { type: 'earn_cores', amount: coresAwarded }, now));
+          if (uncommonMats.length > 0) {
+            const pick = uncommonMats[Math.floor(rng() * uncommonMats.length) % uncommonMats.length];
+            addInvQty(doc, 'material', pick.id, 1);
+            rewardMaterials.push({ materialId: pick.id, name: pick.name, quantity: 1 });
+            claimableMissions.push(...advanceMissions(doc, { type: 'collect_material', amount: 1, materialId: pick.id }, now));
+          }
+          doc.spaceEvent = null;
+          await touchSave();
+          return {
+            resolved: true,
+            eventType: ev.type,
+            shieldIntercepted: true,
+            coresAwarded,
+            restoredMaterials,
+            rewardMaterials,
+            claimableMissions: Array.from(new Set(claimableMissions)),
+          };
+        }
+
+        const costCores = Math.max(0, Number(ev.repairCostCores || 0));
+        if (doc.account.cores < costCores) {
+          throw new AppError('INSUFFICIENT_CORES', 'Not enough cores to resolve event');
+        }
+        for (const mat of ev.repairCostMaterials || []) {
+          if (getInvQty(doc, mat.itemType, mat.itemId) < mat.quantity) {
+            throw new AppError('INSUFFICIENT_ITEM', `Insufficient ${mat.itemId}`);
+          }
+        }
+        doc.account.cores -= costCores;
+        for (const mat of ev.repairCostMaterials || []) {
+          addInvQty(doc, mat.itemType, mat.itemId, -mat.quantity);
+        }
+
+        for (const sm of ev.seizedMaterials || []) {
+          addInvQty(doc, sm.itemType, sm.itemId, sm.quantity);
+          restoredMaterials.push({ ...sm });
+        }
+
+        const coresAwarded = Math.max(0, Number(ev.rewardPreview?.cores || 0));
+        if (coresAwarded > 0) {
+          doc.account.cores += coresAwarded;
+          claimableMissions.push(...advanceMissions(doc, { type: 'earn_cores', amount: coresAwarded }, now));
+        }
+
+        const rewardPool =
+          ev.type === 'alien_blockade' && rng() < 0.45 && rareMats.length > 0
+            ? rareMats
+            : uncommonMats;
+        if (rewardPool.length > 0) {
+          const pick = rewardPool[Math.floor(rng() * rewardPool.length) % rewardPool.length];
+          addInvQty(doc, 'material', pick.id, 1);
+          rewardMaterials.push({ materialId: pick.id, name: pick.name, quantity: 1 });
+          claimableMissions.push(...advanceMissions(doc, { type: 'collect_material', amount: 1, materialId: pick.id }, now));
+        }
+
+        doc.spaceEvent = null;
+        await touchSave();
+        return {
+          resolved: true,
+          eventType: ev.type,
+          shieldIntercepted: false,
+          coresAwarded,
+          restoredMaterials,
+          rewardMaterials,
+          claimableMissions: Array.from(new Set(claimableMissions)),
+        };
+      });
+      return result;
     }
 
     if (action === 'endless/refresh') {

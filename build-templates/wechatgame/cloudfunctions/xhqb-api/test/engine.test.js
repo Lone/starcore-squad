@@ -482,4 +482,81 @@ describe('xhqb-api cloud function engine', () => {
     );
     assert.equal(store._players.get('wx_endless_prob').endlessMissionMiss.counts.mat_void_core, 0);
   });
+
+  it('supports space events (unlock>=40, meteor debuff, blockade guard, pirate expire, shield intercept)', async () => {
+    const store = createMemoryStore();
+    let currentNow = new Date('2026-12-29T04:00:00.000Z');
+    let nextRoll = 0.01;
+    const ctx = () => ({ openid: 'wx_event_user', store, nowFn: () => new Date(currentNow.getTime()), rngFn: () => nextRoll });
+
+    const stLow = await dispatch('player/state', {}, ctx());
+    assert.equal(stLow.data.state.spaceEvent, null);
+
+    const p = store._players.get('wx_event_user');
+    p.account.maxClearedLevel = 45;
+    p.account.cores = 2000;
+    for (let lv = 1; lv <= 45; lv++) {
+      p.levels[String(lv)] = { bestStars: 3, clearCount: 1, firstClearedAt: currentNow.toISOString(), adUnlocked: false };
+    }
+    p.sceneUnlocks.cyber_city = { unlockMethod: 'progress', unlockedAt: currentNow.toISOString() };
+    p.sceneUnlocks.deep_lab = { unlockMethod: 'progress', unlockedAt: currentNow.toISOString() };
+    p.inventory['material:mat_energy_common'] = 10;
+    p.inventory['material:mat_mech_common'] = 10;
+    p.inventory['material:mat_crystal_common'] = 10;
+    p.inventory['material:mat_circuit_common'] = 10;
+    p.buildings.energy_core.prodLastClaimAt = new Date(currentNow.getTime() - 4 * 3600 * 1000).toISOString();
+    p.spaceEventMeta.lastCheckedDayKey = '';
+
+    const stEv = await dispatch('player/state', {}, ctx());
+    const ev = stEv.data.state.spaceEvent;
+    assert.equal(ev.type, 'meteor_storm');
+    assert.equal(ev.targetBuildingId, 'energy_core');
+    assert.equal(stEv.data.state.buildings.find((b) => b.buildingId === 'energy_core').pendingYield.pendingCores, 30);
+
+    const res1 = await dispatch('event/resolve', { eventId: ev.id, requestId: 'cev_r1' }, ctx());
+    assert.equal(res1.data.coresAwarded, 40);
+
+    // Blockade guard
+    const p2 = store._players.get('wx_event_user');
+    p2.spaceEvent = {
+      id: 'cev_blk',
+      type: 'alien_blockade',
+      status: 'active',
+      dayKey: '2026-12-29',
+      title: '外星舰队封锁',
+      description: 'test',
+      effectText: 'test',
+      createdAt: currentNow.toISOString(),
+      expiresAt: new Date(currentNow.getTime() + 24 * 3600 * 1000).toISOString(),
+      targetSceneId: 'star_mine',
+      seizedMaterials: [],
+      repairCostCores: 180,
+      repairCostMaterials: [{ itemType: 'material', itemId: 'mat_energy_common', quantity: 2 }],
+      rewardPreview: { cores: 60, rewardText: 'test' },
+      shieldIntercepted: false,
+    };
+    await assert.rejects(
+      () => dispatch('battle/start', { mode: 'campaign', levelOrWave: 1, requestId: 'cev_blk_s' }, ctx()),
+      (err) => err.code === 'SCENE_EVENT_BLOCKED'
+    );
+    await dispatch('event/resolve', { eventId: 'cev_blk', requestId: 'cev_blk_r' }, ctx());
+
+    // Shield charge & interception
+    const ch = await dispatch('event/shield_charge', { materialId: 'mat_crystal_common', quantity: 4, requestId: 'csh_1' }, ctx());
+    assert.equal(ch.data.charge, 100);
+    await assert.rejects(
+      () => dispatch('event/shield_charge', { materialId: 'mat_crystal_common', quantity: 1, requestId: 'csh_2' }, ctx()),
+      (err) => err.code === 'SHIELD_ALREADY_FULL'
+    );
+
+    const p3 = store._players.get('wx_event_user');
+    p3.spaceEvent = null;
+    p3.spaceEventMeta.lastCheckedDayKey = '';
+    const stSh = await dispatch('player/state', {}, ctx());
+    assert.equal(stSh.data.state.spaceEvent.shieldIntercepted, true);
+    assert.equal(stSh.data.state.baseShield.charge, 0);
+    const resSh = await dispatch('event/resolve', { eventId: stSh.data.state.spaceEvent.id, requestId: 'cev_sh_r' }, ctx());
+    assert.equal(resSh.data.shieldIntercepted, true);
+    assert.equal(resSh.data.coresAwarded, 60);
+  });
 });

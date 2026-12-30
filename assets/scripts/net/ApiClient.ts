@@ -261,6 +261,35 @@ class ApiClientImpl {
     ): Promise<{ roundIndex: number; stages: any[] }> {
         return this.invoke('endless/next_round', { requestId });
     }
+
+    public chargeBaseShield(
+        materialId: string,
+        quantity = 1,
+        requestId = this.genRequestId('shld')
+    ): Promise<{
+        charge: number;
+        maxCharge: number;
+        materialId: string;
+        usedQuantity: number;
+        remainingMaterialQuantity: number;
+    }> {
+        return this.invoke('event/shield_charge', { materialId, quantity, requestId });
+    }
+
+    public resolveSpaceEvent(
+        eventId: string,
+        requestId = this.genRequestId('evres')
+    ): Promise<{
+        resolved: boolean;
+        eventType: string;
+        shieldIntercepted: boolean;
+        coresAwarded: number;
+        restoredMaterials: Array<{ itemType: string; itemId: string; quantity: number }>;
+        rewardMaterials: Array<{ materialId: string; name: string; quantity: number }>;
+        claimableMissions?: string[];
+    }> {
+        return this.invoke('event/resolve', { eventId, requestId });
+    }
 }
 
 export const ApiClient = new ApiClientImpl();

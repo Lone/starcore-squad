@@ -15,15 +15,24 @@ import {
     Sprite,
     SpriteFrame,
     Texture2D,
+    Tween,
+    tween,
     UIOpacity,
     UITransform,
     Vec2,
+    Vec3,
     view,
 } from 'cc';
 import { AdService } from '../core/AdService';
 import { BattleSettleGate } from '../core/BattleSettleGate';
 import { AudioManager } from '../core/AudioManager';
-import type { BaseGuideAction, BaseRequirementEvaluation } from '../core/BaseRequirementHelper';
+import {
+    resolveCoresGuideAction,
+    resolveMaterialGuide,
+    type BaseGuideAction,
+    type BaseRequirementEvaluation,
+    type BaseRequirementSnapshot,
+} from '../core/BaseRequirementHelper';
 import { BundleLoader } from '../core/BundleLoader';
 import {
     getNextOverclockSpeed,
@@ -276,6 +285,13 @@ export class GameController extends Component {
     private worldMapView: WorldMapView | null = null;
     private endlessMapView: EndlessMapView | null = null;
     private endlessRefreshPending = false;
+    private homeEventAlertNode: Node | null = null;
+    private homeEventPulseGfx: Graphics | null = null;
+    private homeEventLabel: Label | null = null;
+    private homeEventIconGfx: Graphics | null = null;
+    private autoShownEventIds = new Set<string>();
+    private activeModalPanel: Node | null = null;
+    private activeModalMask: Node | null = null;
     private selectContentNode!: Node;
     private rankTab: 'level' | 'stars' | 'endless' = 'level';
     private rankAvatarSf: SpriteFrame | null = null;
@@ -1024,6 +1040,46 @@ export class GameController extends Component {
             });
         }
 
+        // 首页悬挂危机警报 / 护盾捷报按钮（仅在存在活跃事件时显示，点击随时弹出统一危机弹窗）
+        const alertY = Math.min(
+            Math.round(capsuleBarY - 122),
+            sideCenterY + sidePitch * (Platform.caps.friendRank !== 'none' ? 2 : 1.5)
+        );
+        const alertWrap = createUINode('HomeEventAlertBtn', this.homeLayer, 88, 98);
+        alertWrap.setPosition(sideX, alertY);
+        const pulseNode = createUINode('HomeEventPulseGfx', alertWrap, 100, 100);
+        pulseNode.setPosition(0, 12);
+        this.homeEventPulseGfx = pulseNode.addComponent(Graphics);
+        const alertCircle = createUINode('HomeEventCircle', alertWrap, 68, 68);
+        alertCircle.setPosition(0, 12);
+        UIKit.attachSkin(alertCircle, 'home_btn_round', 68, 68, (fb) => {
+            const fg = fb.addComponent(Graphics);
+            fg.fillColor = new Color(68, 16, 36, 240);
+            fg.circle(0, 0, 34);
+            fg.fill();
+            fg.strokeColor = new Color().fromHEX('#FB7185');
+            fg.lineWidth = 2.6;
+            fg.circle(0, 0, 32.5);
+            fg.stroke();
+        });
+        const alertIconNode = createUINode('HomeEventIconGfx', alertCircle, 42, 42);
+        this.homeEventIconGfx = alertIconNode.addComponent(Graphics);
+        this.homeEventLabel = createLabel('HomeEventLbl', alertWrap, '警报', 18, '#FFE4E6', true, 78, 24);
+        this.homeEventLabel.enableShadow = true;
+        this.homeEventLabel.shadowColor = new Color(6, 14, 34, 235);
+        this.homeEventLabel.shadowOffset = new Vec2(0, -1.5);
+        this.homeEventLabel.shadowBlur = 3;
+        this.homeEventLabel.node.setPosition(0, -34);
+        const alertBtn = alertWrap.addComponent(Button);
+        alertBtn.transition = Button.Transition.SCALE;
+        alertBtn.zoomScale = 0.92;
+        alertWrap.on(Button.EventType.CLICK, () => {
+            AudioManager.playClick();
+            this.showSpaceEventModal();
+        });
+        alertWrap.active = false;
+        this.homeEventAlertNode = alertWrap;
+
         // 计算垂直布局（兼容超矮屏、VOL-AL00 短宽屏、16:9 与 20:9 长屏；高度不足时优先压缩中央机器人舞台以保障底部 Tab 完整展示）
         const topSafe = Math.max(UITokens.safeArea.topMin, this.safeTop);
         const homeSafeBottom = Math.max(UITokens.safeArea.bottomMin, this.safeBottom);
@@ -1556,6 +1612,8 @@ export class GameController extends Component {
                 onJumpToLevel: (sceneId, level) => this.showLevelSelect(sceneId, level),
                 onShowRequirementModal: (evaluation) => this.showBaseRequirementModal(evaluation),
                 onExecuteGuideAction: (action) => this.executeBaseGuideAction(action),
+                onOpenSpaceEvent: () => this.showSpaceEventModal(),
+                onOpenShieldCharge: () => this.showBaseShieldChargeModal(),
                 onStateChanged: () => this.refreshHomeHUD(),
             },
             initialTab,
@@ -1864,6 +1922,13 @@ export class GameController extends Component {
         this.closeModal();
         this.refreshHomeHUD();
         void this.checkHomeUserAuthAndAvatar();
+        if (!this.tryShowDailyBriefingModal()) {
+            const ev = GameState.instance.getSpaceEvent();
+            if (ev && !this.autoShownEventIds.has(ev.id)) {
+                this.autoShownEventIds.add(ev.id);
+                this.showSpaceEventModal();
+            }
+        }
     }
 
     private syncHomeUserInfoButton(): void {
@@ -2034,6 +2099,52 @@ export class GameController extends Component {
         }
         if (this.homeMissionRedDot && this.homeMissionRedDot.isValid) {
             this.homeMissionRedDot.active = gs.redDots.mission;
+        }
+        if (this.homeEventAlertNode && this.homeEventAlertNode.isValid) {
+            const ev = gs.getSpaceEvent();
+            this.homeEventAlertNode.active = Boolean(ev);
+            if (ev) {
+                const isShield = ev.shieldIntercepted;
+                if (this.homeEventLabel && this.homeEventLabel.isValid) {
+                    this.homeEventLabel.string = isShield ? '捷报' : '警报';
+                    this.homeEventLabel.color = new Color().fromHEX(isShield ? '#FEF08A' : '#FFE4E6');
+                }
+                if (this.homeEventIconGfx && this.homeEventIconGfx.isValid) {
+                    const ig = this.homeEventIconGfx;
+                    ig.clear();
+                    if (isShield) {
+                        // 青金护盾图标
+                        ig.fillColor = new Color().fromHEX('#38BDF8');
+                        ig.strokeColor = new Color().fromHEX('#FEF08A');
+                        ig.lineWidth = 2.4;
+                        ig.moveTo(0, 15);
+                        ig.lineTo(13, 8);
+                        ig.lineTo(11, -6);
+                        ig.lineTo(0, -16);
+                        ig.lineTo(-11, -6);
+                        ig.lineTo(-13, 8);
+                        ig.close();
+                        ig.fill();
+                        ig.stroke();
+                    } else {
+                        // 红橙三角感叹号警戒图标
+                        ig.fillColor = new Color().fromHEX('#FB7185');
+                        ig.strokeColor = new Color().fromHEX('#FFE4E6');
+                        ig.lineWidth = 2.2;
+                        ig.moveTo(0, 15);
+                        ig.lineTo(15, -12);
+                        ig.lineTo(-15, -12);
+                        ig.close();
+                        ig.fill();
+                        ig.stroke();
+                        ig.fillColor = new Color(255, 255, 255, 255);
+                        ig.roundRect(-2.2, -3, 4.4, 10, 2);
+                        ig.fill();
+                        ig.circle(0, -7.5, 2.3);
+                        ig.fill();
+                    }
+                }
+            }
         }
 
         if (this.homeEndlessSprite && this.homeEndlessSprite.isValid) {
@@ -2818,6 +2929,10 @@ export class GameController extends Component {
                 this.showUnlockSceneAdModal(this.starMapSelectedId);
                 return;
             }
+            if (gs.isSceneBlockaded(this.starMapSelectedId)) {
+                this.showSpaceEventModal();
+                return;
+            }
             this.showLevelSelect(this.starMapSelectedId);
         });
 
@@ -3250,7 +3365,10 @@ export class GameController extends Component {
             this.starMapBottomTitleLabel.string = selScene.name;
         }
         if (this.starMapBottomDescLabel && this.starMapBottomDescLabel.isValid) {
-            this.starMapBottomDescLabel.string = selCfg.description;
+            const blocked = gs.isSceneBlockaded(this.starMapSelectedId);
+            this.starMapBottomDescLabel.string = blocked
+                ? `⚠ 外星舰队封锁中（点击解除）· ${selCfg.description}`
+                : selCfg.description;
         }
 
         if (this.starMapEnterBtnSprite && this.starMapEnterBtnSprite.isValid) {
@@ -3281,6 +3399,10 @@ export class GameController extends Component {
     // =========================================================================
 
     private showLevelSelect(sceneId: SceneId, focusLevel?: number): void {
+        if (GameState.instance.isSceneBlockaded(sceneId)) {
+            this.showSpaceEventModal();
+            return;
+        }
         this.navigateTo({ page: 'select', sceneId, focusLevel });
     }
 
@@ -6227,10 +6349,13 @@ export class GameController extends Component {
         height: number,
         title: string,
         borderHex = Colors.secondary,
-        onClose?: () => void
+        onClose?: () => void,
+        options?: { closeOnMaskTap?: boolean }
     ): Node {
         Platform.auth.unmountProfileAuthTrigger();
         this.activeWinPanel = null;
+        if (this.activeModalPanel?.isValid) Tween.stopAllByTarget(this.activeModalPanel);
+        if (this.activeModalMask?.isValid) Tween.stopAllByTarget(this.activeModalMask);
         this.modalLayer.removeAllChildren();
         this.modalLayer.active = true;
 
@@ -6239,13 +6364,23 @@ export class GameController extends Component {
         mg.fillColor = new Color(8, 12, 28, 195);
         mg.rect(-this.fullWidth / 2, -this.fullHeight / 2, this.fullWidth, this.fullHeight);
         mg.fill();
+        const maskOp = mask.addComponent(UIOpacity);
+        maskOp.opacity = 0;
+        tween(maskOp).to(0.14, { opacity: 255 }).start();
         mask.on(Input.EventType.TOUCH_START, () => {
-            // 阻止事件穿透
+            if (options?.closeOnMaskTap) {
+                if (onClose) onClose();
+                else this.closeModal();
+            }
         });
+        this.activeModalMask = mask;
 
         const panel = createUINode('ModalPanel', this.modalLayer, width, height);
         UIKit.attachSkin(panel, 'panel_modal', width, height, (fb) => {
             drawRoundRect(fb, width, height, 30, Colors.card, borderHex, 3);
+        });
+        panel.on(Input.EventType.TOUCH_START, (e: any) => {
+            if (e && typeof e.propagationStopped === 'boolean') e.propagationStopped = true;
         });
 
         createLabel('ModalTitle', panel, title, 32, Colors.textMain, true, width - 88, 50).node.setPosition(0, height / 2 - 48);
@@ -6269,16 +6404,467 @@ export class GameController extends Component {
             Colors.cardBorder,
             'pill_hud'
         ).node.setPosition(width / 2 - 42, height / 2 - 44);
+
+        // 全局统一 Q 弹跳动弹出动效（总时长 0.30s）
+        const panelOp = panel.addComponent(UIOpacity);
+        panelOp.opacity = 0;
+        panel.setScale(0.72, 0.72, 1);
+        panel.setPosition(0, -18, 0);
+        tween(panelOp).to(0.12, { opacity: 255 }).start();
+        tween(panel)
+            .to(0.14, { scale: new Vec3(1.06, 1.06, 1), position: new Vec3(0, 4, 0) })
+            .to(0.08, { scale: new Vec3(0.97, 0.97, 1), position: new Vec3(0, -1, 0) })
+            .to(0.08, { scale: new Vec3(1.0, 1.0, 1), position: new Vec3(0, 0, 0) })
+            .start();
+        this.activeModalPanel = panel;
         return panel;
     }
 
     private closeModal(): void {
+        if (this.activeModalPanel?.isValid) Tween.stopAllByTarget(this.activeModalPanel);
+        if (this.activeModalMask?.isValid) Tween.stopAllByTarget(this.activeModalMask);
+        this.activeModalPanel = null;
+        this.activeModalMask = null;
         this.activeWinPanel = null;
         this.modalLayer.removeAllChildren();
         this.modalLayer.active = false;
         if (GameState.instance.phase === 'home') {
             this.syncHomeUserInfoButton();
         }
+    }
+
+    private buildSpaceEventSnapshot(): BaseRequirementSnapshot {
+        const gs = GameState.instance;
+        const coreState = gs.getBuildingState('energy_core');
+        return {
+            dayKey: ServerClock.getDayKey(),
+            clearedLevels: Object.keys(gs.save.levelStars).length,
+            currentLevel: gs.save.currentLevel,
+            cores: gs.cores,
+            pendingEnergyCores: coreState?.pendingYield?.pendingCores || 0,
+            claimableMissionCount: gs.redDots.claimableMissionCount || 0,
+            getMaterialCount: (materialId) => gs.getMaterialCount(materialId),
+            isSceneUnlocked: (sceneId) => gs.isSceneUnlocked(sceneId),
+            isLevelUnlocked: (level) => gs.isLevelUnlocked(level),
+            getBuildingLevel: (buildingId) => gs.getBuildingState(buildingId)?.level ?? 0,
+            getBuildingQueueInfo: (buildingId) => {
+                const st = gs.getBuildingState(buildingId);
+                const lv = st?.level ?? 0;
+                const bDef = getBuildingDef(buildingId);
+                const maxSlots = bDef?.levels.find((l) => l.level === lv)?.queueSlots ?? 1;
+                return {
+                    usedSlots: st?.craftQueue?.length ?? 0,
+                    maxSlots,
+                    readyCount: st?.readyCraftCount ?? 0,
+                };
+            },
+            getDailyCraftUsed: (buildingId, recipeId) =>
+                gs.getBuildingState(buildingId)?.dailyCraftCounts?.[recipeId] ?? 0,
+        };
+    }
+
+    private showSpaceEventModal(): void {
+        const gs = GameState.instance;
+        const ev = gs.getSpaceEvent();
+        if (!ev) {
+            this.showToast('当前星域平安无事');
+            return;
+        }
+        const isShield = ev.shieldIntercepted;
+        const accentHex = isShield ? '#FDE047' : '#FB7185';
+        const costRows = isShield ? [] : [
+            ...(ev.repairCostCores > 0 ? [{ kind: 'cores' as const, qty: ev.repairCostCores }] : []),
+            ...ev.repairCostMaterials.map((m) => ({ kind: 'mat' as const, matId: m.itemId, qty: m.quantity })),
+        ];
+        const hasSeized = ev.seizedMaterials.length > 0;
+        const panelW = 596;
+        const rowH = 66;
+        const rowGap = 8;
+        const costListH = costRows.length * (rowH + rowGap);
+        const seizedH = hasSeized ? 76 : 0;
+        const panelH = Math.min(760, Math.max(460, 390 + seizedH + costListH));
+        const panel = this.clearAndShowModal(panelW, panelH, ev.title, accentHex, undefined, { closeOnMaskTap: true });
+
+        const remTxt = ServerClock.formatCountdown(ev.remainingSeconds);
+        const descLbl = createLabel(
+            'EventDesc',
+            panel,
+            `${ev.description}\n${ev.effectText} · 剩余 ${remTxt}`,
+            17,
+            isShield ? '#FEF08A' : '#FFE4E6',
+            false,
+            panelW - 60,
+            66,
+            true
+        );
+        descLbl.lineHeight = 26;
+        descLbl.node.setPosition(0, panelH / 2 - 114);
+
+        let yCursor = panelH / 2 - 168;
+
+        if (hasSeized) {
+            const box = createUINode('EventSeizedBox', panel, panelW - 52, 62);
+            box.setPosition(0, yCursor - 31);
+            drawRoundRect(box, panelW - 52, 62, 12, '#3B1024F0', '#FB7185', 1.6);
+            createLabel('SeizedPrefix', box, '被劫物资：', 16, '#FDA4AF', true, 100, 24).node.setPosition(-panelW / 2 + 86, 0);
+            let sx = -panelW / 2 + 160;
+            for (const sm of ev.seizedMaterials) {
+                createMaterialIconNode(`SzIcon_${sm.itemId}`, box, sm.itemId, 38, {
+                    quality: getMaterialDef(sm.itemId)?.quality,
+                    badgeText: `×${sm.quantity}`,
+                    frameRadius: 8,
+                }).setPosition(sx, 0);
+                sx += 60;
+            }
+            yCursor -= 76;
+        }
+
+        const snapshot = this.buildSpaceEventSnapshot();
+        let allMet = true;
+        if (costRows.length > 0) {
+            const ct = createLabel('EventCostTitle', panel, '修复所需（不消耗能量）', 18, '#7DD3FC', true, panelW - 56, 26);
+            ct.horizontalAlign = Label.HorizontalAlign.LEFT;
+            ct.node.setPosition(0, yCursor - 12);
+            yCursor -= 32;
+
+            for (const row of costRows) {
+                const card = createUINode('EventCostRow', panel, panelW - 52, rowH);
+                card.setPosition(0, yCursor - rowH / 2);
+                const isCores = row.kind === 'cores';
+                const owned = isCores ? gs.cores : gs.getMaterialCount(row.matId);
+                const met = owned >= row.qty;
+                if (!met) allMet = false;
+
+                drawRoundRect(card, panelW - 52, rowH, 12, met ? '#0E2438F0' : '#261428F0', met ? '#34D399' : '#FB7185', 1.4);
+                if (!isCores) {
+                    createMaterialIconNode(`ECostIcon_${row.matId}`, card, row.matId, 42, {
+                        quality: getMaterialDef(row.matId)?.quality,
+                        frameRadius: 8,
+                    }).setPosition(-(panelW - 52) / 2 + 34, 0);
+                }
+                const titleStr = isCores
+                    ? `晶核：${owned} / ${row.qty}`
+                    : `${getMaterialDef(row.matId)?.name || row.matId}：${owned} / ${row.qty}`;
+                const tl = createLabel('ECostTxt', card, `${met ? '✓' : '✗'} ${titleStr}`, 17, met ? '#6EE7B7' : '#FDA4AF', true, 300, 26);
+                tl.horizontalAlign = Label.HorizontalAlign.LEFT;
+                tl.node.setPosition(isCores ? -70 : -36, 0);
+
+                if (!met) {
+                    const action = isCores
+                        ? resolveCoresGuideAction(snapshot)
+                        : resolveMaterialGuide(snapshot, row.matId).action;
+                    if (action) {
+                        createButton(
+                            'ECostGuideBtn',
+                            card,
+                            action.label,
+                            126,
+                            46,
+                            Colors.primary,
+                            Colors.textMain,
+                            17,
+                            () => this.executeBaseGuideAction(action),
+                            '#FFD08A',
+                            'btn_primary'
+                        ).node.setPosition((panelW - 52) / 2 - 78, 0);
+                    }
+                }
+                yCursor -= rowH + rowGap;
+            }
+        }
+
+        const rewardBox = createUINode('EventRewardBox', panel, panelW - 52, 54);
+        rewardBox.setPosition(0, yCursor - 34);
+        drawRoundRect(rewardBox, panelW - 52, 54, 12, '#13264EF2', '#FDE047', 1.6);
+        createLabel('EventRewardTxt', rewardBox, `处理回报：${ev.rewardPreview.rewardText}`, 18, '#FEF08A', true, panelW - 76, 30);
+
+        const ctaLabel = isShield
+            ? '领取护盾捷报'
+            : ev.type === 'meteor_storm'
+                ? '立即抢修'
+                : ev.type === 'alien_blockade'
+                    ? '启动破障'
+                    : '拦截追回';
+
+        createButton(
+            'EventResolveBtn',
+            panel,
+            allMet || isShield ? ctaLabel : '材料或晶核不足',
+            320,
+            66,
+            allMet || isShield ? (isShield ? Colors.warning : Colors.primary) : Colors.slotEmpty,
+            isShield ? '#1E1B18' : Colors.textMain,
+            22,
+            () => {
+                if (!allMet && !isShield) {
+                    this.showToast('请先按上方路径补齐修复所需的晶核或材料');
+                    return;
+                }
+                void ApiClient.resolveSpaceEvent(ev.id)
+                    .then(async (res) => {
+                        await gs.refreshFromServer();
+                        this.closeModal();
+                        const matNames = (res.rewardMaterials || []).map((m) => `${m.name}×${m.quantity}`).join('、');
+                        const restoredCnt = (res.restoredMaterials || []).reduce((s, r) => s + r.quantity, 0);
+                        const parts: string[] = [];
+                        if (restoredCnt > 0) parts.push(`已追回 ${restoredCnt} 个材料`);
+                        if (res.coresAwarded > 0) parts.push(`+${res.coresAwarded} 晶核`);
+                        if (matNames) parts.push(matNames);
+                        this.showToast(`${isShield ? '护盾捷报已领！' : '危机已解除！'}${parts.join(' · ')}`, 2.6);
+                        if (gs.phase === 'base') this.basePageView?.rebuild();
+                        else if (gs.phase === 'starmap') this.refreshStarMapSelection();
+                        this.refreshHomeHUD();
+                    })
+                    .catch((err: any) => {
+                        this.showToast(err instanceof ApiError ? err.message : '处理失败');
+                    });
+            },
+            allMet || isShield ? '#FEF08A' : Colors.cardBorder,
+            allMet || isShield ? 'btn_primary' : 'btn_disabled'
+        ).node.setPosition(0, -panelH / 2 + 58);
+    }
+
+    private showBaseShieldChargeModal(): void {
+        const gs = GameState.instance;
+        const shield = gs.getBaseShield();
+        const pct = Math.max(0, Math.min(100, Math.round((shield.charge / Math.max(1, shield.maxCharge)) * 100)));
+        const commonMats = getCommonMaterials();
+        const panel = this.clearAndShowModal(560, 490, '基地防御护盾充能', '#38BDF8', undefined, { closeOnMaskTap: true });
+        createLabel(
+            'ShieldModalDesc',
+            panel,
+            `当前护盾：${pct}% / 100%（投入 1 个任意普通材料 +25%）\n满 100% 时自动拦截下次深空危机并转为福利捷报！`,
+            17,
+            '#BAE6FD',
+            false,
+            500,
+            56,
+            true
+        ).node.setPosition(0, 152);
+
+        let ry = 74;
+        for (const m of commonMats) {
+            const qty = gs.getMaterialCount(m.id);
+            const row = createUINode(`ShieldRow_${m.id}`, panel, 500, 62);
+            row.setPosition(0, ry);
+            drawRoundRect(row, 500, 62, 12, '#0F1E42F2', qty > 0 ? '#38BDF8' : '#334155', 1.4);
+            createMaterialIconNode(`ShIcon_${m.id}`, row, m.id, 42, { quality: m.quality, frameRadius: 8 }).setPosition(-212, 0);
+            const nl = createLabel('ShName', row, `${m.name}（持有 ${qty}）`, 18, qty > 0 ? Colors.textMain : '#64748B', true, 260, 28);
+            nl.horizontalAlign = Label.HorizontalAlign.LEFT;
+            nl.node.setPosition(-46, 0);
+
+            createButton(
+                `ShBtn_${m.id}`,
+                row,
+                qty > 0 && shield.charge < shield.maxCharge ? '投入 +25%' : shield.charge >= shield.maxCharge ? '已满' : '无库存',
+                132,
+                44,
+                qty > 0 && shield.charge < shield.maxCharge ? '#0284C7' : Colors.slotEmpty,
+                Colors.textMain,
+                17,
+                () => {
+                    if (shield.charge >= shield.maxCharge) {
+                        this.showToast('护盾已满 100%');
+                        return;
+                    }
+                    if (qty <= 0) {
+                        this.showToast('该材料库存不足');
+                        return;
+                    }
+                    void ApiClient.chargeBaseShield(m.id, 1)
+                        .then(async (res) => {
+                            await gs.refreshFromServer();
+                            this.showToast(`护盾已充能至 ${res.charge}%`);
+                            if (gs.phase === 'base') this.basePageView?.rebuild();
+                            this.refreshHomeHUD();
+                            if (res.charge >= res.maxCharge) this.closeModal();
+                            else this.showBaseShieldChargeModal();
+                        })
+                        .catch((err: any) => {
+                            this.showToast(err instanceof ApiError ? err.message : '充能失败');
+                        });
+                },
+                qty > 0 && shield.charge < shield.maxCharge ? '#7DD3FC' : Colors.cardBorder
+            ).node.setPosition(172, 0);
+            ry -= 72;
+        }
+    }
+
+    private tryShowDailyBriefingModal(): boolean {
+        const gs = GameState.instance;
+        if (!gs.save.tutorialCompleted || gs.save.maxClearedLevel < 3 || this.modalLayer.active) {
+            return false;
+        }
+        const dayKey = ServerClock.getDayKey();
+        if (Platform.storage.getItem('xhqb_daily_briefing_day') === dayKey) {
+            return false;
+        }
+
+        const items: Array<{
+            key: string;
+            title: string;
+            sub: string;
+            accent: string;
+            btnLabel: string;
+            onAction: (btnLbl: Label | null, rowCard: Node) => void;
+        }> = [];
+
+        const ev = gs.getSpaceEvent();
+        if (ev) {
+            items.push({
+                key: 'event',
+                title: ev.shieldIntercepted ? '🛡 护盾拦截捷报' : `⚠ ${ev.title}`,
+                sub: ev.shieldIntercepted ? '可直接领取残骸战利品' : ev.effectText,
+                accent: ev.shieldIntercepted ? '#FDE047' : '#FB7185',
+                btnLabel: ev.shieldIntercepted ? '领捷报' : '去处理',
+                onAction: () => this.showSpaceEventModal(),
+            });
+        }
+
+        const coreSt = gs.getBuildingState('energy_core');
+        const pendingCores = coreSt?.pendingYield?.pendingCores || 0;
+        const pendingPacks = coreSt?.pendingYield?.pendingStaminaPacks || 0;
+        if (pendingCores >= 15 || pendingPacks >= 1) {
+            const packTxt = pendingPacks > 0 ? ` + ${pendingPacks} 能量包` : '';
+            items.push({
+                key: 'energy_yield',
+                title: '🔋 能源核心待领取',
+                sub: `可领 ${pendingCores} 晶核${packTxt}`,
+                accent: '#34D399',
+                btnLabel: '直接领取',
+                onAction: (btnLbl, rowCard) => {
+                    if (btnLbl) btnLbl.string = '领取中…';
+                    void ApiClient.claimBuilding('energy_core')
+                        .then(async (res: any) => {
+                            await gs.refreshFromServer();
+                            this.refreshHomeHUD();
+                            this.showToast(`已领取 ${res.claimedCores} 晶核`);
+                            drawRoundRect(rowCard, 520, 74, 14, '#0F2438DD', '#34D399', 1.4);
+                            if (btnLbl) btnLbl.string = '✓ 已领取';
+                        })
+                        .catch((err: any) => {
+                            if (btnLbl) btnLbl.string = '直接领取';
+                            this.showToast(err instanceof ApiError ? err.message : '领取失败');
+                        });
+                },
+            });
+        }
+
+        const readyCraft =
+            (gs.getBuildingState('research_lab')?.readyCraftCount || 0)
+            + (gs.getBuildingState('supply_workshop')?.readyCraftCount || 0);
+        if (readyCraft > 0) {
+            items.push({
+                key: 'craft',
+                title: '🔧 研究与工坊成品就绪',
+                sub: `有 ${readyCraft} 件成品等待收取`,
+                accent: '#38BDF8',
+                btnLabel: '前往收取',
+                onAction: () => {
+                    this.closeModal();
+                    this.showBase('craft');
+                },
+            });
+        }
+
+        const claimableMissions = gs.redDots.claimableMissionCount || 0;
+        if (claimableMissions > 0) {
+            items.push({
+                key: 'missions',
+                title: '🎁 委托奖励待领取',
+                sub: `有 ${claimableMissions} 项奖励可一键领取`,
+                accent: '#FACC15',
+                btnLabel: '一键全领',
+                onAction: (btnLbl, rowCard) => {
+                    if (btnLbl) btnLbl.string = '领取中…';
+                    void ApiClient.claimAllMissions()
+                        .then(async (res) => {
+                            await gs.refreshFromServer();
+                            this.refreshHomeHUD();
+                            this.showToast(`已领取 ${res.claimedCount} 项奖励（+${res.totalCoresReward} 晶核）`);
+                            drawRoundRect(rowCard, 520, 74, 14, '#0F2438DD', '#34D399', 1.4);
+                            if (btnLbl) btnLbl.string = '✓ 已领取';
+                        })
+                        .catch((err: any) => {
+                            if (btnLbl) btnLbl.string = '一键全领';
+                            this.showToast(err instanceof ApiError ? err.message : '领取失败');
+                        });
+                },
+            });
+        }
+
+        if (gs.getLiveStamina() >= gs.staminaMax) {
+            items.push({
+                key: 'stamina_full',
+                title: '⚡ 今日能量已蓄满',
+                sub: `当前 ${gs.getLiveStamina()}/${gs.staminaMax} · 今日材料掉落位置已刷新`,
+                accent: '#7DD3FC',
+                btnLabel: '去闯关',
+                onAction: () => {
+                    this.closeModal();
+                    this.showCampaignLevelDetailModal(gs.save.currentLevel);
+                },
+            });
+        }
+
+        if (items.length === 0) return false;
+        Platform.storage.setItem('xhqb_daily_briefing_day', dayKey);
+
+        const shown = items.slice(0, 4);
+        const panelW = 580;
+        const rowW = 520;
+        const rowH = 74;
+        const gap = 10;
+        const panelH = 190 + shown.length * rowH + Math.max(0, shown.length - 1) * gap;
+        const panel = this.clearAndShowModal(panelW, panelH, '星河领航简报', '#38BDF8', undefined, { closeOnMaskTap: true });
+
+        let ry = panelH / 2 - 102 - rowH / 2;
+        for (const it of shown) {
+            const card = createUINode(`Brief_${it.key}`, panel, rowW, rowH);
+            card.setPosition(0, ry);
+            drawRoundRect(card, rowW, rowH, 14, '#102046F2', it.accent, 1.8);
+            const tl = createLabel('BTitle', card, it.title, 20, it.accent, true, 330, 28);
+            tl.horizontalAlign = Label.HorizontalAlign.LEFT;
+            tl.node.setPosition(-74, 15);
+            const sl = createLabel('BSub', card, it.sub, 15, '#CBD5E1', false, 330, 24);
+            sl.horizontalAlign = Label.HorizontalAlign.LEFT;
+            sl.node.setPosition(-74, -15);
+
+            let acted = false;
+            const b = createButton(
+                `BAct_${it.key}`,
+                card,
+                it.btnLabel,
+                132,
+                46,
+                Colors.primary,
+                Colors.textMain,
+                17,
+                () => {
+                    if (acted) return;
+                    if (it.key === 'energy_yield' || it.key === 'missions') acted = true;
+                    it.onAction(b.label, card);
+                },
+                '#FFD08A',
+                'btn_primary'
+            );
+            b.node.setPosition(rowW / 2 - 80, 0);
+            ry -= rowH + gap;
+        }
+
+        createButton(
+            'BriefCloseBtn',
+            panel,
+            '开始今日航程',
+            260,
+            56,
+            '#1E3A8A',
+            Colors.textMain,
+            21,
+            () => this.closeModal(),
+            '#38BDF8'
+        ).node.setPosition(0, -panelH / 2 + 46);
+        return true;
     }
 
     private buildToastLayer(): void {
@@ -6296,6 +6882,12 @@ export class GameController extends Component {
         this.toastLabel.string = msg;
         this.toastNode.active = true;
         this.toastNode.setSiblingIndex(this.rootNode.children.length - 1);
+        Tween.stopAllByTarget(this.toastNode);
+        this.toastNode.setScale(0.88, 0.88, 1);
+        tween(this.toastNode)
+            .to(0.10, { scale: new Vec3(1.04, 1.04, 1) })
+            .to(0.08, { scale: new Vec3(1.0, 1.0, 1) })
+            .start();
         this.toastTimer = duration;
     }
 
@@ -7093,6 +7685,18 @@ export class GameController extends Component {
                 this.homePlayGlowOpacity.opacity = Math.round(125 + gp * 103);
             }
             this.drawHomePlayLightFx(this.animTime);
+            if (this.homeEventAlertNode && this.homeEventAlertNode.active && this.homeEventPulseGfx?.isValid) {
+                const ev = GameState.instance.getSpaceEvent();
+                const isShield = Boolean(ev?.shieldIntercepted);
+                const pCol = isShield ? new Color(250, 204, 21, 180) : new Color(251, 113, 133, 210);
+                const wave = (this.animTime * 1.4) % 1;
+                const pg = this.homeEventPulseGfx;
+                pg.clear();
+                pg.strokeColor = new Color(pCol.r, pCol.g, pCol.b, Math.round((1 - wave) * 200));
+                pg.lineWidth = 3.2 * (1 - wave * 0.4);
+                pg.circle(0, 0, 34 + wave * 14);
+                pg.stroke();
+            }
             return;
         }
 

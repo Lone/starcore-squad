@@ -131,6 +131,11 @@ export let MAX_DROP_CHANCE = 0.90;
 
 export let ENDLESS_DAILY_FREE_REFRESHES = 2;
 export let ENDLESS_MISSION_APPEAR_CURVE: number[] = [0.35, 0.55, 0.72, 0.85, 0.90];
+export let SPACE_EVENT_UNLOCK_LEVEL = 40;
+export let SPACE_EVENT_DURATION_SECONDS = 24 * 3600;
+export let SPACE_EVENT_TRIGGER_CURVE: number[] = [0.50, 0.80, 0.90];
+export let BASE_SHIELD_MAX = 100;
+export let BASE_SHIELD_CHARGE_PER_COMMON = 25;
 
 export const COMMON_POOL_PITY_KEY = 'pool_common';
 export let COMMON_POOL_PITY_CURVE: number[] = [0.50, 0.72, 0.90];
@@ -566,6 +571,21 @@ export function applyRemoteConfigSummary(summary: any): void {
     }
     if (Array.isArray(summary.endlessMissionAppearCurve) && summary.endlessMissionAppearCurve.length > 0) {
         ENDLESS_MISSION_APPEAR_CURVE = summary.endlessMissionAppearCurve.slice();
+    }
+    if (typeof summary.spaceEventUnlockLevel === 'number' && summary.spaceEventUnlockLevel > 0) {
+        SPACE_EVENT_UNLOCK_LEVEL = Math.floor(summary.spaceEventUnlockLevel);
+    }
+    if (typeof summary.spaceEventDurationSeconds === 'number' && summary.spaceEventDurationSeconds > 0) {
+        SPACE_EVENT_DURATION_SECONDS = Math.floor(summary.spaceEventDurationSeconds);
+    }
+    if (Array.isArray(summary.spaceEventTriggerCurve) && summary.spaceEventTriggerCurve.length > 0) {
+        SPACE_EVENT_TRIGGER_CURVE = summary.spaceEventTriggerCurve.slice();
+    }
+    if (typeof summary.baseShieldMax === 'number' && summary.baseShieldMax > 0) {
+        BASE_SHIELD_MAX = Math.floor(summary.baseShieldMax);
+    }
+    if (typeof summary.baseShieldChargePerCommon === 'number' && summary.baseShieldChargePerCommon > 0) {
+        BASE_SHIELD_CHARGE_PER_COMMON = Math.floor(summary.baseShieldChargePerCommon);
     }
 }
 

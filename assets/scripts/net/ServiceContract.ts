@@ -22,7 +22,9 @@ export type ServiceAction =
     | 'item/use'
     | 'ad/reward'
     | 'endless/refresh'
-    | 'endless/next_round';
+    | 'endless/next_round'
+    | 'event/shield_charge'
+    | 'event/resolve';
 
 export interface ServiceEnvelope<T = any> {
     ok: boolean;
