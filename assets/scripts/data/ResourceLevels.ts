@@ -443,6 +443,35 @@ function sanitizeIllustrationPalette(
  * 图案内部封闭背景（面罩/舷窗/孔洞）独立色号、统一不劈色；前景保持高亮宝石色盘。
  * 大幅面插画版（>=24 且提供 gridLarge）走 illustration 管线：保留原画全色盘与描边，跳过雾灰注入。
  */
+function findDominantPerimeterColorId(gridColorIds: number[][], size: number): { bgCid: number; totalBg: number } {
+    const perimCount = new Map<number, number>();
+    for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
+            if (r === 0 || r === size - 1 || c === 0 || c === size - 1) {
+                const cid = gridColorIds[r][c];
+                perimCount.set(cid, (perimCount.get(cid) || 0) + 1);
+            }
+        }
+    }
+    let bgCid = -1;
+    let maxPerim = -1;
+    perimCount.forEach((cnt, cid) => {
+        if (cnt > maxPerim) {
+            maxPerim = cnt;
+            bgCid = cid;
+        }
+    });
+    let totalBg = 0;
+    if (bgCid >= 0) {
+        for (let r = 0; r < size; r++) {
+            for (let c = 0; c < size; c++) {
+                if (gridColorIds[r][c] === bgCid) totalBg += 1;
+            }
+        }
+    }
+    return { bgCid, totalBg };
+}
+
 function samplePatternWithZones(
     pattern: PatternSource,
     targetSize: number,
@@ -454,6 +483,7 @@ function samplePatternWithZones(
     paletteHex: string[];
     gridColorIds: number[][];
     style: 'gem' | 'illustration';
+    outerBgMask?: Uint8Array;
 } {
     const grid = pattern.grid;
     const srcRows = grid.length;
@@ -481,12 +511,16 @@ function samplePatternWithZones(
 
     if (style === 'illustration') {
         const cleaned = sanitizeIllustrationPalette(paletteHex, gridColorIds);
+        const { bgCid } = findDominantPerimeterColorId(cleaned.gridColorIds, targetSize);
+        const outerBgMask =
+            bgCid >= 0 ? computeOuterBgMask(cleaned.gridColorIds, targetSize, bgCid) : undefined;
         return {
             rows: targetSize,
             cols: targetSize,
             paletteHex: cleaned.paletteHex,
             gridColorIds: cleaned.gridColorIds,
             style,
+            outerBgMask,
         };
     }
 
@@ -494,31 +528,7 @@ function samplePatternWithZones(
 
     if (bgZones >= 2) {
         // 统计外圈主导背景色
-        const perimCount = new Map<number, number>();
-        let totalBg = 0;
-        for (let r = 0; r < targetSize; r++) {
-            for (let c = 0; c < targetSize; c++) {
-                if (r === 0 || r === targetSize - 1 || c === 0 || c === targetSize - 1) {
-                    const cid = gridColorIds[r][c];
-                    perimCount.set(cid, (perimCount.get(cid) || 0) + 1);
-                }
-            }
-        }
-        let bgCid = -1;
-        let maxPerim = -1;
-        perimCount.forEach((cnt, cid) => {
-            if (cnt > maxPerim) {
-                maxPerim = cnt;
-                bgCid = cid;
-            }
-        });
-        if (bgCid >= 0) {
-            for (let r = 0; r < targetSize; r++) {
-                for (let c = 0; c < targetSize; c++) {
-                    if (gridColorIds[r][c] === bgCid) totalBg += 1;
-                }
-            }
-        }
+        const { bgCid, totalBg } = findDominantPerimeterColorId(gridColorIds, targetSize);
 
         if (bgCid >= 0 && totalBg / (targetSize * targetSize) >= 0.20) {
             const fgHexes = finalPalette.filter((_, idx) => idx !== bgCid);
@@ -689,10 +699,17 @@ function computeInitialExposedCounts(
     cells: GeneratedCell[]
 ): Map<number, number> {
     const map = new Map<number, number>();
-    const lastRowBase = (rows - 1) * cols;
-    for (let c = 0; c < cols; c++) {
-        const cid = cells[lastRowBase + c].colorId;
-        map.set(cid, (map.get(cid) || 0) + 1);
+    const hpFlat = new Uint8Array(rows * cols);
+    for (let i = 0; i < cells.length; i++) {
+        hpFlat[i] = cells[i].hp;
+    }
+    const reach = computeReachableEmptyFlat(hpFlat, rows, cols);
+    for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+            if (!isExposedFromBottom(hpFlat, reach, rows, cols, r, c)) continue;
+            const cid = cells[r * cols + c].colorId;
+            map.set(cid, (map.get(cid) || 0) + 1);
+        }
     }
     return map;
 }
@@ -1236,7 +1253,7 @@ function createStageBuildStepper(
             : (((levelOrWave + 999) * 1597334677) ^ (seedOffset * 2654435761)) >>> 0;
     const rng = createRng(baseSeed);
 
-    const { rows, cols, paletteHex, gridColorIds } = samplePatternWithZones(
+    const { rows, cols, paletteHex, gridColorIds, outerBgMask } = samplePatternWithZones(
         pattern,
         tune.gridSize,
         tune.bgZones,
@@ -1251,6 +1268,22 @@ function createStageBuildStepper(
         const rowArr: GeneratedCell[] = [];
         for (let c = 0; c < cols; c++) {
             const cid = gridColorIds[r][c];
+            const isOuterBg = Boolean(outerBgMask && outerBgMask[r * cols + c] === 1);
+            if (isOuterBg) {
+                const cell: GeneratedCell = {
+                    row: r,
+                    col: c,
+                    colorId: cid,
+                    colorHex: paletteHex[cid],
+                    hp: 0,
+                    maxHp: 0,
+                    state: 'removed',
+                    claimedCount: 0,
+                };
+                cells.push(cell);
+                rowArr.push(cell);
+                continue;
+            }
             const isInner = r >= 2 && r <= rows - 3 && c >= 2 && c <= cols - 3;
             const isIce = isInner && tune.iceRatio > 0 && rng() < tune.iceRatio;
             const hp = isIce ? 2 : 1;
