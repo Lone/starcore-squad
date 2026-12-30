@@ -8,6 +8,7 @@ import { getSceneById, getSceneForLevel, SCENES, TOTAL_CAMPAIGN_LEVELS, ENDLESS_
 import {
     COMMON_POOL_PITY_CURVE,
     COMMON_POOL_PITY_KEY,
+    ENDLESS_DAILY_FREE_REFRESHES,
     getCommonMaterials,
     getItemInventoryCap,
     getItemOverflowCores,
@@ -919,9 +920,50 @@ export class LocalGameEngine {
         return doc.endlessGroup;
     }
 
+    private getEndlessFreeRefreshState(doc: any, now: Date): {
+        dayKey: string;
+        usedCount: number;
+        limit: number;
+        remaining: number;
+    } {
+        const dayKey = getDayKey(now);
+        const limit = Math.max(0, Math.floor(Number(ENDLESS_DAILY_FREE_REFRESHES) || 0));
+        const raw = doc.endlessFreeRefresh;
+        const usedCount = raw && raw.dayKey === dayKey ? Math.max(0, Math.floor(Number(raw.usedCount) || 0)) : 0;
+        return {
+            dayKey,
+            usedCount,
+            limit,
+            remaining: Math.max(0, limit - usedCount),
+        };
+    }
+
+    private refreshUnclearedEndlessStages(
+        doc: any,
+        group: any
+    ): { refreshCount: number; refreshedCount: number } {
+        if ((group.stages as any[]).every((s) => s.cleared)) {
+            throw new LocalEngineError('ENDLESS_ALL_CLEARED', '本轮 5 关已全通，请免费开启新一轮');
+        }
+        const nextRefresh = (group.refreshCount || 0) + 1;
+        const usedPatterns = new Set<number>(
+            (group.stages as any[]).filter((s) => s.cleared).map((s) => s.patternLevel)
+        );
+        let refreshedCount = 0;
+        group.stages = (group.stages as any[]).map((st) => {
+            if (st.cleared) return st;
+            refreshedCount += 1;
+            return this.rollEndlessNodeStage(doc, st.slotIndex, st.tier, group.dayKey, group.roundIndex, nextRefresh, usedPatterns);
+        });
+        group.refreshCount = nextRefresh;
+        this.enforceEndlessMissionTargets(doc, group, group.dayKey);
+        return { refreshCount: nextRefresh, refreshedCount };
+    }
+
     private formatEndlessGroupPayload(doc: any, now: Date): any {
         const group = this.ensureEndlessGroup(doc, now);
         const dk = getDayKey(now);
+        const freeState = this.getEndlessFreeRefreshState(doc, now);
         const { materialIds, qualities } = this.getActiveDailyMissionTargets(doc, dk);
         const stages = (group.stages as any[]).map((st) => ({
             slotIndex: st.slotIndex,
@@ -963,6 +1005,9 @@ export class LocalGameEngine {
             dayKey: group.dayKey,
             roundIndex: group.roundIndex,
             refreshCount: group.refreshCount || 0,
+            freeRefreshLimit: freeState.limit,
+            freeRefreshUsed: freeState.usedCount,
+            freeRefreshRemaining: freeState.remaining,
             allCleared: stages.every((s) => s.cleared),
             nextAutoRefreshAt: getNextMidnightShanghaiIso(now),
             stages,
@@ -2043,22 +2088,8 @@ export class LocalGameEngine {
                 } else if (adScene === 'endless_refresh') {
                     this.ensureMissions(doc, now);
                     const group = this.ensureEndlessGroup(doc, now);
-                    if ((group.stages as any[]).every((s) => s.cleared)) {
-                        throw new LocalEngineError('ENDLESS_ALL_CLEARED', '本轮 5 关已全通，请免费开启新一轮');
-                    }
-                    const nextRefresh = (group.refreshCount || 0) + 1;
-                    const usedPatterns = new Set<number>(
-                        (group.stages as any[]).filter((s) => s.cleared).map((s) => s.patternLevel)
-                    );
-                    let refreshedCount = 0;
-                    group.stages = (group.stages as any[]).map((st) => {
-                        if (st.cleared) return st;
-                        refreshedCount += 1;
-                        return this.rollEndlessNodeStage(doc, st.slotIndex, st.tier, group.dayKey, group.roundIndex, nextRefresh, usedPatterns);
-                    });
-                    group.refreshCount = nextRefresh;
-                    this.enforceEndlessMissionTargets(doc, group, group.dayKey);
-                    grant = { refreshed: true, refreshCount: nextRefresh, refreshedCount };
+                    const { refreshCount, refreshedCount } = this.refreshUnclearedEndlessStages(doc, group);
+                    grant = { refreshed: true, refreshCount, refreshedCount };
                 } else if (adScene === 'unlock_scene') {
                     const sc = getSceneById(String(payload.targetSceneId || ''));
                     if (!sc || !SCENES.some((s) => s.id === payload.targetSceneId)) {
@@ -2101,6 +2132,37 @@ export class LocalGameEngine {
                 };
             });
             return { ...result, replayed };
+        }
+
+        if (action === 'endless/refresh') {
+            const { result } = this.runIdempotent(doc, String(payload.requestId || ''), 'endless_refresh_free', now, () => {
+                if (this.getSceneClearedCount(doc, 'star_mine') < ENDLESS_UNLOCK_LEVEL) {
+                    throw new LocalEngineError('ENDLESS_LOCKED', '请先通关星际矿场全部 20 关');
+                }
+                this.ensureMissions(doc, now);
+                const group = this.ensureEndlessGroup(doc, now);
+                const freeState = this.getEndlessFreeRefreshState(doc, now);
+                if (freeState.remaining <= 0) {
+                    throw new LocalEngineError('NO_FREE_REFRESH', '今日免费刷新次数已用完，可观看视频继续刷新');
+                }
+                const { refreshCount, refreshedCount } = this.refreshUnclearedEndlessStages(doc, group);
+                doc.endlessFreeRefresh = {
+                    dayKey: freeState.dayKey,
+                    usedCount: freeState.usedCount + 1,
+                };
+                this.persist(now);
+                const endlessGroup = this.formatEndlessGroupPayload(doc, now);
+                return {
+                    refreshed: true,
+                    refreshCount,
+                    refreshedCount,
+                    freeRefreshLimit: endlessGroup.freeRefreshLimit,
+                    freeRefreshUsed: endlessGroup.freeRefreshUsed,
+                    freeRefreshRemaining: endlessGroup.freeRefreshRemaining,
+                    endlessGroup,
+                };
+            });
+            return result;
         }
 
         if (action === 'endless/next_round') {

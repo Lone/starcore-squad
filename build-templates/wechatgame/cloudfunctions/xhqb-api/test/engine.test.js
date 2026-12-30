@@ -336,6 +336,9 @@ describe('xhqb-api cloud function engine', () => {
     const grp1 = st1.data.state.endlessGroup;
     assert.equal(grp1.stages.length, 5);
     assert.equal(grp1.stages[0].tier, 'nightmare');
+    assert.equal(grp1.freeRefreshLimit, 2);
+    assert.equal(grp1.freeRefreshUsed, 0);
+    assert.equal(grp1.freeRefreshRemaining, 2);
     const voidNodes = grp1.stages.filter((s) => s.drops.some((d) => d.materialId === 'mat_void_core')).length;
     assert.ok(voidNodes >= 2, `expected >=2 nodes dropping mat_void_core, got ${voidNodes}`);
 
@@ -352,15 +355,35 @@ describe('xhqb-api cloud function engine', () => {
       (err) => err.code === 'ENDLESS_NODE_CLEARED'
     );
 
-    // Ad refresh keeps cleared node 0 and replaces the 4 un-cleared nodes
+    // Two daily free refreshes keep cleared node 0, do not consume adQuotas, then block 3rd free call
+    const free1 = await dispatch('endless/refresh', { requestId: 'ce_free_1' }, ctx());
+    assert.equal(free1.data.refreshedCount, 4);
+    assert.equal(free1.data.freeRefreshUsed, 1);
+    assert.equal(free1.data.freeRefreshRemaining, 1);
+    assert.equal(free1.data.endlessGroup.stages[0].nodeId, node0.nodeId);
+    assert.equal(free1.data.endlessGroup.stages[0].cleared, true);
+
+    const free2 = await dispatch('endless/refresh', { requestId: 'ce_free_2' }, ctx());
+    assert.equal(free2.data.refreshedCount, 4);
+    assert.equal(free2.data.freeRefreshUsed, 2);
+    assert.equal(free2.data.freeRefreshRemaining, 0);
+    const stAfterFree = await dispatch('player/state', {}, ctx());
+    assert.equal(stAfterFree.data.state.adQuotas.filter((q) => q.adScene === 'endless_refresh').length, 0);
+
+    await assert.rejects(
+      () => dispatch('endless/refresh', { requestId: 'ce_free_3' }, ctx()),
+      (err) => err.code === 'NO_FREE_REFRESH'
+    );
+
+    // Fallback ad refresh keeps cleared node 0 and replaces the 4 un-cleared nodes
     const ref = await dispatch('ad/reward', { adScene: 'endless_refresh', requestId: 'ce_ref_1' }, ctx());
     assert.equal(ref.data.grant.refreshedCount, 4);
     const stRef = await dispatch('player/state', {}, ctx());
     assert.equal(stRef.data.state.endlessGroup.stages[0].nodeId, node0.nodeId);
     assert.equal(stRef.data.state.endlessGroup.stages[0].cleared, true);
-    assert.notEqual(stRef.data.state.endlessGroup.stages[1].nodeId, grp1.stages[1].nodeId);
+    assert.notEqual(stRef.data.state.endlessGroup.stages[1].nodeId, free2.data.endlessGroup.stages[1].nodeId);
 
-    // Clear remaining 4 nodes -> cannot ad-refresh when all cleared -> free next_round succeeds
+    // Clear remaining 4 nodes -> cannot ad-refresh when all cleared -> free next_round preserves freeRefreshUsed
     for (const st of stRef.data.state.endlessGroup.stages.slice(1)) {
       const bs = await dispatch('battle/start', { mode: 'endless', levelOrWave: st.slotIndex + 1, endlessNodeId: st.nodeId, requestId: `ce_${st.slotIndex}` }, ctx());
       await dispatch('battle/finish', { sessionId: bs.data.sessionId, result: 'won' }, ctx());
@@ -373,11 +396,15 @@ describe('xhqb-api cloud function engine', () => {
     const nextR = await dispatch('endless/next_round', { requestId: 'ce_next_1' }, ctx());
     assert.equal(nextR.data.roundIndex, 2);
     assert.equal(nextR.data.allCleared, false);
+    assert.equal(nextR.data.freeRefreshUsed, 2);
+    assert.equal(nextR.data.freeRefreshRemaining, 0);
 
-    // Cross midnight resets dayKey and roundIndex
+    // Cross midnight resets dayKey, roundIndex, and freeRefreshRemaining back to 2
     currentNow = new Date(currentNow.getTime() + 86400 * 1000);
     const stNextDay = await dispatch('player/state', {}, ctx());
     assert.equal(stNextDay.data.state.endlessGroup.dayKey, '2026-12-30');
     assert.equal(stNextDay.data.state.endlessGroup.roundIndex, 1);
+    assert.equal(stNextDay.data.state.endlessGroup.freeRefreshUsed, 0);
+    assert.equal(stNextDay.data.state.endlessGroup.freeRefreshRemaining, 2);
   });
 });

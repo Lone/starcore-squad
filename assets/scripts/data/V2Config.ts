@@ -129,6 +129,8 @@ export let V2_CONFIG_VERSION = '2.2.0-phase1';
 
 export let MAX_DROP_CHANCE = 0.90;
 
+export let ENDLESS_DAILY_FREE_REFRESHES = 2;
+
 export const COMMON_POOL_PITY_KEY = 'pool_common';
 export let COMMON_POOL_PITY_CURVE: number[] = [0.50, 0.72, 0.90];
 
@@ -556,6 +558,9 @@ export function applyRemoteConfigSummary(summary: any): void {
     }
     if (summary.itemOverflowCores && typeof summary.itemOverflowCores === 'object') {
         ITEM_OVERFLOW_CORES = { ...ITEM_OVERFLOW_CORES, ...summary.itemOverflowCores };
+    }
+    if (typeof summary.endlessDailyFreeRefreshes === 'number' && summary.endlessDailyFreeRefreshes >= 0) {
+        ENDLESS_DAILY_FREE_REFRESHES = Math.floor(summary.endlessDailyFreeRefreshes);
     }
 }
 

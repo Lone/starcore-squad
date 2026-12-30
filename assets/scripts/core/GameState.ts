@@ -165,6 +165,9 @@ export interface ServerEndlessGroupState {
     dayKey: string;
     roundIndex: number;
     refreshCount: number;
+    freeRefreshLimit: number;
+    freeRefreshUsed: number;
+    freeRefreshRemaining: number;
     allCleared: boolean;
     nextAutoRefreshAt: string;
     stages: ServerEndlessNodeStage[];

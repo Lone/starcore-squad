@@ -5,6 +5,7 @@ const {
   CONFIG_VERSION,
   TOTAL_CAMPAIGN_LEVELS,
   ENDLESS_UNLOCK_LEVEL,
+  ENDLESS_DAILY_FREE_REFRESHES,
   INITIAL_CORES,
   BASE_STAMINA_MAX,
   STAMINA_REGEN_SECONDS,
@@ -216,9 +217,40 @@ function ensureEndlessGroup(doc, now, rng) {
   return doc.endlessGroup;
 }
 
+function getEndlessFreeRefreshState(doc, now) {
+  const dayKey = getDayKey(now);
+  const limit = Math.max(0, Math.floor(Number(ENDLESS_DAILY_FREE_REFRESHES) || 0));
+  const raw = doc.endlessFreeRefresh;
+  const usedCount = raw && raw.dayKey === dayKey ? Math.max(0, Math.floor(Number(raw.usedCount) || 0)) : 0;
+  return {
+    dayKey,
+    usedCount,
+    limit,
+    remaining: Math.max(0, limit - usedCount),
+  };
+}
+
+function refreshUnclearedEndlessStages(doc, group, rng) {
+  if (group.stages.every((s) => s.cleared)) {
+    throw new AppError('ENDLESS_ALL_CLEARED', 'All 5 rift stages cleared; start next round for free');
+  }
+  const nextRefresh = (group.refreshCount || 0) + 1;
+  const usedPatterns = new Set(group.stages.filter((s) => s.cleared).map((s) => s.patternLevel));
+  let refreshedCount = 0;
+  group.stages = group.stages.map((st) => {
+    if (st.cleared) return st;
+    refreshedCount += 1;
+    return rollEndlessNodeStage(doc, st.slotIndex, st.tier, group.dayKey, group.roundIndex, nextRefresh, usedPatterns, rng);
+  });
+  group.refreshCount = nextRefresh;
+  enforceEndlessMissionTargets(doc, group, group.dayKey);
+  return { refreshCount: nextRefresh, refreshedCount };
+}
+
 function formatEndlessGroupPayload(doc, now, rng) {
   const group = ensureEndlessGroup(doc, now, rng);
   const dayKey = getDayKey(now);
+  const freeState = getEndlessFreeRefreshState(doc, now);
   const { materialIds, qualities } = getActiveDailyMissionTargets(doc, dayKey);
   const stages = group.stages.map((st) => ({
     slotIndex: st.slotIndex,
@@ -260,6 +292,9 @@ function formatEndlessGroupPayload(doc, now, rng) {
     dayKey: group.dayKey,
     roundIndex: group.roundIndex,
     refreshCount: group.refreshCount || 0,
+    freeRefreshLimit: freeState.limit,
+    freeRefreshUsed: freeState.usedCount,
+    freeRefreshRemaining: freeState.remaining,
     allCleared: stages.every((s) => s.cleared),
     nextAutoRefreshAt: getNextMidnightShanghaiIso(now),
     stages,
@@ -1637,20 +1672,8 @@ async function dispatch(action, rawPayload, ctx) {
         } else if (adScene === 'endless_refresh') {
           ensureMissions(doc, now);
           const group = ensureEndlessGroup(doc, now, rng);
-          if (group.stages.every((s) => s.cleared)) {
-            throw new AppError('ENDLESS_ALL_CLEARED', 'All 5 rift stages cleared; start next round for free');
-          }
-          const nextRefresh = (group.refreshCount || 0) + 1;
-          const usedPatterns = new Set(group.stages.filter((s) => s.cleared).map((s) => s.patternLevel));
-          let refreshedCount = 0;
-          group.stages = group.stages.map((st) => {
-            if (st.cleared) return st;
-            refreshedCount += 1;
-            return rollEndlessNodeStage(doc, st.slotIndex, st.tier, group.dayKey, group.roundIndex, nextRefresh, usedPatterns, rng);
-          });
-          group.refreshCount = nextRefresh;
-          enforceEndlessMissionTargets(doc, group, group.dayKey);
-          grant = { refreshed: true, refreshCount: nextRefresh, refreshedCount };
+          const { refreshCount, refreshedCount } = refreshUnclearedEndlessStages(doc, group, rng);
+          grant = { refreshed: true, refreshCount, refreshedCount };
         } else if (adScene === 'unlock_scene') {
           const sc = getSceneById(String(payload.targetSceneId || ''));
           if (!sc) throw new AppError('INVALID_SCENE_ID', 'Unknown sceneId');
@@ -1681,6 +1704,37 @@ async function dispatch(action, rawPayload, ctx) {
         return { adScene, usedCount: doc.adQuotas[qKey].usedCount, dailyLimit: rule.dailyLimit, grant };
       });
       return { ...result, replayed };
+    }
+
+    if (action === 'endless/refresh') {
+      const { result } = await runIdempotent(tx, openid, payload.requestId, 'endless_refresh_free', async () => {
+        if (getSceneClearedCount(doc, 'star_mine') < ENDLESS_UNLOCK_LEVEL) {
+          throw new AppError('ENDLESS_LOCKED', 'Clear all 20 levels in star_mine first');
+        }
+        ensureMissions(doc, now);
+        const group = ensureEndlessGroup(doc, now, rng);
+        const freeState = getEndlessFreeRefreshState(doc, now);
+        if (freeState.remaining <= 0) {
+          throw new AppError('NO_FREE_REFRESH', 'No daily free refreshes remaining');
+        }
+        const { refreshCount, refreshedCount } = refreshUnclearedEndlessStages(doc, group, rng);
+        doc.endlessFreeRefresh = {
+          dayKey: freeState.dayKey,
+          usedCount: freeState.usedCount + 1,
+        };
+        await touchSave();
+        const endlessGroup = formatEndlessGroupPayload(doc, now, rng);
+        return {
+          refreshed: true,
+          refreshCount,
+          refreshedCount,
+          freeRefreshLimit: endlessGroup.freeRefreshLimit,
+          freeRefreshUsed: endlessGroup.freeRefreshUsed,
+          freeRefreshRemaining: endlessGroup.freeRefreshRemaining,
+          endlessGroup,
+        };
+      });
+      return result;
     }
 
     if (action === 'endless/next_round') {

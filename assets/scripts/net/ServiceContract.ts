@@ -21,6 +21,7 @@ export type ServiceAction =
     | 'mission/claim_daily_bonus'
     | 'item/use'
     | 'ad/reward'
+    | 'endless/refresh'
     | 'endless/next_round';
 
 export interface ServiceEnvelope<T = any> {

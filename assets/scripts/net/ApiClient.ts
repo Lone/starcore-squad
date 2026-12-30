@@ -242,6 +242,20 @@ class ApiClientImpl {
         return this.invoke<any>('ad/reward', body as unknown as Record<string, unknown>);
     }
 
+    public refreshEndlessFree(
+        requestId = this.genRequestId('efree')
+    ): Promise<{
+        refreshed: boolean;
+        refreshCount: number;
+        refreshedCount: number;
+        freeRefreshLimit: number;
+        freeRefreshUsed: number;
+        freeRefreshRemaining: number;
+        endlessGroup: any;
+    }> {
+        return this.invoke('endless/refresh', { requestId });
+    }
+
     public nextEndlessRound(
         requestId = this.genRequestId('enext')
     ): Promise<{ roundIndex: number; stages: any[] }> {

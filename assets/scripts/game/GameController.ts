@@ -2188,7 +2188,7 @@ export class GameController extends Component {
                     this.showRank();
                 },
                 onSelectStage: (stage) => this.showEndlessNodeDetailModal(stage),
-                onAdRefresh: () => this.onEndlessAdRefresh(highlightMaterialId),
+                onRefresh: () => this.onEndlessRefresh(highlightMaterialId),
                 onNextRound: () => this.onEndlessNextRound(highlightMaterialId),
             },
             highlightMaterialId
@@ -2325,12 +2325,29 @@ export class GameController extends Component {
         }
     }
 
-    private onEndlessAdRefresh(highlightMaterialId?: string): void {
+    private onEndlessRefresh(highlightMaterialId?: string): void {
         if (this.endlessRefreshPending) return;
         const gs = GameState.instance;
         const group = gs.getEndlessGroup();
         if (group?.allCleared) {
             this.onEndlessNextRound(highlightMaterialId);
+            return;
+        }
+        const freeRemaining = Math.max(0, Number(group?.freeRefreshRemaining ?? 0));
+        if (freeRemaining > 0) {
+            this.endlessRefreshPending = true;
+            void ApiClient.refreshEndlessFree()
+                .then(async (res) => {
+                    await gs.refreshFromServer();
+                    this.showToast(`已免费刷新 ${res?.refreshedCount ?? ''} 个未挑战裂隙`);
+                    if (gs.phase === 'endless') this.renderEndless(highlightMaterialId);
+                })
+                .catch((err: any) => {
+                    this.showToast(err instanceof ApiError ? err.message : '刷新失败');
+                })
+                .finally(() => {
+                    this.endlessRefreshPending = false;
+                });
             return;
         }
         const quota = gs.checkAdQuota('endless_refresh');

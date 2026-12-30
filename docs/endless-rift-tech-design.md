@@ -23,7 +23,8 @@
    - 每组 5 关持久化在玩家文档 `endlessGroup`（`dayKey`、`roundIndex`、`refreshCount`、`stages[5]`），不刷新时每次进入完全一致。
    - 每日 `00:00`（`Asia/Shanghai`）由系统自动切换至新一轮 5 关。
    - 每组内单个节点 **限通 1 次**（防死刷单点）；**5 关全部通关后**底部按钮切换为「开启新一轮（免费）」，调用 `endless/next_round`。
-   - 未全通时可观看激励视频（`endless_refresh`，`adunit-3be6bdc69c8e2027`，每日上限 5 次 / 冷却 30s），**仅替换尚未通关的节点**，已通节点及其奖励完整保留。
+   - 未全通时每日赠送 **2 次免费刷新**（`ENDLESS_DAILY_FREE_REFRESHES = 2`），用量持久化于玩家文档顶层 `endlessFreeRefresh = { dayKey, usedCount }`（同日 `endless/next_round` 不会重置，仅在 `Asia/Shanghai` 每日 `00:00` 跨日归零）；免费次数用完后降级为观看激励视频（`endless_refresh`，`adunit-3be6bdc69c8e2027`，每日上限 5 次 / 冷却 30s）。两种刷新共用同一增量逻辑：**仅替换尚未通关的节点**，已通节点及其奖励完整保留。
+   - 底部「刷新挑战」按钮右上角采用**与局内道具一致的 36×36 橙色角标**（优先加载 `gameplay/ui/prop_badge_orange` 贴图，首帧以同色 `Graphics` 兜底）：有免费次数时显示剩余数字（`2` / `1`），免费次数为 `0` 且广告次数未耗尽时切换为白色播放三角视频图标，免费与广告均耗尽时切换为灰底 `0` 角标与「今日已满」文案。
 
 ---
 
@@ -65,11 +66,12 @@
 
 ## 4. 接口契约增量（云函数 `xhqb-api` + `LocalGameEngine` 同构）
 
-- **`player/state`**：返回新增 `endlessGroup`（含 `dayKey`、`roundIndex`、`refreshCount`、`allCleared`、`nextAutoRefreshAt` 及 5 关实时概率 `effectiveChance`、`guaranteedIn`、`isTaskTarget`）。
-- **`battle/start`**：`mode === 'endless'` 新增 `endlessNodeId`，已通关节点返回 `ENDLESS_NODE_CLEARED`；成功后预扣 3 能量。
+- **`player/state`**：返回新增 `endlessGroup`（含 `dayKey`、`roundIndex`、`refreshCount`、`freeRefreshLimit`、`freeRefreshUsed`、`freeRefreshRemaining`、`allCleared`、`nextAutoRefreshAt` 及 5 关实时概率 `effectiveChance`、`guaranteedIn`、`isTaskTarget`）。
+- **`battle/start`**：`mode === 'endless'` 新增 `endlessNodeId`，已通关节点返回 `ENDLESS_NODE_CLEARED`；成功后预扣 5 能量。
 - **`battle/finish`**：无尽胜利时标记节点 `cleared = true`、结算 `rewardCores` 与 `drops` PRD 保底掉落、累加 `endlessBestWave`（累计征服裂隙数，用于微信好友榜 `endless_wave`）。
+- **`endless/refresh`**：幂等免费增量刷新接口；校验星际矿场通 20 关（否则 `ENDLESS_LOCKED`）、未全通（否则 `ENDLESS_ALL_CLEARED`）、当日免费剩余次数 `> 0`（否则 `NO_FREE_REFRESH`），扣除 1 次当日 `endlessFreeRefresh.usedCount`，不消耗广告次数且不触发广告冷却；返回 `{ refreshed, refreshCount, refreshedCount, freeRefreshLimit, freeRefreshUsed, freeRefreshRemaining, endlessGroup }`。
 - **`ad/reward` (`endless_refresh`)**：仅替换 `cleared === false` 节点并保持未通关节点满足任务材料定向保障；若 5 关全通返回 `ENDLESS_ALL_CLEARED`。
-- **`endless/next_round`**：幂等接口；校验 5 关全通后免费开启 `roundIndex + 1` 新一组 5 关。
+- **`endless/next_round`**：幂等接口；校验 5 关全通后免费开启 `roundIndex + 1` 新一组 5 关（同日保留 `endlessFreeRefresh` 已用次数）。
 
 ---
 

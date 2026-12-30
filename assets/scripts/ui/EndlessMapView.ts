@@ -46,7 +46,7 @@ export interface EndlessMapCallbacks {
     onHome?: () => void;
     onOpenRank: () => void;
     onSelectStage: (stage: ServerEndlessNodeStage) => void;
-    onAdRefresh: () => void;
+    onRefresh: () => void;
     onNextRound: () => void;
 }
 
@@ -411,21 +411,114 @@ export class EndlessMapView {
                 'play'
             ).node.setPosition(barW / 2 - 134, 0);
         } else {
-            const quota = gs.checkAdQuota('endless_refresh');
-            createButton(
+            const freeRemaining = Math.max(0, Number(group?.freeRefreshRemaining ?? 0));
+            const adQuota = gs.checkAdQuota('endless_refresh');
+            const isExhausted = freeRemaining <= 0 && adQuota.remaining <= 0;
+            const btnW = 220;
+            const btnH = 66;
+            const refreshBtn = createButton(
                 'EndlessRefreshBtn',
                 bar,
-                `刷新 (${quota.remaining}/${quota.dailyLimit})`,
-                220,
-                66,
-                '#4C1D95',
+                isExhausted ? '今日已满' : '刷新挑战',
+                btnW,
+                btnH,
+                isExhausted ? Colors.slotEmpty : '#4C1D95',
                 '#F8FAFC',
                 21,
-                this.callbacks.onAdRefresh,
-                '#E879F9',
-                'btn_purple',
+                this.callbacks.onRefresh,
+                isExhausted ? Colors.cardBorder : '#E879F9',
+                isExhausted ? 'btn_disabled' : 'btn_purple',
                 'replay'
-            ).node.setPosition(barW / 2 - 134, 0);
+            );
+            refreshBtn.node.setPosition(barW / 2 - 134, 0);
+
+            // 参照局内道具角标样式（36×36，右上角偏移 (btnW/2 - 8, btnH/2 - 6)）
+            const badgeSz = 36;
+            const badgeNode = createUINode('EndlessRefreshBadge', refreshBtn.node, badgeSz, badgeSz);
+            badgeNode.setPosition(btnW / 2 - 8, btnH / 2 - 6);
+
+            const bgGfxNode = createUINode('EndlessRefreshBadgeBgGfx', badgeNode, badgeSz, badgeSz);
+            const bgGfx = bgGfxNode.addComponent(Graphics);
+            bgGfx.clear();
+            const r = 16.5;
+            if (isExhausted) {
+                bgGfx.fillColor = new Color(71, 85, 105, 255);
+                bgGfx.circle(0, 0, r);
+                bgGfx.fill();
+                bgGfx.strokeColor = new Color(148, 163, 184, 255);
+                bgGfx.lineWidth = 2.6;
+                bgGfx.circle(0, 0, r);
+                bgGfx.stroke();
+            } else {
+                bgGfx.fillColor = new Color(249, 115, 22, 255);
+                bgGfx.circle(0, 0, r);
+                bgGfx.fill();
+                bgGfx.strokeColor = new Color(253, 230, 138, 220);
+                bgGfx.lineWidth = 2.2;
+                bgGfx.arc(0, 0, r - 4.2, Math.PI * 0.3, Math.PI * 0.85, false);
+                bgGfx.stroke();
+                bgGfx.strokeColor = new Color(255, 255, 255, 255);
+                bgGfx.lineWidth = 2.8;
+                bgGfx.circle(0, 0, r);
+                bgGfx.stroke();
+
+                const bgSprNode = createUINode('EndlessRefreshBadgeBgSpr', badgeNode, badgeSz, badgeSz);
+                const bgSpr = bgSprNode.addComponent(Sprite);
+                bgSpr.sizeMode = Sprite.SizeMode.CUSTOM;
+                void BundleLoader.loadSpriteFrame('gameplay', 'ui/prop_badge_orange')
+                    .then((sf) => {
+                        if (sf && bgSpr.isValid && bgSpr.node.isValid) {
+                            bgSpr.spriteFrame = sf;
+                            if (bgGfxNode.isValid) bgGfxNode.active = false;
+                        }
+                    })
+                    .catch(() => {});
+            }
+
+            if (freeRemaining > 0) {
+                const countLbl = createLabel(
+                    'EndlessRefreshBadgeCount',
+                    badgeNode,
+                    String(freeRemaining),
+                    22,
+                    '#FFFFFF',
+                    true,
+                    badgeSz + 6,
+                    badgeSz
+                );
+                UIKit.bindFont(countLbl, 'rajdhani_bold');
+                countLbl.enableOutline = true;
+                countLbl.outlineColor = new Color(124, 45, 18, 235);
+                countLbl.outlineWidth = 2.2;
+            } else if (adQuota.remaining > 0) {
+                const videoNode = createUINode('EndlessRefreshBadgeVideo', badgeNode, badgeSz, badgeSz);
+                const vg = videoNode.addComponent(Graphics);
+                const s = 16 * 0.5;
+                const ox = 16 * 0.08;
+                vg.clear();
+                vg.fillColor = new Color(255, 255, 255, 255);
+                vg.strokeColor = new Color(124, 45, 18, 220);
+                vg.lineWidth = 1.6;
+                vg.lineJoin = Graphics.LineJoin.ROUND;
+                vg.moveTo(-s * 0.62 + ox, s * 0.78);
+                vg.lineTo(s * 0.82 + ox, 0);
+                vg.lineTo(-s * 0.62 + ox, -s * 0.78);
+                vg.close();
+                vg.fill();
+                vg.stroke();
+            } else {
+                const countLbl = createLabel(
+                    'EndlessRefreshBadgeCount',
+                    badgeNode,
+                    '0',
+                    20,
+                    '#E2E8F0',
+                    true,
+                    badgeSz + 6,
+                    badgeSz
+                );
+                UIKit.bindFont(countLbl, 'rajdhani_bold');
+            }
         }
     }
 

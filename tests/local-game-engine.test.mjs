@@ -238,6 +238,9 @@ describe('LocalGameEngine standalone lifecycle', () => {
         const grp1 = st1.data.state.endlessGroup;
         assert.equal(grp1.stages.length, 5);
         assert.equal(grp1.stages[0].tier, 'nightmare');
+        assert.equal(grp1.freeRefreshLimit, 2);
+        assert.equal(grp1.freeRefreshUsed, 0);
+        assert.equal(grp1.freeRefreshRemaining, 2);
         const targetCount = grp1.stages.filter((s) => s.drops.some((d) => d.materialId === 'mat_rift_shard')).length;
         assert.ok(targetCount >= 2, `expected >=2 nodes dropping mat_rift_shard, got ${targetCount}`);
 
@@ -255,16 +258,39 @@ describe('LocalGameEngine standalone lifecycle', () => {
         assert.equal(s0Again.ok, false);
         assert.equal(s0Again.code, 'ENDLESS_NODE_CLEARED');
 
-        // Ad refresh replaces ONLY un-cleared 4 nodes (Rule 2A)
+        // Two daily free refreshes replace ONLY un-cleared 4 nodes without touching adQuotas
+        const free1 = await engine.dispatch('endless/refresh', { requestId: 'e_free_1' });
+        assert.equal(free1.ok, true);
+        assert.equal(free1.data.refreshedCount, 4);
+        assert.equal(free1.data.freeRefreshUsed, 1);
+        assert.equal(free1.data.freeRefreshRemaining, 1);
+        assert.equal(free1.data.endlessGroup.stages[0].nodeId, node0.nodeId);
+        assert.equal(free1.data.endlessGroup.stages[0].cleared, true);
+        assert.notEqual(free1.data.endlessGroup.stages[1].nodeId, grp1.stages[1].nodeId);
+
+        const free2 = await engine.dispatch('endless/refresh', { requestId: 'e_free_2' });
+        assert.equal(free2.ok, true);
+        assert.equal(free2.data.refreshedCount, 4);
+        assert.equal(free2.data.freeRefreshUsed, 2);
+        assert.equal(free2.data.freeRefreshRemaining, 0);
+        const stAfterFree = await engine.dispatch('player/state');
+        assert.equal(stAfterFree.data.state.adQuotas.filter((q) => q.adScene === 'endless_refresh').length, 0);
+
+        // 3rd free refresh fails with NO_FREE_REFRESH
+        const free3 = await engine.dispatch('endless/refresh', { requestId: 'e_free_3' });
+        assert.equal(free3.ok, false);
+        assert.equal(free3.code, 'NO_FREE_REFRESH');
+
+        // Fallback ad refresh replaces ONLY un-cleared 4 nodes (Rule 2A)
         const ref = await engine.dispatch('ad/reward', { adScene: 'endless_refresh', requestId: 'e_ref_1' });
         assert.equal(ref.ok, true);
         assert.equal(ref.data.grant.refreshedCount, 4);
         const stRef = await engine.dispatch('player/state');
         assert.equal(stRef.data.state.endlessGroup.stages[0].nodeId, node0.nodeId);
         assert.equal(stRef.data.state.endlessGroup.stages[0].cleared, true);
-        assert.notEqual(stRef.data.state.endlessGroup.stages[1].nodeId, grp1.stages[1].nodeId);
+        assert.notEqual(stRef.data.state.endlessGroup.stages[1].nodeId, free2.data.endlessGroup.stages[1].nodeId);
 
-        // Clear remaining 4 nodes then verify free endless/next_round
+        // Clear remaining 4 nodes then verify free endless/next_round preserves daily free refresh usage
         for (const st of stRef.data.state.endlessGroup.stages.slice(1)) {
             const bs = await engine.dispatch('battle/start', { mode: 'endless', levelOrWave: st.slotIndex + 1, endlessNodeId: st.nodeId, requestId: `e_slot_${st.slotIndex}` });
             assert.equal(bs.ok, true);
@@ -275,12 +301,16 @@ describe('LocalGameEngine standalone lifecycle', () => {
         assert.equal(nextRound.ok, true);
         assert.equal(nextRound.data.roundIndex, 2);
         assert.equal(nextRound.data.allCleared, false);
+        assert.equal(nextRound.data.freeRefreshUsed, 2);
+        assert.equal(nextRound.data.freeRefreshRemaining, 0);
 
-        // Cross midnight auto-refreshes to next dayKey round 1
+        // Cross midnight auto-refreshes to next dayKey round 1 and resets free refreshes back to 2
         nowMs += 86400 * 1000;
         const stNextDay = await engine.dispatch('player/state');
         assert.equal(stNextDay.data.state.endlessGroup.dayKey, '2026-12-30');
         assert.equal(stNextDay.data.state.endlessGroup.roundIndex, 1);
+        assert.equal(stNextDay.data.state.endlessGroup.freeRefreshUsed, 0);
+        assert.equal(stNextDay.data.state.endlessGroup.freeRefreshRemaining, 2);
     });
 });
 
