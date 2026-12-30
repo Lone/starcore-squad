@@ -17,6 +17,37 @@ def rgb_dist(a, b):
     return float(np.sqrt(sum((int(a[i]) - int(b[i])) ** 2 for i in range(3))))
 
 
+def crop_foreground_square(im_rgb: Image.Image, bg_thresh: float = 28.0, pad_ratio: float = 0.04) -> Image.Image:
+    """裁掉周围纯色/微噪点背景，保留主体包围盒并补齐为居中正方形。"""
+    a = np.asarray(im_rgb).astype(np.float32)
+    h, w, _ = a.shape
+    border = np.concatenate(
+        [a[:4, :, :].reshape(-1, 3), a[-4:, :, :].reshape(-1, 3), a[:, :4, :].reshape(-1, 3), a[:, -4:, :].reshape(-1, 3)],
+        axis=0,
+    )
+    bg_rgb = np.median(border, axis=0)
+    dist = np.sqrt(np.sum((a - bg_rgb) ** 2, axis=2))
+    ys, xs = np.where(dist > bg_thresh)
+    if len(xs) == 0 or len(ys) == 0:
+        return im_rgb
+
+    x0, x1 = int(xs.min()), int(xs.max()) + 1
+    y0, y1 = int(ys.min()), int(ys.max()) + 1
+    fg_w = x1 - x0
+    fg_h = y1 - y0
+    side = max(fg_w, fg_h)
+    pad = max(1, int(round(side * pad_ratio)))
+    canvas_side = side + pad * 2
+
+    bg_tuple = tuple(int(round(v)) for v in bg_rgb)
+    canvas = Image.new("RGB", (canvas_side, canvas_side), bg_tuple)
+    fg_crop = im_rgb.crop((x0, y0, x1, y1))
+    paste_x = (canvas_side - fg_w) // 2
+    paste_y = (canvas_side - fg_h) // 2
+    canvas.paste(fg_crop, (paste_x, paste_y))
+    return canvas
+
+
 def quantize_grid(im_rgb: Image.Image, n: int, max_colors: int, merge_thresh: float):
     w, h = im_rgb.size
     side = min(w, h)
@@ -81,7 +112,7 @@ def despeckle_12x12(idx_grid):
 
 
 def process_image(src_path: str):
-    im = Image.open(src_path).convert("RGB")
+    im = crop_foreground_square(Image.open(src_path).convert("RGB"))
     cells36, pal36 = quantize_grid(im, 36, 14, 40.0)
     cells12, pal12 = quantize_grid(im, 12, 7, 65.0)
 
