@@ -82,16 +82,16 @@ test('关卡重制 V2.2：illustration 管线保留原色不注雾灰，且分�
     assert.equal(lv10Sync.cols, 24);
     assert.equal(lv10Sync.initialSlots, 5);
 
-    const usedHexes = new Set(lv10Sync.cells.filter((c) => c.state !== 'removed').map((c) => c.colorHex));
-    // illustration 管线不注入 gem 雾灰，且外围背景格直接置空免搬运
+    const usedHexes = new Set(lv10Sync.cells.map((c) => c.colorHex));
+    // illustration 管线不注入 gem 雾灰，且满格全搬运（无 removed 背景格）
     assert.equal(usedHexes.has('#334155'), false);
     assert.equal(usedHexes.has('#161D2F'), false);
     assert.equal(usedHexes.has('#1C263B'), false);
     assert.ok(usedHexes.size >= 8, `lv10 illustration colors should be >= 8, got ${usedHexes.size}`);
-    const removedCount = lv10Sync.cells.filter((c) => c.state === 'removed' && c.hp === 0).length;
-    assert.ok(removedCount > 0, 'illustration stage should strip outer background cells');
+    const removedCount = lv10Sync.cells.filter((c) => c.state === 'removed').length;
+    assert.equal(removedCount, 0, 'full-bleed illustration stage should keep all cells present');
     const q10Sum = lv10Sync.queues.flat().reduce((s, it) => s + it.capacity, 0);
-    assert.equal(q10Sum, lv10Sync.totalWork, 'queues capacity must equal foreground totalWork');
+    assert.equal(q10Sum, lv10Sync.totalWork, 'queues capacity must equal totalWork');
 
     // 分帧生成器（缓存未命中时）应产出完全一致的棋盘与队列
     clearStageCacheForTest();

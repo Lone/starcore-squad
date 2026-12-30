@@ -511,16 +511,12 @@ function samplePatternWithZones(
 
     if (style === 'illustration') {
         const cleaned = sanitizeIllustrationPalette(paletteHex, gridColorIds);
-        const { bgCid } = findDominantPerimeterColorId(cleaned.gridColorIds, targetSize);
-        const outerBgMask =
-            bgCid >= 0 ? computeOuterBgMask(cleaned.gridColorIds, targetSize, bgCid) : undefined;
         return {
             rows: targetSize,
             cols: targetSize,
             paletteHex: cleaned.paletteHex,
             gridColorIds: cleaned.gridColorIds,
             style,
-            outerBgMask,
         };
     }
 
@@ -1253,7 +1249,7 @@ function createStageBuildStepper(
             : (((levelOrWave + 999) * 1597334677) ^ (seedOffset * 2654435761)) >>> 0;
     const rng = createRng(baseSeed);
 
-    const { rows, cols, paletteHex, gridColorIds, outerBgMask } = samplePatternWithZones(
+    const { rows, cols, paletteHex, gridColorIds } = samplePatternWithZones(
         pattern,
         tune.gridSize,
         tune.bgZones,
@@ -1268,22 +1264,6 @@ function createStageBuildStepper(
         const rowArr: GeneratedCell[] = [];
         for (let c = 0; c < cols; c++) {
             const cid = gridColorIds[r][c];
-            const isOuterBg = Boolean(outerBgMask && outerBgMask[r * cols + c] === 1);
-            if (isOuterBg) {
-                const cell: GeneratedCell = {
-                    row: r,
-                    col: c,
-                    colorId: cid,
-                    colorHex: paletteHex[cid],
-                    hp: 0,
-                    maxHp: 0,
-                    state: 'removed',
-                    claimedCount: 0,
-                };
-                cells.push(cell);
-                rowArr.push(cell);
-                continue;
-            }
             const isInner = r >= 2 && r <= rows - 3 && c >= 2 && c <= cols - 3;
             const isIce = isInner && tune.iceRatio > 0 && rng() < tune.iceRatio;
             const hp = isIce ? 2 : 1;

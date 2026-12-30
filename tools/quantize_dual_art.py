@@ -155,8 +155,9 @@ def despeckle_12x12(idx_grid):
     return out
 
 
-def process_image(src_path: str):
-    im = crop_foreground_square(Image.open(src_path).convert("RGB"))
+def process_image(src_path: str, crop: bool = False):
+    raw = Image.open(src_path).convert("RGB")
+    im = crop_foreground_square(raw) if crop else raw
     cells36, pal36 = quantize_grid(im, 36, 14, 40.0)
     cells12, pal12 = quantize_grid(im, 12, 7, 65.0)
 
