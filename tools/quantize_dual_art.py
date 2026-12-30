@@ -17,22 +17,66 @@ def rgb_dist(a, b):
     return float(np.sqrt(sum((int(a[i]) - int(b[i])) ** 2 for i in range(3))))
 
 
-def crop_foreground_square(im_rgb: Image.Image, bg_thresh: float = 28.0, pad_ratio: float = 0.04) -> Image.Image:
-    """裁掉周围纯色/微噪点背景，保留主体包围盒并补齐为居中正方形。"""
+def crop_foreground_square(im_rgb: Image.Image, bg_thresh: float = 30.0, pad_ratio: float = 0.02) -> Image.Image:
+    """裁掉周围背景与外围零星噪点/小光点，仅保留主体最大连通块包围盒并补齐为居中正方形。"""
+    from collections import deque
+
     a = np.asarray(im_rgb).astype(np.float32)
     h, w, _ = a.shape
     border = np.concatenate(
-        [a[:4, :, :].reshape(-1, 3), a[-4:, :, :].reshape(-1, 3), a[:, :4, :].reshape(-1, 3), a[:, -4:, :].reshape(-1, 3)],
+        [a[:6, :, :].reshape(-1, 3), a[-6:, :, :].reshape(-1, 3), a[:, :6, :].reshape(-1, 3), a[:, -6:, :].reshape(-1, 3)],
         axis=0,
     )
     bg_rgb = np.median(border, axis=0)
     dist = np.sqrt(np.sum((a - bg_rgb) ** 2, axis=2))
-    ys, xs = np.where(dist > bg_thresh)
-    if len(xs) == 0 or len(ys) == 0:
+    mask = dist > bg_thresh
+    # 屏蔽最外圈 6px AI 边缘渐暗/噪点
+    mask[:6, :] = False
+    mask[-6:, :] = False
+    mask[:, :6] = False
+    mask[:, -6:] = False
+
+    if not np.any(mask):
         return im_rgb
 
-    x0, x1 = int(xs.min()), int(xs.max()) + 1
-    y0, y1 = int(ys.min()), int(ys.max()) + 1
+    # 降采样到 128x128 做快速连通域过滤，剔除面积 < 主体 5% 的外围散落光点
+    small_h, small_w = 128, 128
+    sy = np.linspace(0, h - 1, small_h).astype(int)
+    sx = np.linspace(0, w - 1, small_w).astype(int)
+    sm = mask[np.ix_(sy, sx)]
+    visited = np.zeros_like(sm, dtype=bool)
+    comps = []
+    for r in range(small_h):
+        for c in range(small_w):
+            if sm[r, c] and not visited[r, c]:
+                q = deque([(r, c)])
+                visited[r, c] = True
+                pts = []
+                while q:
+                    cr, cc = q.popleft()
+                    pts.append((cr, cc))
+                    for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                        nr, nc = cr + dr, cc + dc
+                        if 0 <= nr < small_h and 0 <= nc < small_w and sm[nr, nc] and not visited[nr, nc]:
+                            visited[nr, nc] = True
+                            q.append((nr, nc))
+                comps.append(pts)
+
+    if comps:
+        comps.sort(key=len, reverse=True)
+        min_keep = max(4, int(len(comps[0]) * 0.08))
+        kept = [pt for comp in comps if len(comp) >= min_keep for pt in comp]
+        rs = [p[0] for p in kept]
+        cs = [p[1] for p in kept]
+        y0 = max(0, int(min(rs) * h / small_h) - int(h * 0.015))
+        y1 = min(h, int((max(rs) + 1) * h / small_h) + int(h * 0.015))
+        x0 = max(0, int(min(cs) * w / small_w) - int(w * 0.015))
+        x1 = min(w, int((max(cs) + 1) * w / small_w) + int(w * 0.015))
+    else:
+        ys, xs = np.where(mask)
+        x0, x1 = int(xs.min()), int(xs.max()) + 1
+        y0, y1 = int(ys.min()), int(ys.max()) + 1
+
     fg_w = x1 - x0
     fg_h = y1 - y0
     side = max(fg_w, fg_h)
