@@ -1045,10 +1045,11 @@ export class LocalGameEngine {
         usedPatterns: Set<number>
     ): any {
         const cfg = ENDLESS_TIER_CONFIGS[tierKey] || ENDLESS_TIER_CONFIGS.normal;
-        let patternLevel = 1 + (Math.floor(this.rngFn() * TOTAL_CAMPAIGN_LEVELS) % TOTAL_CAMPAIGN_LEVELS);
+        const LARGE_GALLERY_COUNT = 50;
+        let patternLevel = 1 + (Math.floor(this.rngFn() * LARGE_GALLERY_COUNT) % LARGE_GALLERY_COUNT);
         let guard = 0;
         while (usedPatterns.has(patternLevel) && guard < 40) {
-            patternLevel = 1 + (Math.floor(this.rngFn() * TOTAL_CAMPAIGN_LEVELS) % TOTAL_CAMPAIGN_LEVELS);
+            patternLevel = 1 + (Math.floor(this.rngFn() * LARGE_GALLERY_COUNT) % LARGE_GALLERY_COUNT);
             guard += 1;
         }
         usedPatterns.add(patternLevel);

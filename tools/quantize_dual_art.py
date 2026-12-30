@@ -186,11 +186,20 @@ def process_image(src_path: str):
     idx_grid12 = despeckle_12x12(idx_grid12)
     grid_small = ["".join(keys[idx] for idx in row) for row in idx_grid12]
 
+    flat36 = "".join(grid_large)
+    bg_ch, bg_cnt = Counter(flat36).most_common(1)[0]
+    bg_pct = round(100.0 * bg_cnt / len(flat36), 1)
+    if bg_pct > 35.0:
+        print(f"[WARN] {os.path.basename(src_path)} bg_pct={bg_pct}% (>35%), consider tighter composition", file=sys.stderr)
+    else:
+        print(f"[OK] {os.path.basename(src_path)} bg_pct={bg_pct}%", file=sys.stderr)
+
     return {
         "palette": palette_hex,
         "grid": grid_small,
         "gridLarge": grid_large,
         "style": "illustration",
+        "bgPct": bg_pct,
     }
 
 

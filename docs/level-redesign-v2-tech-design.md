@@ -1,10 +1,11 @@
-# 关卡重制 V2.0 技术方案（双底图 × 幅面分层 × 无尽三档）
+# 关卡重制 V2.3 技术方案（50 张独立大幅面画廊 × 攻坚分层 × 无尽三档）
 
-- 版本：V2.2-approved（已评审确认）
+- 版本：V2.3-approved（已评审确认）
 - 日期：2026-12-30
-- 状态：**已评审确认，开始分阶段实施（P1+第1星域）**
+- 状态：**已评审确认，实施独立大幅面画廊架构**
 - 评审修订 R1：用户确认游戏未发布，删除全部旧客户端兼容/部署窗口期兜底设计（§4.3/§7），双端同批直切新参数。
 - 评审修订 R2：确认同星域双攻坚（10关=24×24、20关=32×32）；大幅面统一 4~5 槽（取消 3 槽）；`startBattle` 延后至“探索中…”生成完成后扣体力；UI 缩略图统一读简化版 `grid`。
+- 评审修订 R3：改为 **~50 张独立大幅面画廊（`LargeArtLibrary.ts`）**，仅服务 20 个攻坚关与无尽三档；现行 200 关 `CAMPAIGN_LEVELS` 保持不变（180 个普通关零改动）；大幅面强制满幅低背景构图（`bg_pct ≤ 35%`）；修复无尽 `baseSeed` 混入 `cfg.seed` 实现“同图不同关”。
 - 取代关系：取代 `large-canvas-pixel-art-tech-design.md`（V1.2）的"固定 10 张画廊"路线；V1.2 中仍有效的工程件（illustration 洗色管线、分帧生成、求解器降档、对象池动态预热）被本方案吸收为前置依赖。
 
 ---
@@ -33,26 +34,26 @@
 - **云端校验边界**（`engine.js:1398` battle/finish）：只校验 session 归属/状态/星级范围，**不逐格复核棋盘**；棋盘与队列纯客户端生成。→ 换底图**不需要**云端同步图库，只需同步奖励公式与 roll 参数。
 - 实测数据（temp/gallery-probe，2026-12-30）：36 底图→24 冷生成 43ms、→14 为 5ms（JIT 热）；冷生成方差上限 ~2.2s；14×14 直量版 13 前景色 vs 现行设计版 7 色；1 像素描边在 ≤14 幅面被中位数采样吸收。
 
-## 3. 内容层：双底图体系
+## 3. 内容层：50 张独立大幅面画廊
 
-### 3.1 数据结构
+### 3.1 数据结构（`LargeArtLibrary.ts`）
 
 ```ts
-export interface PixelArtLevelDef {
-    level: number;
-    sceneId: SceneId;
-    name: string;                    // 中文命名，绑定星域 lore（§3.4）
-    palette: Record<string, string>; // 母版全色号（≤14）
-    grid: string[];                  // 简化版（getCampaignLevel 等现有消费路径直接复用）
-    gridLarge?: string[];            // 插画版，原生 36×36（攻坚/无尽用）
-    style?: 'gem' | 'illustration';  // gridLarge 走 illustration 管线
+export interface LargeArtDef {
+    id: number;                      // 1..50
+    name: string;                    // 中文命名
+    palette: Record<string, string>; // 原画色号（<=14）
+    grid: string[];                  // 36×36 插画版（满幅低背景，bg_pct <= 35%）
 }
 ```
 
-- **选套规则**：目标幅面 ≤18 → `grid`（简化版）走现行 gem 管线（零回归）；≥24 → `gridLarge` 走 illustration 管线。19~23 无消费场景，不定义。
-- 简化版 `grid` 仍为 12×12 字符画（与现库同规格），由母版**派生**而非手绘：量化到 12×12 → 合色到 ≤7 色 → 结构简化（保主体轮廓、去碎点）→ 人工一眼校验。
-- 插画版 `gridLarge` 36×36，由 2048 高清母版直接量化（中位数采样 + 阈值 40 合色 + 包围盒裁边），保原色含描边。
-- 200 关 × 2 套文本量估算：12×12≈0.3KB + 36×36≈1.5KB ≈ 1.8KB/关 → **~360KB**（现库 109KB）。微信首包余量需构建实测；超限时插画版按星域拆分包懒加载（§8-D3）。
+- **消费路由**：
+  - 主线普通关（`lv % 10 !== 0`，≤18 幅面）：继续消费 `CAMPAIGN_LEVELS` + `gem` 管线（零改动、零回归）。
+  - 主线攻坚关（`lv % 10 === 0`，24×24 / 32×32）：通过 `getBossLargeArt(level)` 消费 `LargeArtLibrary` + `illustration` 管线。
+  - 无尽三档（28 / 32 / 36）：`patternLevel` 从 `1..50` 随机抽取，通过 `getLargeArtById(patternLevel)` 消费 `LargeArtLibrary` + `illustration` 管线。
+- **同图不同关**：无尽 `baseSeed` 混入 `cfg.seed`（`seedOffset`），即使多次刷新抽中同一张图，也会生成不同的冰封、盲盒、剥层批次与埋藏队列。
+- **包体体积**：50 张 × ~1.5KB ≈ **~75KB**，远低于微信首包限制，无需拆包懒加载。
+- **构图与量化硬指标**：每张母版采用紧凑满幅方形构图，量化脚本 `quantize_dual_art.py` 自动统计主导背景占比 `bg_pct`（超过 `35%` 告警重出）。
 
 ### 3.2 内容生产工序（每星域 20 关）
 

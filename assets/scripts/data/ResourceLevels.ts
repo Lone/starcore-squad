@@ -1,5 +1,8 @@
 import { getSceneForLevel, MAX_DOCK_SLOTS, PlayMode, SceneId } from './GameTypes';
+import { getBossLargeArt, getLargeArtById, type LargeArtDef } from './LargeArtLibrary';
 import { CAMPAIGN_LEVELS, getCampaignLevel, PixelArtLevelDef } from './PixelArtLibrary';
+
+type PatternSource = PixelArtLevelDef | LargeArtDef;
 
 export interface GeneratedCell {
     row: number;
@@ -353,14 +356,27 @@ function computeOuterBgMask(gridColorIds: number[][], size: number, bgCid: numbe
     return mask;
 }
 
-function resolvePatternGridAndStyle(
-    pattern: PixelArtLevelDef,
+function resolveStageStyle(
+    mode: PlayMode,
+    levelOrWave: number,
     targetSize: number
-): { grid: string[]; style: 'gem' | 'illustration' } {
-    if (targetSize >= 24 && pattern.gridLarge && pattern.gridLarge.length > 0) {
-        return { grid: pattern.gridLarge, style: 'illustration' };
+): 'gem' | 'illustration' {
+    if (targetSize >= 24) {
+        if (mode === 'endless') return 'illustration';
+        if (mode === 'campaign' && levelOrWave > 0 && levelOrWave % 10 === 0) return 'illustration';
     }
-    return { grid: pattern.grid, style: 'gem' };
+    return 'gem';
+}
+
+function resolveCampaignPattern(levelNumber: number, targetSize: number): {
+    pattern: PatternSource;
+    style: 'gem' | 'illustration';
+} {
+    const style = resolveStageStyle('campaign', levelNumber, targetSize);
+    if (style === 'illustration') {
+        return { pattern: getBossLargeArt(levelNumber), style };
+    }
+    return { pattern: getCampaignLevel(levelNumber), style };
 }
 
 /**
@@ -428,9 +444,10 @@ function sanitizeIllustrationPalette(
  * 大幅面插画版（>=24 且提供 gridLarge）走 illustration 管线：保留原画全色盘与描边，跳过雾灰注入。
  */
 function samplePatternWithZones(
-    pattern: PixelArtLevelDef,
+    pattern: PatternSource,
     targetSize: number,
-    bgZones: number
+    bgZones: number,
+    style: 'gem' | 'illustration' = 'gem'
 ): {
     rows: number;
     cols: number;
@@ -438,7 +455,7 @@ function samplePatternWithZones(
     gridColorIds: number[][];
     style: 'gem' | 'illustration';
 } {
-    const { grid, style } = resolvePatternGridAndStyle(pattern, targetSize);
+    const grid = pattern.grid;
     const srcRows = grid.length;
     const srcCols = grid[0].length;
     const charToId = new Map<string, number>();
@@ -1206,22 +1223,24 @@ function createStageBuildStepper(
     mode: PlayMode,
     sceneId: SceneId,
     levelOrWave: number,
-    pattern: PixelArtLevelDef,
+    pattern: PatternSource,
     tune: StageTune,
-    seedOffset = 0
+    seedOffset = 0,
+    style: 'gem' | 'illustration' = 'gem'
 ): StageBuildStepper {
     const baseSeed =
         mode === 'campaign'
             ? seedOffset > 0
                 ? ((levelOrWave * 2654435761) + (seedOffset * 1597334677)) >>> 0
                 : (levelOrWave * 2654435761) >>> 0
-            : ((levelOrWave + 999) * 1597334677) >>> 0;
+            : (((levelOrWave + 999) * 1597334677) ^ (seedOffset * 2654435761)) >>> 0;
     const rng = createRng(baseSeed);
 
     const { rows, cols, paletteHex, gridColorIds } = samplePatternWithZones(
         pattern,
         tune.gridSize,
-        tune.bgZones
+        tune.bgZones,
+        style
     );
 
     const cells: GeneratedCell[] = [];
@@ -1375,11 +1394,12 @@ function buildStage(
     mode: PlayMode,
     sceneId: SceneId,
     levelOrWave: number,
-    pattern: PixelArtLevelDef,
+    pattern: PatternSource,
     tune: StageTune,
-    seedOffset = 0
+    seedOffset = 0,
+    style: 'gem' | 'illustration' = 'gem'
 ): GeneratedStage {
-    const stepper = createStageBuildStepper(mode, sceneId, levelOrWave, pattern, tune, seedOffset);
+    const stepper = createStageBuildStepper(mode, sceneId, levelOrWave, pattern, tune, seedOffset, style);
     return stepper.getResult();
 }
 
@@ -1435,29 +1455,25 @@ export function clearStageCacheForTest(): void {
 }
 
 export function prewarmCampaignStage(levelNumber: number, seedOffset = 0): void {
-    const pattern = getCampaignLevel(levelNumber);
     const tune = getCampaignTune(levelNumber);
-    const { style } = resolvePatternGridAndStyle(pattern, tune.gridSize);
+    const { style } = resolveCampaignPattern(levelNumber, tune.gridSize);
     const key = buildCampaignCacheKey(levelNumber, seedOffset, style, tune.gridSize);
     if (stageTemplateCache.has(key)) return;
     generateCampaignStage(levelNumber, seedOffset);
 }
 
 export function prewarmEndlessNodeStage(cfg: EndlessNodeStageConfig): void {
-    const clampedLv = Math.max(1, Math.min(200, Math.floor(cfg.patternLevel || 1)));
-    const pattern = getCampaignLevel(clampedLv);
     const safeGridSize = Math.max(16, cfg.gridSize || 16);
-    const { style } = resolvePatternGridAndStyle(pattern, safeGridSize);
+    const style = resolveStageStyle('endless', cfg.slotIndex + 1, safeGridSize);
     const key = buildEndlessNodeCacheKey(cfg, style);
     if (stageTemplateCache.has(key)) return;
     generateEndlessNodeStage(cfg);
 }
 
 export function createCampaignStageStepper(levelNumber: number, seedOffset = 0): StagedGenerationHandle {
-    const pattern = getCampaignLevel(levelNumber);
     const scene = getSceneForLevel(levelNumber);
     const tune = getCampaignTune(levelNumber);
-    const { style } = resolvePatternGridAndStyle(pattern, tune.gridSize);
+    const { pattern, style } = resolveCampaignPattern(levelNumber, tune.gridSize);
     const key = buildCampaignCacheKey(levelNumber, seedOffset, style, tune.gridSize);
     const cached = getCachedStage(key);
     if (cached) {
@@ -1468,7 +1484,7 @@ export function createCampaignStageStepper(levelNumber: number, seedOffset = 0):
             finalize: () => cached,
         };
     }
-    const stepper = createStageBuildStepper('campaign', scene.id, levelNumber, pattern, tune, seedOffset);
+    const stepper = createStageBuildStepper('campaign', scene.id, levelNumber, pattern, tune, seedOffset, style);
     return {
         cached: null,
         cacheKey: key,
@@ -1478,14 +1494,13 @@ export function createCampaignStageStepper(levelNumber: number, seedOffset = 0):
 }
 
 export function generateCampaignStage(levelNumber: number, seedOffset = 0): GeneratedStage {
-    const pattern = getCampaignLevel(levelNumber);
     const scene = getSceneForLevel(levelNumber);
     const tune = getCampaignTune(levelNumber);
-    const { style } = resolvePatternGridAndStyle(pattern, tune.gridSize);
+    const { pattern, style } = resolveCampaignPattern(levelNumber, tune.gridSize);
     const key = buildCampaignCacheKey(levelNumber, seedOffset, style, tune.gridSize);
     const cached = getCachedStage(key);
     if (cached) return cached;
-    return setCachedStage(key, buildStage('campaign', scene.id, levelNumber, pattern, tune, seedOffset));
+    return setCachedStage(key, buildStage('campaign', scene.id, levelNumber, pattern, tune, seedOffset, style));
 }
 
 export interface EndlessNodeStageConfig {
@@ -1510,10 +1525,15 @@ export function generateEndlessStage(wave: number): GeneratedStage {
 }
 
 function resolveEndlessNodeParams(cfg: EndlessNodeStageConfig) {
-    const clampedLv = Math.max(1, Math.min(200, Math.floor(cfg.patternLevel || 1)));
-    const pattern = getCampaignLevel(clampedLv);
-    const tierName = cfg.tier === 'nightmare' ? '深渊裂隙' : cfg.tier === 'hard' ? '困难裂隙' : '普通裂隙';
     const safeGridSize = Math.max(16, cfg.gridSize || 16);
+    const style = resolveStageStyle('endless', cfg.slotIndex + 1, safeGridSize);
+    const patternId = Math.max(1, Math.floor(cfg.patternLevel || 1));
+    const sceneId: SceneId = getSceneForLevel(((patternId - 1) % 200) + 1).id;
+    const pattern: PatternSource =
+        style === 'illustration'
+            ? getLargeArtById(patternId)
+            : getCampaignLevel(Math.min(200, patternId));
+    const tierName = cfg.tier === 'nightmare' ? '深渊裂隙' : cfg.tier === 'hard' ? '困难裂隙' : '普通裂隙';
     const safeSlots = Math.max(3, Math.min(MAX_DOCK_SLOTS, cfg.initialSlots || 4));
     // 低槽位（<= 3 槽）强制关闭连体双机，防止开局即占满 2/3 槽位锁死
     const safeLinkedPairs = safeSlots <= 3 ? 0 : cfg.linkedPairs;
@@ -1532,13 +1552,12 @@ function resolveEndlessNodeParams(cfg: EndlessNodeStageConfig) {
         difficultyLabel: safeSlots <= 3 ? `${tierName} ${safeGridSize}×${safeGridSize} · 高危${safeSlots}槽` : `${tierName} ${safeGridSize}×${safeGridSize}`,
     };
     const seedOffset = Math.abs(Math.floor(cfg.seed || 0)) % 9973;
-    const { style } = resolvePatternGridAndStyle(pattern, safeGridSize);
     const cacheKey = buildEndlessNodeCacheKey(cfg, style);
-    return { pattern, tune, seedOffset, cacheKey };
+    return { pattern, sceneId, style, tune, seedOffset, cacheKey };
 }
 
 export function createEndlessNodeStageStepper(cfg: EndlessNodeStageConfig): StagedGenerationHandle {
-    const { pattern, tune, seedOffset, cacheKey } = resolveEndlessNodeParams(cfg);
+    const { pattern, sceneId, style, tune, seedOffset, cacheKey } = resolveEndlessNodeParams(cfg);
     const cached = getCachedStage(cacheKey);
     if (cached) {
         return {
@@ -1548,7 +1567,7 @@ export function createEndlessNodeStageStepper(cfg: EndlessNodeStageConfig): Stag
             finalize: () => cached,
         };
     }
-    const stepper = createStageBuildStepper('endless', pattern.sceneId, cfg.slotIndex + 1, pattern, tune, seedOffset);
+    const stepper = createStageBuildStepper('endless', sceneId, cfg.slotIndex + 1, pattern, tune, seedOffset, style);
     return {
         cached: null,
         cacheKey,
@@ -1561,10 +1580,10 @@ export function createEndlessNodeStageStepper(cfg: EndlessNodeStageConfig): Stag
  * 按无尽裂隙 5 关随机组的单个节点规格生成确定性且经求解器校验的关卡
  */
 export function generateEndlessNodeStage(cfg: EndlessNodeStageConfig): GeneratedStage {
-    const { pattern, tune, seedOffset, cacheKey } = resolveEndlessNodeParams(cfg);
+    const { pattern, sceneId, style, tune, seedOffset, cacheKey } = resolveEndlessNodeParams(cfg);
     const cached = getCachedStage(cacheKey);
     if (cached) return cached;
-    return setCachedStage(cacheKey, buildStage('endless', pattern.sceneId, cfg.slotIndex + 1, pattern, tune, seedOffset));
+    return setCachedStage(cacheKey, buildStage('endless', sceneId, cfg.slotIndex + 1, pattern, tune, seedOffset, style));
 }
 
 /**

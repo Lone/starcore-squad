@@ -181,4 +181,21 @@ test('关卡重制 V2.2：攻坚奖励/体力与无尽三档（28/32/36，4~5槽
     assert.equal(endless36.initialSlots, 4);
     const qSum = endless36.queues.flat().reduce((s, it) => s + it.capacity, 0);
     assert.equal(qSum, endless36.totalWork);
+
+    // 同图不同关：同一 patternLevel + 同一 slotIndex，不同 seed 应产出不同的冰封/队列布局
+    const endless36b = generateEndlessNodeStage({
+        nodeId: 'test_nightmare_36_refresh',
+        slotIndex: 0,
+        patternLevel: 20,
+        seed: 54321,
+        tier: 'nightmare',
+        gridSize: 36,
+        initialSlots: 4,
+        mysteryRatio: 0.30,
+        iceRatio: 0.20,
+        linkedPairs: 3,
+    });
+    const qSigA = JSON.stringify(endless36.queues.map((col) => col.map((it) => `${it.colorId}:${it.capacity}:${it.mystery}`)));
+    const qSigB = JSON.stringify(endless36b.queues.map((col) => col.map((it) => `${it.colorId}:${it.capacity}:${it.mystery}`)));
+    assert.notEqual(qSigA, qSigB, 'same LargeArt with different seed must produce different queues');
 });
