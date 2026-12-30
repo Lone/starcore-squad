@@ -38,6 +38,8 @@ registerHooks({
 const {
     generateCampaignStage,
     canSolveStage,
+    prewarmCampaignStage,
+    clearStageCacheForTest,
 } = await import('../assets/scripts/data/ResourceLevels.ts');
 
 const MIST_LIGHT = '#788292';
@@ -98,5 +100,24 @@ describe('ResourceLevels 图底饱和度分层', () => {
                 `第 ${lv} 关（${stage.initialSlots} 槽）不可解`
             );
         }
+    });
+
+    it('LRU 缓存命中返回深拷贝副本，外部修改不污染后续进关', () => {
+        clearStageCacheForTest();
+        prewarmCampaignStage(20, 0);
+        const s1 = generateCampaignStage(20, 0);
+        const origHp = s1.cells[0].hp;
+        const origState = s1.cells[0].state;
+        const origCap = s1.queues[0][0].capacity;
+        // 模拟对局修改
+        s1.cells[0].hp = 0;
+        s1.cells[0].state = 'removed';
+        s1.queues[0][0].capacity = 999;
+
+        const s2 = generateCampaignStage(20, 0);
+        assert.equal(s2.cells[0].hp, origHp);
+        assert.equal(s2.cells[0].state, origState);
+        assert.equal(s2.queues[0][0].capacity, origCap);
+        assert.equal(s2.cells.length, s1.cells.length);
     });
 });

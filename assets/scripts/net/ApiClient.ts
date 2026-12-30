@@ -33,6 +33,7 @@ export interface StartBattleResult {
     staminaCost: number;
     boosterId: string | null;
     remainingStamina?: number;
+    nextRegenInSeconds?: number;
     clearCount: number;
     seedOffset: number;
     replayed: boolean;

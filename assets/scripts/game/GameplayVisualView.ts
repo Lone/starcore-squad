@@ -11,7 +11,11 @@ import {
 } from 'cc';
 import { AudioManager } from '../core/AudioManager';
 import { BundleLoader } from '../core/BundleLoader';
-import { resolveLockedSlotBadgeState, type HudBadgeState } from '../core/GameplayHudHelper';
+import {
+    resolveLockedSlotBadgeState,
+    resolveQueueLayoutTier,
+    type HudBadgeState,
+} from '../core/GameplayHudHelper';
 import { MAX_DOCK_SLOTS } from '../data/GameTypes';
 import { Colors } from '../ui/Theme';
 import { createLabel, createUINode } from '../ui/UIHelper';
@@ -105,6 +109,7 @@ export interface GameplayLayoutMetrics {
     queueRowYs: number[];
     queueRobotSizes: number[];
     queueDepthPillY: number;
+    depthPillH: number;
     boardScale: number;
     boardShipW: number;
     boardShipH: number;
@@ -332,11 +337,19 @@ export class GameplayVisualView {
         safeBottom: number
     ): GameplayLayoutMetrics {
         const panelW = Math.min(fullWidth - 32, 760);
-        const queueH = fullHeight >= 1380 ? 262 : 242;
-        const slotsH = fullHeight >= 1380 ? 124 : 114;
-        const bottomPad = Math.max(12, Math.round(safeBottom * 0.4));
+        const tier = resolveQueueLayoutTier(fullHeight, safeBottom);
+        const {
+            queueH,
+            slotsH,
+            bottomPad,
+            slotQueueGap,
+            queueRobotSizes,
+            queueRowYs,
+            queueDepthPillY,
+            depthPillH,
+        } = tier;
         const queueCenterY = -fullHeight / 2 + bottomPad + queueH / 2;
-        const slotsCenterY = queueCenterY + queueH / 2 + 12 + slotsH / 2;
+        const slotsCenterY = queueCenterY + queueH / 2 + slotQueueGap + slotsH / 2;
 
         // 6 full-width slots dynamically sized to screen width (no title!)
         const slotPadX = 16;
@@ -362,9 +375,6 @@ export class GameplayVisualView {
         for (let i = 0; i < qCount; i++) {
             queueCentersX.push(qStartX + i * (queueCardW + qGap));
         }
-        const queueRobotSizes = queueH >= 255 ? [86, 62, 48, 38] : [80, 58, 45, 36];
-        const queueRowYs = queueH >= 255 ? [84, 15, -35, -75] : [76, 12, -34, -71];
-        const queueDepthPillY = queueH >= 255 ? -114 : -106;
 
         // 5 horizontal prop buttons above the board
         const propGap = 10;
@@ -419,6 +429,7 @@ export class GameplayVisualView {
             queueRowYs,
             queueRobotSizes,
             queueDepthPillY,
+            depthPillH,
             boardScale,
             boardShipW,
             boardShipH,
@@ -910,7 +921,7 @@ export class GameplayVisualView {
             glowSprite.sizeMode = Sprite.SizeMode.CUSTOM;
             glowNode.active = false;
 
-            const robotSize = Math.min(72, slotW - 22);
+            const robotSize = Math.min(72, slotW - 22, slotH - 12);
             const robot = this.createDualRobotNode(root, `SlotV2Bot_${i}`, robotSize);
             robot.root.setPosition(0, 8);
             robot.root.active = false;
@@ -952,7 +963,7 @@ export class GameplayVisualView {
             lockBadgeNode.active = false;
 
             const label = createLabel(`SlotV2Lbl_${i}`, root, '', 14, Colors.textMain, true, slotW - 6, 22);
-            label.node.setPosition(0, -33);
+            label.node.setPosition(0, -Math.min(33, Math.round(slotH / 2) - 7));
             UIKit.bindFont(label, 'rajdhani_bold');
 
             const button = root.addComponent(Button);
@@ -1088,7 +1099,7 @@ export class GameplayVisualView {
 
             // +N remaining depth pill at bottom of column
             const pillW = 68;
-            const pillH = queueH >= 255 ? 26 : 24;
+            const pillH = this.layout.depthPillH;
             const depthPillNode = createUINode(`QueueV2DepthPill_${col}`, root, pillW, pillH);
             depthPillNode.setPosition(0, queueDepthPillY);
             const depthPillGfx = depthPillNode.addComponent(Graphics);
@@ -1163,6 +1174,22 @@ export class GameplayVisualView {
             r.root.active = false;
             this.runnerPool.push(r);
         }
+    }
+
+    /**
+     * 非对局期间分帧预热晶核/小车/跳槽对象池，避免首次进入 16×16/18×18 大棋盘时单帧创建近千节点。
+     */
+    public prewarmPoolsStep(crystalTarget = 324, batchSize = 36): boolean {
+        if (!this.ready) return false;
+        if (this.crystalPool.length < crystalTarget) {
+            this.ensureCrystalPool(Math.min(crystalTarget, this.crystalPool.length + batchSize));
+            return false;
+        }
+        if (this.runnerPool.length < 12) {
+            this.ensureRunnerPool(12);
+            this.ensureJumpPool(4);
+        }
+        return true;
     }
 
     public sync(
@@ -1459,7 +1486,7 @@ export class GameplayVisualView {
             const extraCount = q.length > 4 ? q.slice(4).filter((it) => it !== null).length : 0;
             if (extraCount > 0) {
                 const pw = 68;
-                const ph = this.layout.queueH >= 255 ? 26 : 24;
+                const ph = this.layout.depthPillH;
                 qv.depthPillGfx.fillColor = new Color(11, 21, 44, 245);
                 qv.depthPillGfx.roundRect(-pw / 2, -ph / 2, pw, ph, ph / 2);
                 qv.depthPillGfx.fill();

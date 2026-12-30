@@ -1563,6 +1563,7 @@ export class LocalGameEngine {
                 (s: any) => s && s.requestId === requestId
             ) as any;
             if (existing) {
+                const nextRegenInSeconds = this.syncStamina(doc, now);
                 const rec = existing.mode === 'campaign' && existing.levelOrWave > 0
                     ? doc.levels[String(existing.levelOrWave)]
                     : null;
@@ -1573,6 +1574,8 @@ export class LocalGameEngine {
                     levelOrWave: existing.levelOrWave,
                     staminaCost: existing.staminaCost,
                     boosterId: existing.boosterId || null,
+                    remainingStamina: doc.account.stamina,
+                    nextRegenInSeconds,
                     clearCount: rec?.clearCount || 0,
                     seedOffset: rec?.clearCount || 0,
                     replayed: true,
@@ -1660,6 +1663,7 @@ export class LocalGameEngine {
                 createdAt: now.toISOString(),
                 finishedAt: null,
             };
+            const nextRegenInSeconds = this.syncStamina(doc, now);
             this.persist(now);
 
             return {
@@ -1671,6 +1675,7 @@ export class LocalGameEngine {
                 staminaCost,
                 boosterId,
                 remainingStamina: doc.account.stamina,
+                nextRegenInSeconds,
                 clearCount,
                 seedOffset: clearCount,
                 replayed: false,

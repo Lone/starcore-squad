@@ -191,3 +191,23 @@
     - `showStaminaRefillModal`：顶部状态胶囊配 `icon_energy` + 双列能量包卡片（`228×134`）+ 底部全宽主按钮（`468×72` `btn_primary`）。
     - `showVictoryModal`（主线/无尽）与 `handlePlayStuck`：说明文案置入深色内嵌底框；主 CTA 加宽至 `392×74`，次级操作行下沉并收窄至 `210×54`。
     - `showSpaceEventModal`、`tryShowDailyBriefingModal`、`showNetworkRetryModal`、`showUnlockSceneAdModal`、`showUnlockLevelAdModal`：统一内嵌底框、白字投影主按钮，简报弹窗去除 Emoji 前缀改用统一 3D 图片图标。
+
+---
+
+## 10. 进局延迟治理与秒进优化（2026-12-30）
+
+针对首页、星域详情、无尽详情、胜利下一关、重开本关等全部入口存在的 `0.5s~2s` 进局延迟，实施 P0 + P1 四项优化：
+
+1. **乐观秒进 + 后台权威校验（`GameController.ts` / `GameState.ts`）**：
+   - `requestAndEnterBattle()` 先在本地执行解锁、星域封锁（`alien_blockade`）、能量是否足够等快速预检，随后**同帧**构造/命中缓存棋盘、乐观预扣本地体力并立即切入对局页渲染；
+   - `prevSettleWait -> ApiClient.startBattle()` 在后台异步回填 `sessionId` 与服务端权威体力快照（`remainingStamina` / `nextRegenInSeconds`），取消开局后的冗余 `refreshFromServer()`；
+   - `settleBattleExitIfNeeded`、`enqueueVictorySettle`、`onUseOverclock` 均支持安全等待 `sessionReadyPromise` 解析，确保秒退/秒开超频/极速通关均不丢账、不乱序；若云端罕见拒绝开局（体力不足/封锁/断网），则回退至原页面并弹出对应提示或补给/危机弹窗。
+   - 顺手修复 `enqueueVictorySettle` 无掉落时嵌套查找 `WinDetailBox/WinDetail` 与 `WinEndlessDescBox/WinEndlessDesc` 失败的问题。
+2. **关卡求解 LRU 缓存与空闲预生成（`ResourceLevels.ts`）**：
+   - 为 `generateCampaignStage(level, seedOffset)` 与 `generateEndlessNodeStage(cfg)` 增加容量 `12` 的 LRU 模板缓存，并强制深拷贝 `cells` 与 `queues` 防止对局状态污染缓存；
+   - 新增 `prewarmCampaignStage` / `prewarmEndlessNodeStage`，在首页停留、打开关卡/无尽详情弹窗、通关弹窗（下一关）时通过 `setTimeout(60ms)` 空闲预热，消除主线程 `70~120ms`（手机端 `200~500ms`）求解阻塞。
+3. **晶核/小车/跳槽对象池分帧预热（`GameplayVisualView.ts`）**：
+   - 新增 `prewarmPoolsStep(324, 36)`，非对局期间在 `update()` 中分帧预创建 `324` 个晶核、`12` 个小车与 `4` 个跳槽节点，消除首次进入 `16×16/18×18` 大棋盘时的节点创建尖峰。
+4. **云函数 `battle/start` 事务瘦身（`xhqb-api/engine.js` / `LocalGameEngine.ts` / `ApiClient.ts`）**：
+   - `battle/start` 改用基于 `sha1(openid:requestId)` 的确定性主键 `bs_<24hex>` 执行 `tx.getSession(id)` O(1) 幂等点查，替代事务内 `where({ openid, requestId }).limit(1).get()` 扫描；
+   - 扣减体力后直接计算并返回 `nextRegenInSeconds`，双端 `LocalGameEngine.ts` 保持 100% 契约同步。

@@ -1209,11 +1209,65 @@ function buildStage(
     };
 }
 
+const STAGE_CACHE_MAX = 12;
+const stageTemplateCache = new Map<string, GeneratedStage>();
+
+function cloneGeneratedStage(src: GeneratedStage): GeneratedStage {
+    return {
+        ...src,
+        cells: src.cells.map((c) => ({ ...c })),
+        queues: src.queues.map((col) => col.map((it) => ({ ...it }))),
+    };
+}
+
+function getCachedStage(key: string): GeneratedStage | null {
+    const hit = stageTemplateCache.get(key);
+    if (!hit) return null;
+    // LRU 刷新至队尾
+    stageTemplateCache.delete(key);
+    stageTemplateCache.set(key, hit);
+    return cloneGeneratedStage(hit);
+}
+
+function setCachedStage(key: string, stage: GeneratedStage): GeneratedStage {
+    if (stageTemplateCache.has(key)) {
+        stageTemplateCache.delete(key);
+    } else if (stageTemplateCache.size >= STAGE_CACHE_MAX) {
+        const oldestKey = stageTemplateCache.keys().next().value;
+        if (oldestKey !== undefined) stageTemplateCache.delete(oldestKey);
+    }
+    stageTemplateCache.set(key, cloneGeneratedStage(stage));
+    return cloneGeneratedStage(stage);
+}
+
+function buildEndlessNodeCacheKey(cfg: EndlessNodeStageConfig): string {
+    return `endless:${cfg.nodeId}:${cfg.patternLevel}:${cfg.seed}:${cfg.gridSize}:${cfg.initialSlots}:${cfg.mysteryRatio}:${cfg.iceRatio}:${cfg.linkedPairs}`;
+}
+
+export function clearStageCacheForTest(): void {
+    stageTemplateCache.clear();
+}
+
+export function prewarmCampaignStage(levelNumber: number, seedOffset = 0): void {
+    const key = `campaign:${levelNumber}:${seedOffset}`;
+    if (stageTemplateCache.has(key)) return;
+    generateCampaignStage(levelNumber, seedOffset);
+}
+
+export function prewarmEndlessNodeStage(cfg: EndlessNodeStageConfig): void {
+    const key = buildEndlessNodeCacheKey(cfg);
+    if (stageTemplateCache.has(key)) return;
+    generateEndlessNodeStage(cfg);
+}
+
 export function generateCampaignStage(levelNumber: number, seedOffset = 0): GeneratedStage {
+    const key = `campaign:${levelNumber}:${seedOffset}`;
+    const cached = getCachedStage(key);
+    if (cached) return cached;
     const pattern = getCampaignLevel(levelNumber);
     const scene = getSceneForLevel(levelNumber);
     const tune = getCampaignTune(levelNumber);
-    return buildStage('campaign', scene.id, levelNumber, pattern, tune, seedOffset);
+    return setCachedStage(key, buildStage('campaign', scene.id, levelNumber, pattern, tune, seedOffset));
 }
 
 export interface EndlessNodeStageConfig {
@@ -1241,6 +1295,9 @@ export function generateEndlessStage(wave: number): GeneratedStage {
  * 按无尽裂隙 5 关随机组的单个节点规格生成确定性且经求解器校验的关卡
  */
 export function generateEndlessNodeStage(cfg: EndlessNodeStageConfig): GeneratedStage {
+    const key = buildEndlessNodeCacheKey(cfg);
+    const cached = getCachedStage(key);
+    if (cached) return cached;
     const clampedLv = Math.max(1, Math.min(200, Math.floor(cfg.patternLevel || 1)));
     const pattern = getCampaignLevel(clampedLv);
     const tierName = cfg.tier === 'nightmare' ? '深渊裂隙' : cfg.tier === 'hard' ? '困难裂隙' : '普通裂隙';
@@ -1263,7 +1320,7 @@ export function generateEndlessNodeStage(cfg: EndlessNodeStageConfig): Generated
         difficultyLabel: safeSlots <= 3 ? `${tierName} ${safeGridSize}×${safeGridSize} · 高危${safeSlots}槽` : `${tierName} ${safeGridSize}×${safeGridSize}`,
     };
     const seedOffset = Math.abs(Math.floor(cfg.seed || 0)) % 9973;
-    return buildStage('endless', pattern.sceneId, cfg.slotIndex + 1, pattern, tune, seedOffset);
+    return setCachedStage(key, buildStage('endless', pattern.sceneId, cfg.slotIndex + 1, pattern, tune, seedOffset));
 }
 
 /**

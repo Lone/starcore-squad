@@ -1151,6 +1151,10 @@ async function runIdempotent(tx, openid, requestId, action, handler) {
   return { result, replayed: false };
 }
 
+function makeBattleSessionId(openid, requestId) {
+  return 'bs_' + crypto.createHash('sha1').update(`${openid}:${requestId}`).digest('hex').slice(0, 24);
+}
+
 async function dispatch(action, rawPayload, ctx) {
   const payload = rawPayload && typeof rawPayload === 'object' ? rawPayload : {};
   const now = ctx.nowFn ? ctx.nowFn() : new Date();
@@ -1203,8 +1207,10 @@ async function dispatch(action, rawPayload, ctx) {
         throw new AppError('VALIDATION_ERROR', 'Invalid battle/start payload');
       }
 
-      const existing = await tx.findSessionByRequestId(openid, requestId);
-      if (existing) {
+      const deterministicId = makeBattleSessionId(openid, requestId);
+      const existing = await tx.getSession(deterministicId);
+      if (existing && existing.openid === openid) {
+        const nextRegenInSeconds = syncStamina(doc, now);
         const rec = existing.mode === 'campaign' && existing.levelOrWave > 0 ? doc.levels[String(existing.levelOrWave)] : null;
         return {
           sessionId: existing._id,
@@ -1213,6 +1219,8 @@ async function dispatch(action, rawPayload, ctx) {
           levelOrWave: existing.levelOrWave,
           staminaCost: existing.staminaCost,
           boosterId: existing.boosterId || null,
+          remainingStamina: doc.account.stamina,
+          nextRegenInSeconds,
           clearCount: rec?.clearCount || 0,
           seedOffset: rec?.clearCount || 0,
           replayed: true,
@@ -1285,7 +1293,7 @@ async function dispatch(action, rawPayload, ctx) {
       }
 
       const session = {
-        _id: genId('bs'),
+        _id: deterministicId,
         openid,
         mode,
         sceneId,
@@ -1299,6 +1307,7 @@ async function dispatch(action, rawPayload, ctx) {
         createdAt: now.toISOString(),
         finishedAt: null,
       };
+      const nextRegenInSeconds = syncStamina(doc, now);
       await tx.createSession(session);
       await touchSave();
 
@@ -1311,6 +1320,7 @@ async function dispatch(action, rawPayload, ctx) {
         staminaCost,
         boosterId,
         remainingStamina: doc.account.stamina,
+        nextRegenInSeconds,
         clearCount,
         seedOffset: clearCount,
         replayed: false,

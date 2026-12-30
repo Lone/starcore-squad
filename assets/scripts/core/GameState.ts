@@ -362,6 +362,26 @@ export class GameState {
         return Math.max(1, regenSec - rem);
     }
 
+    public applyLocalStaminaSnapshot(remainingStamina: number, nextRegenInSeconds?: number): void {
+        if (!this.serverState?.account) return;
+        this.serverState.account.stamina = Math.max(0, Math.floor(remainingStamina));
+        if (typeof nextRegenInSeconds === 'number') {
+            this.serverState.account.nextRegenInSeconds = Math.max(0, Math.floor(nextRegenInSeconds));
+        }
+        this.lastSyncMs = ServerClock.nowMs();
+    }
+
+    public applyOptimisticStaminaSpend(cost: number): void {
+        if (cost <= 0 || !this.serverState?.account) return;
+        const live = this.getLiveStamina();
+        const next = Math.max(0, live - cost);
+        const nextRegen =
+            live >= this.staminaMax && next < this.staminaMax
+                ? V2_STAMINA_RULES.regenSeconds || 360
+                : this.getNextStaminaRegenSec();
+        this.applyLocalStaminaSnapshot(next, nextRegen);
+    }
+
     public get redDots(): ServerRedDots {
         return this.serverState?.redDots ?? { base: false, mission: false, claimableMissionCount: 0 };
     }
