@@ -83,6 +83,8 @@ flowchart LR
 
 > 完整无尽裂隙 V2.0（5 关随机组、3 种特殊材料、任务定向保底、崖台坐标与全星域双指缩放）见 [endless-rift-tech-design.md](./endless-rift-tech-design.md)。
 
+> **星域解锁阈值口径（2026-12-30 修订）**：`SCENE_UNLOCK_PREV_CLEARED` 由 15 改为 **20**（前一星域全部 20 关通关才自动解锁下一星域），三处同值：客户端 `GameTypes.ts`、单机 `LocalGameEngine.ts`、云函数 `config.js`；跨端一致性由 `tests/scene-unlock-threshold.test.mjs` 断言。广告 `ad/reward(unlock_scene)` 主动永久解锁通道不变（写 `sceneUnlocks[id].unlockMethod:'ad'`）；`unlock_level` 对锁定星域仍返回 `SCENE_LOCKED`。`battle/finish` 不写 `sceneUnlocks`，解锁判定始终按前序通关数实时计算。**未发布无存量用户，不做任何迁移，`engine.js` 零改动、无新枚举**。完整方案见 [scene-complete-guide-tech-design.md](./scene-complete-guide-tech-design.md)。
+
 ---
 
 ## 3.1 微信激励视频广告位与客户端接入规范
@@ -110,7 +112,7 @@ flowchart LR
 | 底部 Tab | `GamePhase` | 图层 / 模块 | 核心功能 |
 | :--- | :--- | :--- | :--- |
 | **基地** | `'base'` | `BaseLayer` / `assets/scripts/ui/BasePageView.ts` | 全屏背景 `assets/bundles/lobby/bg_base.jpg`（裁去概念图底部 10% 纯色边带并压缩为 `720×1280` JPEG）；页内双标签：`建筑建设`（离线产出领取、4 栋启用建筑升级/缺材料直跳掉落关、4 栋远期规划预览）与 `研究与工坊`（实时队列倒计时、免费/加速领取、11 条合成与每日限量制造配方） |
-| **星域** | `'starmap'` | `StarMapLayer`（既有） | 10 星域纵向惯性星图 + 未解锁星域激励视频永久解锁 |
+| **星域** | `'starmap'` | `StarMapLayer`（既有） | 10 星域纵向惯性星图 + 未解锁星域激励视频永久解锁；**前一星域 20 关全通自动解锁下一星域**（2026-12-30 起阈值 15→20，见下方口径说明） |
 | **任务** | `'mission'` | `MissionLayer` / `assets/scripts/ui/MissionPageView.ts` | 通讯塔每日倍率汇总 + **一键领取**；页内双标签：`建设委托`（15 条阶段里程碑） / `每日委托`（12 条分层确定性抽样池 + 过期 3 天自动清理 + **每日全清活跃宝箱**）；默认智能切至可领/未完 Tab |
 | **仓库** | `'warehouse'` | `WarehouseLayer` / `assets/scripts/ui/WarehousePageView.ts` | 页内三标签：`战略材料`（9 种材料网格 + PRD 保底详情 + 前往刷关）、`能量与加速`（能量包直用、工坊加速卡、广告补能量）、`道具与图鉴`（4 种道具 + **超频模块** 广告领取卡 + 探险图鉴入口） |
 

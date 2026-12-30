@@ -6,7 +6,7 @@ const CONFIG_VERSION = '2.2.0-cloudbase';
 
 const LEVELS_PER_SCENE = 20;
 const TOTAL_CAMPAIGN_LEVELS = 200;
-const SCENE_UNLOCK_PREV_CLEARED = 15;
+const SCENE_UNLOCK_PREV_CLEARED = 20; // 与客户端 GameTypes / LocalGameEngine 保持同值：前一星域全通才解锁
 const ENDLESS_UNLOCK_LEVEL = 20;
 const ENDLESS_DAILY_FREE_REFRESHES = 2;
 const ENDLESS_MISSION_APPEAR_CURVE = [0.35, 0.55, 0.72, 0.85, 0.9];

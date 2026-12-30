@@ -54,7 +54,7 @@ const MAX_OFFLINE_PROD_SECONDS = 12 * 3600;
 const SPEEDUP_CORES_PER_MINUTE = 4;
 const OVERCLOCK_CORE_MULTIPLIER = 1.0;
 const OVERCLOCK_DROP_BONUS = 0.2;
-const SCENE_UNLOCK_PREV_CLEARED = 15;
+const SCENE_UNLOCK_PREV_CLEARED = 20; // 与 GameTypes / 云函数 config.js 保持同值：前一星域全通才解锁
 
 const ENDLESS_TIER_CONFIGS: Record<
     'normal' | 'hard' | 'nightmare',

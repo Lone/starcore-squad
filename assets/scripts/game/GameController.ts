@@ -43,6 +43,7 @@ import {
 } from '../core/GameplayHudHelper';
 import { GameState, InventoryPropKey, ServerEndlessNodeStage } from '../core/GameState';
 import { NavigationRouter, type RouteEntry } from '../core/NavigationRouter';
+import { resolveSceneCompleteGuide, resolveUnlockFxWait, type SceneGuideDecision } from '../core/SceneGuideHelper';
 import { ApiClient, ApiError } from '../net/ApiClient';
 import { ServerClock } from '../net/ServerClock';
 import {
@@ -282,6 +283,31 @@ export class GameController extends Component {
     private starMapEnterGlowNode: Node | null = null;
     private starMapEnterGlowOpacity: UIOpacity | null = null;
     private starMapEnterFxGfx: Graphics | null = null;
+    // 星域全通引导：通关弹窗跳星图后的一次性解锁动画（pending 消费后清空，防重播）
+    private pendingStarMapUnlockFx: { sceneId: SceneId } | null = null;
+    /**
+     * 首通全通瞬间服务端尚未回包，isSceneUnlocked 仍为 false。
+     * 此时先跳星图并聚焦，等权威状态确认解锁后再播完整三幕，避免「假装解锁」的视觉。
+     * 超时或结算失败则按方案兜底分支播冷蓝引导脉冲。
+     */
+    private starMapUnlockFxWait: { sceneId: SceneId; token: number; elapsed: number } | null = null;
+    private starMapUnlockFxWaitToken = 0;
+    private starMapUnlockFx: {
+        sceneId: SceneId;
+        t: number;
+        duration: number;
+        unlocked: boolean;
+        routeIdx: number;
+        waveNode: Node | null;
+        waveGfx: Graphics | null;
+        floatNode: Node | null;
+        floatOpacity: UIOpacity | null;
+        sfxAwakenPlayed: boolean;
+        sfxBadgePlayed: boolean;
+        badgeSwapped: boolean;
+        /** 弹跳基准缩放：启动时快照一次，逐帧绝对赋值，避免以上一帧为基数累乘放大 */
+        baseScale: number;
+    } | null = null;
 
     // 选关 / 图鉴 / 榜单页状态
     private selectedSceneId: SceneId = 'star_mine';
@@ -1269,7 +1295,13 @@ export class GameController extends Component {
         pBtn.zoomScale = 0.95;
         playBtnNode.on(Button.EventType.CLICK, () => {
             AudioManager.playClick();
-            this.startCampaignLevel(GameState.instance.save.currentLevel);
+            const gs = GameState.instance;
+            // 战役 200 关全通后只改跳转路径：前往星图聚焦最终星域（按钮样式/文字/角标保持不动）
+            if (gs.save.maxClearedLevel >= TOTAL_CAMPAIGN_LEVELS) {
+                this.showStarMap('genesis_singularity');
+                return;
+            }
+            this.startCampaignLevel(gs.save.currentLevel);
         });
 
         // 次行动按钮：无尽裂隙（原样切图 home_btn_endless.png，含漩涡/文字/双箭头，未解锁时启用灰度效果）
@@ -2798,6 +2830,8 @@ export class GameController extends Component {
     }
 
     private rebuildStarMapUI(): void {
+        this.starMapUnlockFxWait = null;
+        this.cleanupStarMapUnlockFx();
         this.starMapLayer.removeAllChildren();
         this.starMapNodeRefs = {};
         this.starMapRoutesData = [];
@@ -3231,76 +3265,7 @@ export class GameController extends Component {
                 }
             );
 
-            if (prog.unlocked) {
-                const nameLbl = createLabel('Name', badgeNode, sc.name, 22, Colors.textMain, true, 160, 28);
-                nameLbl.enableShadow = true;
-                nameLbl.shadowColor = new Color(4, 12, 30, 230);
-                nameLbl.shadowOffset = new Vec2(0, -1.5);
-                nameLbl.shadowBlur = 2;
-                nameLbl.node.setPosition(-8, 13);
-                // 右侧小箭头 ›
-                const chGfx = createUINode('Chevron', badgeNode, 18, 18).addComponent(Graphics);
-                chGfx.node.setPosition(badgeW / 2 - 22, 13);
-                chGfx.strokeColor = new Color(148, 210, 255, 225);
-                chGfx.lineWidth = 2.6;
-                chGfx.moveTo(-4, 6);
-                chGfx.lineTo(3, 0);
-                chGfx.lineTo(-4, -6);
-                chGfx.stroke();
-
-                // 底行：★ 42 颗星（纯数字绑定 Oxanium Bold）
-                const starIconNode = createUINode('BadgeStar', badgeNode, 22, 22);
-                const starSf = this.homeIconFrames['icon_star'];
-                if (starSf) {
-                    const ss = starIconNode.addComponent(Sprite);
-                    ss.sizeMode = Sprite.SizeMode.CUSTOM;
-                    ss.trim = false;
-                    ss.spriteFrame = starSf;
-                } else {
-                    this.drawStarIcon(starIconNode, 0, 0, 9, Colors.warning);
-                }
-                const numStr = `${stars}`;
-                const numW = Math.max(18, numStr.length * 14);
-                const rowW = 22 + 6 + numW + 4 + 40;
-                const rx = -rowW / 2;
-                starIconNode.setPosition(rx + 11, -15);
-                const numLbl = createLabel('StarCount', badgeNode, numStr, 21, '#FDE047', true, numW + 12, 26);
-                numLbl.overflow = Label.Overflow.NONE;
-                numLbl.node.setPosition(rx + 28 + numW / 2, -14);
-                UIKit.bindFont(numLbl, 'oxanium_bold');
-                const unitLbl = createLabel('StarUnit', badgeNode, '颗星', 18, '#F8FAFC', true, 46, 24);
-                unitLbl.node.setPosition(rx + 28 + numW + 24, -15);
-            } else {
-                const nameLbl = createLabel('Name', badgeNode, sc.name, 22, '#CBD5E1', true, 160, 28);
-                nameLbl.enableShadow = true;
-                nameLbl.shadowColor = new Color(4, 12, 30, 220);
-                nameLbl.shadowOffset = new Vec2(0, -1.5);
-                nameLbl.shadowBlur = 2;
-                nameLbl.node.setPosition(-14, 13);
-                // 右侧锁图标（不挡星球主体）
-                const lockNode = createUINode('BadgeLock', badgeNode, 22, 22);
-                lockNode.setPosition(badgeW / 2 - 26, 13);
-                const lockSf = this.homeIconFrames['icon_lock'];
-                if (lockSf) {
-                    const ls = lockNode.addComponent(Sprite);
-                    ls.sizeMode = Sprite.SizeMode.CUSTOM;
-                    ls.trim = false;
-                    ls.spriteFrame = lockSf;
-                } else {
-                    drawUIIcon(lockNode.addComponent(Graphics), 'lock', 18, '#CBD5E1');
-                }
-                const condLbl = createLabel(
-                    'UnlockCond',
-                    badgeNode,
-                    `${prog.prevSceneName}通${prog.required}关解锁`,
-                    15,
-                    '#94A3B8',
-                    true,
-                    badgeW - 24,
-                    22
-                );
-                condLbl.node.setPosition(0, -16);
-            }
+            this.buildStarMapBadgeContent(badgeNode, cfg.sceneId, sc, prog, stars, badgeW);
 
             // 整块星球+铭牌可点击选中并平滑滚动至视觉焦点区
             const tapBtn = holder.addComponent(Button);
@@ -3334,6 +3299,365 @@ export class GameController extends Component {
 
         this.refreshStarMapSelection();
         this.scrollStarMapToScene(this.starMapSelectedId, 0);
+
+        // 消费通关引导预约的一次性解锁动画（消费后立即清空，防止下次进星图重播）
+        if (this.pendingStarMapUnlockFx) {
+            const pending = this.pendingStarMapUnlockFx;
+            this.pendingStarMapUnlockFx = null;
+            if (GameState.instance.isSceneUnlocked(pending.sceneId)) {
+                this.startStarMapUnlockFx(pending.sceneId);
+            } else {
+                // 权威回包未到：先聚焦滚动，等确认解锁再播；超时走兜底冷蓝脉冲
+                this.selectStarMapScene(pending.sceneId);
+                this.scrollStarMapToScene(pending.sceneId, 0.36);
+                this.starMapUnlockFxWait = {
+                    sceneId: pending.sceneId,
+                    token: ++this.starMapUnlockFxWaitToken,
+                    elapsed: 0,
+                };
+            }
+        }
+    }
+
+    /** 启动星域解锁动画：聚焦目标星球并平滑滚动，2.2s 三幕（航道点亮/星球觉醒/铭牌翻转） */
+    private startStarMapUnlockFx(sceneId: SceneId): void {
+        this.cleanupStarMapUnlockFx();
+        const ref = this.starMapNodeRefs[sceneId];
+        if (!ref) return;
+        const gs = GameState.instance;
+        const unlocked = gs.isSceneUnlocked(sceneId);
+        const cfgIdx = STAR_MAP_NODES.findIndex((n) => n.sceneId === sceneId);
+        this.selectStarMapScene(sceneId);
+        this.scrollStarMapToScene(sceneId, 0.36);
+
+        const holder = ref.holderNode;
+        const pSize = (holder.getComponent(UITransform)?.contentSize.width ?? 200) - 40;
+        const waveNode = createUINode('StarMapUnlockWave', holder, pSize + 120, pSize + 120);
+        waveNode.setPosition(0, ref.baseY);
+        const waveGfx = waveNode.addComponent(Graphics);
+
+        const sc = getSceneById(sceneId);
+        const floatNode = createUINode('StarMapUnlockFloat', this.starMapLayer, 360, 56);
+        const floatY = Math.min(this.fullHeight / 2 - 130, this.starMapFocusVy + 170);
+        floatNode.setPosition(0, floatY);
+        drawRoundRect(floatNode, 360, 56, 16, '#0B1C42E8', sc.accentHex, 2.2);
+        createLabel(
+            'UnlockFloatLbl',
+            floatNode,
+            unlocked ? `【${sc.name}】已解锁` : `【${sc.name}】解锁条件已达成`,
+            22,
+            '#F8FAFC',
+            true,
+            336,
+            32
+        );
+        const floatOpacity = floatNode.addComponent(UIOpacity);
+        floatOpacity.opacity = 0;
+
+        this.starMapUnlockFx = {
+            sceneId,
+            t: 0,
+            duration: 2.2,
+            unlocked,
+            routeIdx: Math.max(0, cfgIdx - 1),
+            waveNode,
+            waveGfx,
+            floatNode,
+            floatOpacity,
+            sfxAwakenPlayed: false,
+            sfxBadgePlayed: false,
+            badgeSwapped: false,
+            baseScale: ref.planetNode.scale.x || 1,
+        };
+
+        // 动画期间任意点击星图 → 立即跳终态并清理
+        this.starMapLayer.on(Input.EventType.TOUCH_START, this.onStarMapUnlockFxSkip, this);
+    }
+
+    private onStarMapUnlockFxSkip(): void {
+        if (this.starMapUnlockFxWait) {
+            // 等待权威回包期间点击星图：放弃等待，不再补播动画
+            this.starMapUnlockFxWait = null;
+            this.starMapUnlockFxWaitToken += 1;
+            return;
+        }
+        if (!this.starMapUnlockFx) return;
+        this.finishStarMapUnlockFx();
+    }
+
+    /**
+     * 每帧检查权威解锁状态：确认解锁即播完整三幕；超时仍未解锁则按兜底分支播冷蓝引导脉冲。
+     * 离开星图 / 重建星图 / 玩家点击星图都会使等待失效，不会延后补播。
+     */
+    private stepStarMapUnlockFxWait(dt: number): void {
+        const wait = this.starMapUnlockFxWait;
+        if (!wait) return;
+        wait.elapsed += dt;
+        const gs = GameState.instance;
+        const action = resolveUnlockFxWait({
+            unlocked: gs.isSceneUnlocked(wait.sceneId),
+            elapsed: wait.elapsed,
+            token: wait.token,
+            currentToken: this.starMapUnlockFxWaitToken,
+            onStarMap: gs.phase === 'starmap',
+        });
+        if (action === 'keep') return;
+        this.starMapUnlockFxWait = null;
+        if (action === 'cancel') return;
+        if (action === 'play') this.refreshStarMapSelection();
+        this.startStarMapUnlockFx(wait.sceneId);
+    }
+
+    /** 每帧推进解锁动画（在 update() starmap 分支常规动效之后调用，覆盖目标星球缩放/颜色） */
+    private stepStarMapUnlockFx(dt: number): void {
+        const fx = this.starMapUnlockFx;
+        if (!fx) return;
+        const ref = this.starMapNodeRefs[fx.sceneId];
+        if (!ref || !ref.holderNode.isValid || !ref.planetNode.isValid) {
+            this.cleanupStarMapUnlockFx();
+            return;
+        }
+        fx.t += dt;
+        const t = fx.t;
+        const sc = getSceneById(fx.sceneId);
+        const accent = new Color().fromHEX(sc.accentHex);
+        const pSize = (ref.holderNode.getComponent(UITransform)?.contentSize.width ?? 200) - 40;
+
+        // ① 航道点亮（0 ~ 0.7s）：跃迁光球沿前一星球→目标星球贝塞尔航道飞行 + 渐亮尾迹
+        const routeG = this.starMapRouteFxGfx;
+        if (routeG && routeG.isValid && fx.routeIdx >= 0 && fx.routeIdx < this.starMapRoutesData.length && t <= 0.85) {
+            const rt = this.starMapRoutesData[fx.routeIdx];
+            const u = Math.min(1, t / 0.7);
+            const ease = u * u * (3 - 2 * u);
+            const bez = (k: number): { x: number; y: number } => {
+                const inv = 1 - k;
+                return {
+                    x: inv * inv * rt.p0.x + 2 * inv * k * rt.c.x + k * k * rt.p2.x,
+                    y: inv * inv * rt.p0.y + 2 * inv * k * rt.c.y + k * k * rt.p2.y,
+                };
+            };
+            const head = bez(ease);
+            const fade = t > 0.7 ? Math.max(0, 1 - (t - 0.7) / 0.15) : 1;
+            for (let k = 3; k >= 1; k--) {
+                const tail = bez(Math.max(0, ease - k * 0.07));
+                routeG.fillColor = new Color(accent.r, accent.g, accent.b, Math.round((150 - k * 34) * fade));
+                routeG.circle(tail.x, tail.y, 10 - k * 2);
+                routeG.fill();
+            }
+            routeG.fillColor = new Color(255, 255, 255, Math.round(235 * fade));
+            routeG.circle(head.x, head.y, 7);
+            routeG.fill();
+            routeG.fillColor = new Color(accent.r, accent.g, accent.b, Math.round(120 * fade));
+            routeG.circle(head.x, head.y, 14);
+            routeG.fill();
+        }
+
+        // ② 星球觉醒（0.5 ~ 1.5s）：降暗恢复全彩 + back-ease 弹跳 + 2 圈主题色冲击波
+        if (t >= 0.5) {
+            if (!fx.sfxAwakenPlayed) {
+                fx.sfxAwakenPlayed = true;
+                AudioManager.playSfx('prop', 0.8);
+            }
+            const au = Math.min(1, (t - 0.5) / 1.0);
+            if (fx.unlocked) {
+                const ps = ref.planetNode.getComponent(Sprite);
+                if (ps && ps.isValid) {
+                    const dim = new Color(180, 196, 222, 232);
+                    ps.color = new Color(
+                        Math.round(dim.r + (255 - dim.r) * au),
+                        Math.round(dim.g + (255 - dim.g) * au),
+                        Math.round(dim.b + (255 - dim.b) * au),
+                        Math.round(dim.a + (255 - dim.a) * au)
+                    );
+                }
+                // back-ease 弹跳：1.0 → 1.18 → 1.0（覆盖常规 update 的缩放）
+                const c1 = 1.70158;
+                const c3 = c1 + 1;
+                const back = 1 + c3 * Math.pow(au - 1, 3) + c1 * Math.pow(au - 1, 2);
+                const bounce = 1 + 0.18 * Math.sin(Math.min(1, back) * Math.PI);
+                const base = fx.baseScale > 0 ? fx.baseScale : 1;
+                ref.planetNode.setScale(base * bounce, base * bounce, 1);
+            }
+            if (fx.waveGfx && fx.waveGfx.isValid) {
+                fx.waveGfx.clear();
+                for (let w = 0; w < 2; w++) {
+                    const wu = Math.min(1, Math.max(0, (t - 0.5 - w * 0.28) / 0.8));
+                    if (wu <= 0 || wu >= 1) continue;
+                    const radius = pSize * (0.4 + 0.7 * wu);
+                    const alpha = Math.round(220 * (1 - wu));
+                    fx.waveGfx.strokeColor = fx.unlocked
+                        ? new Color(accent.r, accent.g, accent.b, alpha)
+                        : new Color(125, 211, 252, alpha);
+                    fx.waveGfx.lineWidth = 3.4 * (1 - wu * 0.5);
+                    fx.waveGfx.circle(0, 0, radius);
+                    fx.waveGfx.stroke();
+                }
+            }
+        }
+
+        // ③ 铭牌翻转（1.2 ~ 2.2s）：锁铭牌 → 星数铭牌 + 顶部浮标淡入淡出
+        if (t >= 1.2 && fx.unlocked && !fx.badgeSwapped) {
+            fx.badgeSwapped = true;
+            this.rebuildStarMapBadge(fx.sceneId);
+        }
+        if (t >= 1.2 && !fx.sfxBadgePlayed) {
+            fx.sfxBadgePlayed = true;
+            AudioManager.playVictory();
+        }
+        if (fx.floatOpacity && fx.floatNode && fx.floatNode.isValid) {
+            if (t < 1.4) {
+                fx.floatOpacity.opacity = 0;
+            } else if (t < 1.7) {
+                fx.floatOpacity.opacity = Math.round(255 * (t - 1.4) / 0.3);
+            } else if (t < 2.0) {
+                fx.floatOpacity.opacity = 255;
+            } else {
+                fx.floatOpacity.opacity = Math.round(255 * Math.max(0, 1 - (t - 2.0) / 0.2));
+            }
+        }
+
+        // 数据不一致兜底：目标星域仍锁定 → 保持降暗，置灰「进入星域」按钮做一次按压提示
+        if (!fx.unlocked && t >= 1.2 && t < 1.6 && this.starMapEnterBtnSprite && this.starMapEnterBtnSprite.isValid) {
+            const pu = (t - 1.2) / 0.4;
+            const press = 0.94 + 0.06 * pu;
+            this.starMapEnterBtnSprite.node.setScale(press, press, 1);
+        }
+
+        if (t >= fx.duration) {
+            this.finishStarMapUnlockFx();
+        }
+    }
+
+    /** 动画收尾：销毁临时节点、回到权威状态（不重播） */
+    private finishStarMapUnlockFx(): void {
+        const fx = this.starMapUnlockFx;
+        if (!fx) return;
+        const ref = this.starMapNodeRefs[fx.sceneId];
+        if (fx.unlocked && ref) {
+            this.rebuildStarMapBadge(fx.sceneId);
+            const ps = ref.planetNode.getComponent(Sprite);
+            if (ps && ps.isValid) ps.color = Color.WHITE;
+            // 弹跳收敛回基准缩放（跳过动画时也能立即归位，不留放大残态）
+            if (ref.planetNode.isValid) {
+                const base = fx.baseScale > 0 ? fx.baseScale : 1;
+                ref.planetNode.setScale(base, base, 1);
+            }
+        }
+        if (this.starMapEnterBtnSprite && this.starMapEnterBtnSprite.isValid) {
+            this.starMapEnterBtnSprite.node.setScale(1, 1, 1);
+        }
+        this.cleanupStarMapUnlockFx();
+        this.refreshStarMapSelection();
+    }
+
+    private cleanupStarMapUnlockFx(): void {
+        const fx = this.starMapUnlockFx;
+        this.starMapUnlockFx = null;
+        this.starMapLayer.off(Input.EventType.TOUCH_START, this.onStarMapUnlockFxSkip, this);
+        if (!fx) return;
+        if (fx.waveNode && fx.waveNode.isValid) fx.waveNode.destroy();
+        if (fx.floatNode && fx.floatNode.isValid) fx.floatNode.destroy();
+        if (this.starMapRouteFxGfx && this.starMapRouteFxGfx.isValid) {
+            this.drawStarMapRouteFx(this.animTime);
+        }
+    }
+
+    /** 按权威解锁状态重建单个星球铭牌（替换 badgeNode 子节点，引用与 update 缩放逻辑零改动） */
+    private rebuildStarMapBadge(sceneId: SceneId): void {
+        const ref = this.starMapNodeRefs[sceneId];
+        if (!ref || !ref.badgeNode || !ref.badgeNode.isValid) return;
+        const gs = GameState.instance;
+        const sc = getSceneById(sceneId);
+        const prog = gs.getSceneUnlockProgress(sceneId);
+        const stars = gs.getSceneStars(sceneId);
+        const badgeNode = ref.badgeNode;
+        const badgeW = prog.unlocked ? 212 : 232;
+        const badgeH = 74;
+        badgeNode.removeAllChildren();
+        badgeNode.getComponent(UITransform)?.setContentSize(badgeW, badgeH);
+        ref.badgeSetSkin(sceneId === this.starMapSelectedId ? 'starmap_badge_selected' : 'starmap_badge_normal');
+        this.buildStarMapBadgeContent(badgeNode, sceneId, sc, prog, stars, badgeW);
+    }
+
+    /** 铭牌内容绘制（已解锁星数版 / 未解锁锁条件版），供 rebuildStarMapUI 与解锁动画复用 */
+    private buildStarMapBadgeContent(
+        badgeNode: Node,
+        sceneId: SceneId,
+        sc: { name: string },
+        prog: { unlocked: boolean; prevSceneName: string; required: number },
+        stars: number,
+        badgeW: number
+    ): void {
+        if (prog.unlocked) {
+            const nameLbl = createLabel('Name', badgeNode, sc.name, 22, Colors.textMain, true, 160, 28);
+            nameLbl.enableShadow = true;
+            nameLbl.shadowColor = new Color(4, 12, 30, 230);
+            nameLbl.shadowOffset = new Vec2(0, -1.5);
+            nameLbl.shadowBlur = 2;
+            nameLbl.node.setPosition(-8, 13);
+            // 右侧小箭头 ›
+            const chGfx = createUINode('Chevron', badgeNode, 18, 18).addComponent(Graphics);
+            chGfx.node.setPosition(badgeW / 2 - 22, 13);
+            chGfx.strokeColor = new Color(148, 210, 255, 225);
+            chGfx.lineWidth = 2.6;
+            chGfx.moveTo(-4, 6);
+            chGfx.lineTo(3, 0);
+            chGfx.lineTo(-4, -6);
+            chGfx.stroke();
+
+            // 底行：★ 42 颗星（纯数字绑定 Oxanium Bold）
+            const starIconNode = createUINode('BadgeStar', badgeNode, 22, 22);
+            const starSf = this.homeIconFrames['icon_star'];
+            if (starSf) {
+                const ss = starIconNode.addComponent(Sprite);
+                ss.sizeMode = Sprite.SizeMode.CUSTOM;
+                ss.trim = false;
+                ss.spriteFrame = starSf;
+            } else {
+                this.drawStarIcon(starIconNode, 0, 0, 9, Colors.warning);
+            }
+            const numStr = `${stars}`;
+            const numW = Math.max(18, numStr.length * 14);
+            const rowW = 22 + 6 + numW + 4 + 40;
+            const rx = -rowW / 2;
+            starIconNode.setPosition(rx + 11, -15);
+            const numLbl = createLabel('StarCount', badgeNode, numStr, 21, '#FDE047', true, numW + 12, 26);
+            numLbl.overflow = Label.Overflow.NONE;
+            numLbl.node.setPosition(rx + 28 + numW / 2, -14);
+            UIKit.bindFont(numLbl, 'oxanium_bold');
+            const unitLbl = createLabel('StarUnit', badgeNode, '颗星', 18, '#F8FAFC', true, 46, 24);
+            unitLbl.node.setPosition(rx + 28 + numW + 24, -15);
+        } else {
+            const nameLbl = createLabel('Name', badgeNode, sc.name, 22, '#CBD5E1', true, 160, 28);
+            nameLbl.enableShadow = true;
+            nameLbl.shadowColor = new Color(4, 12, 30, 220);
+            nameLbl.shadowOffset = new Vec2(0, -1.5);
+            nameLbl.shadowBlur = 2;
+            nameLbl.node.setPosition(-14, 13);
+            // 右侧锁图标（不挡星球主体）
+            const lockNode = createUINode('BadgeLock', badgeNode, 22, 22);
+            lockNode.setPosition(badgeW / 2 - 26, 13);
+            const lockSf = this.homeIconFrames['icon_lock'];
+            if (lockSf) {
+                const ls = lockNode.addComponent(Sprite);
+                ls.sizeMode = Sprite.SizeMode.CUSTOM;
+                ls.trim = false;
+                ls.spriteFrame = lockSf;
+            } else {
+                drawUIIcon(lockNode.addComponent(Graphics), 'lock', 18, '#CBD5E1');
+            }
+            const condLbl = createLabel(
+                'UnlockCond',
+                badgeNode,
+                `${prog.prevSceneName}通${prog.required}关解锁`,
+                15,
+                '#94A3B8',
+                true,
+                badgeW - 24,
+                22
+            );
+            condLbl.node.setPosition(0, -16);
+        }
     }
 
     private scrollStarMapToScene(sceneId: SceneId, duration: number): void {
@@ -6125,7 +6449,12 @@ export class GameController extends Component {
                 ? ['奖励结算中…']
                 : this.formatVictoryRewardLines(ses, stars, settle, prevEndlessUnlocked).split('\n');
 
-            const panelH = hasDrops ? 688 : 516;
+            // 星域全通引导判定：本地可算、不依赖 settle 数据，有掉落重建弹窗后引导条仍在
+            const guide = this.resolveVictorySceneGuide(ses);
+            const guideActive = guide.kind !== 'none';
+            const guideShift = guideActive ? 32 : 0;
+
+            const panelH = (hasDrops ? 688 : 516) + (guideActive ? 64 : 0);
             const panel = this.clearAndShowModal(
                 560,
                 panelH,
@@ -6134,9 +6463,10 @@ export class GameController extends Component {
                 () => this.navigateBack()
             );
 
+            // 引导态布局：面板加高 64 → 星级行上移 32，引导条插入星级与奖励区之间，其余元素整体下移 32
             if (hasDrops) {
-                createLabel('WinStars', panel, starStr, 46, Colors.warning, true, 400, 56).node.setPosition(0, 232);
-                this.createDroppedMaterialCards('WinDropCards', panel, drops, 114);
+                createLabel('WinStars', panel, starStr, 46, Colors.warning, true, 400, 56).node.setPosition(0, 232 + guideShift);
+                this.createDroppedMaterialCards('WinDropCards', panel, drops, 114 - guideShift);
                 createLabel(
                     'WinCollectTitle',
                     panel,
@@ -6146,10 +6476,10 @@ export class GameController extends Component {
                     true,
                     496,
                     34
-                ).node.setPosition(0, 12);
+                ).node.setPosition(0, 12 - guideShift);
 
                 const detailBox = createUINode('WinDetailBox', panel, 504, 90);
-                detailBox.setPosition(0, -48);
+                detailBox.setPosition(0, -48 - guideShift);
                 drawRoundRect(detailBox, 504, 90, 14, '#071024E0', '#334155', 1.4);
                 const detailLb = createLabel(
                     'WinDetail',
@@ -6164,9 +6494,9 @@ export class GameController extends Component {
                 );
                 detailLb.lineHeight = 25;
             } else {
-                createLabel('WinStars', panel, starStr, 46, Colors.warning, true, 400, 56).node.setPosition(0, 158);
+                createLabel('WinStars', panel, starStr, 46, Colors.warning, true, 400, 56).node.setPosition(0, 158 + guideShift);
                 const detailBox = createUINode('WinDetailBox', panel, 496, 110);
-                detailBox.setPosition(0, 62);
+                detailBox.setPosition(0, 62 - guideShift);
                 drawRoundRect(detailBox, 496, 110, 16, '#071024E0', '#334155', 1.6);
                 const detailLb = createLabel(
                     'WinDetail',
@@ -6182,46 +6512,133 @@ export class GameController extends Component {
                 detailLb.lineHeight = 28;
             }
 
-            const nextBtnY = hasDrops ? -144 : -42;
-            const actionRowY = hasDrops ? -222 : -124;
-            const clubY = hasDrops ? -288 : -190;
+            // 引导条：星级行下方、奖励区上方（描边取目标星域主题色）
+            if (guideActive && guide.nextSceneId) {
+                const targetScene = getSceneById(guide.nextSceneId as SceneId);
+                const guideBox = createUINode('WinSceneGuideBox', panel, 496, 56);
+                guideBox.setPosition(0, hasDrops ? 200 : 124);
+                drawRoundRect(guideBox, 496, 56, 14, '#0B1C42E8', targetScene.accentHex, 2);
+                this.bindHomeIcon(guideBox, 'WinSceneGuideIcon', 'icon_planet', 22, 'planet', targetScene.accentHex, '#E0F2FE')
+                    .setPosition(-216, 0);
+                const guideLbl = createLabel('WinSceneGuideLbl', guideBox, guide.bannerText, 18, '#F8FAFC', true, 420, 30);
+                guideLbl.node.setPosition(16, 0);
+            }
+
+            const nextBtnY = (hasDrops ? -144 : -42) - guideShift;
+            const actionRowY = (hasDrops ? -222 : -124) - guideShift;
+            const clubY = (hasDrops ? -288 : -190) - guideShift;
 
             const hasNext = ses.levelOrWave < TOTAL_CAMPAIGN_LEVELS;
             if (hasNext) {
                 const nextLv = ses.levelOrWave + 1;
                 this.scheduleStagePrewarm(() => prewarmCampaignStage(nextLv, gs.getLevelClearCount(nextLv)));
-                createButton('NextLvBtn', panel, `第 ${nextLv} 关`, 392, 74, Colors.primary, Colors.textMain, 26, () => {
-                    this.startCampaignLevel(nextLv);
-                }, '#FFD08A', 'btn_primary', 'play').node.setPosition(0, nextBtnY);
+                if (guideActive && guide.nextSceneId) {
+                    // 全通引导：主按钮「前往星域」，续打路径下沉次按钮行
+                    const targetSceneId = guide.nextSceneId as SceneId;
+                    createButton('NextLvBtn', panel, guide.buttonText, 392, 74, Colors.primary, Colors.textMain, 26, () => {
+                        this.gotoStarMapForSceneGuide(targetSceneId);
+                    }, '#FFD08A', 'btn_primary', 'planet').node.setPosition(0, nextBtnY);
+
+                    createButton('WinContinueBtn', panel, `继续第 ${nextLv} 关`, 210, 54, Colors.secondary, Colors.textMain, 18, () => {
+                        this.startCampaignLevel(nextLv);
+                    }, Colors.cardBorder, 'btn_secondary', 'play').node.setPosition(-116, actionRowY);
+                    createButton('WinHomeBtn', panel, '返回首页', 210, 54, Colors.slotEmpty, Colors.textMain, 18, () => {
+                        this.showHome();
+                    }, Colors.cardBorder, 'btn_disabled', 'home').node.setPosition(116, actionRowY);
+
+                    if (Platform.caps.share) {
+                        this.createUnderlinedLinkButton('WinShareLink', panel, '分享战绩', 120, 40, () => {
+                            this.onShareClick('win');
+                        }).setPosition(-116, clubY);
+                    }
+                    if (Platform.caps.communityPost) {
+                        this.createUnderlinedLinkButton('WinGameClubBtn', panel, Platform.caps.communityPostLabel, 200, 40, () => {
+                            this.onGameClubClick('win');
+                        }).setPosition(Platform.caps.share ? 116 : 0, clubY);
+                    }
+                } else {
+                    createButton('NextLvBtn', panel, `第 ${nextLv} 关`, 392, 74, Colors.primary, Colors.textMain, 26, () => {
+                        this.startCampaignLevel(nextLv);
+                    }, '#FFD08A', 'btn_primary', 'play').node.setPosition(0, nextBtnY);
+
+                    if (Platform.caps.share) {
+                        createButton('WinShareBtn', panel, '分享战绩', 210, 54, Colors.success, Colors.textMain, 20, () => {
+                            this.onShareClick('win');
+                        }, '#6EE7B7', 'btn_success', 'share').node.setPosition(-116, actionRowY);
+
+                        createButton('WinHomeBtn', panel, '返回首页', 210, 54, Colors.slotEmpty, Colors.textMain, 20, () => {
+                            this.showHome();
+                        }, Colors.cardBorder, 'btn_disabled', 'home').node.setPosition(116, actionRowY);
+                    } else {
+                        createButton('WinHomeBtn', panel, '返回首页', 260, 54, Colors.slotEmpty, Colors.textMain, 20, () => {
+                            this.showHome();
+                        }, Colors.cardBorder, 'btn_disabled', 'home').node.setPosition(0, actionRowY);
+                    }
+
+                    if (Platform.caps.communityPost) {
+                        this.createUnderlinedLinkButton('WinGameClubBtn', panel, Platform.caps.communityPostLabel, 200, 40, () => {
+                            this.onGameClubClick('win');
+                        }).setPosition(0, clubY);
+                    }
+                }
             } else {
                 createButton('AllClearBtn', panel, '进入无尽裂隙', 392, 74, Colors.purple, Colors.textMain, 26, () => {
                     this.onEndlessEntryClick();
                 }, '#E9D5FF', 'btn_purple', 'infinity').node.setPosition(0, nextBtnY);
-            }
 
-            if (Platform.caps.share) {
-                createButton('WinShareBtn', panel, '分享战绩', 210, 54, Colors.success, Colors.textMain, 20, () => {
-                    this.onShareClick('win');
-                }, '#6EE7B7', 'btn_success', 'share').node.setPosition(-116, actionRowY);
+                if (Platform.caps.share) {
+                    createButton('WinShareBtn', panel, '分享战绩', 210, 54, Colors.success, Colors.textMain, 20, () => {
+                        this.onShareClick('win');
+                    }, '#6EE7B7', 'btn_success', 'share').node.setPosition(-116, actionRowY);
 
-                createButton('WinHomeBtn', panel, '返回首页', 210, 54, Colors.slotEmpty, Colors.textMain, 20, () => {
-                    this.showHome();
-                }, Colors.cardBorder, 'btn_disabled', 'home').node.setPosition(116, actionRowY);
-            } else {
-                createButton('WinHomeBtn', panel, '返回首页', 260, 54, Colors.slotEmpty, Colors.textMain, 20, () => {
-                    this.showHome();
-                }, Colors.cardBorder, 'btn_disabled', 'home').node.setPosition(0, actionRowY);
-            }
+                    createButton('WinHomeBtn', panel, '返回首页', 210, 54, Colors.slotEmpty, Colors.textMain, 20, () => {
+                        this.showHome();
+                    }, Colors.cardBorder, 'btn_disabled', 'home').node.setPosition(116, actionRowY);
+                } else {
+                    createButton('WinHomeBtn', panel, '返回首页', 260, 54, Colors.slotEmpty, Colors.textMain, 20, () => {
+                        this.showHome();
+                    }, Colors.cardBorder, 'btn_disabled', 'home').node.setPosition(0, actionRowY);
+                }
 
-            if (Platform.caps.communityPost) {
-                this.createUnderlinedLinkButton('WinGameClubBtn', panel, Platform.caps.communityPostLabel, 200, 40, () => {
-                    this.onGameClubClick('win');
-                }).setPosition(0, clubY);
+                if (Platform.caps.communityPost) {
+                    this.createUnderlinedLinkButton('WinGameClubBtn', panel, Platform.caps.communityPostLabel, 200, 40, () => {
+                        this.onGameClubClick('win');
+                    }).setPosition(0, clubY);
+                }
             }
 
             this.activeWinPanel = panel;
             return panel;
         }
+
+    /**
+     * 战役通关弹窗的星域全通引导判定。
+     * 本局首通时服务端尚未回包，按「已通关数 + (本关是否已通 ? 0 : 1)」推算，弹窗不等网络。
+     */
+    private resolveVictorySceneGuide(ses: PlaySession): SceneGuideDecision {
+        const gs = GameState.instance;
+        const scene = getSceneForLevel(ses.levelOrWave);
+        const clearedCount = gs.getSceneClearedCount(scene.id) + (gs.isLevelCleared(ses.levelOrWave) ? 0 : 1);
+        const nextScene = SCENES[scene.index + 1];
+        return resolveSceneCompleteGuide({
+            mode: ses.mode,
+            level: ses.levelOrWave,
+            isTutorial: Boolean(ses.isTutorial),
+            sceneClearedCount: clearedCount,
+            levelsPerScene: LEVELS_PER_SCENE,
+            hasNextScene: Boolean(nextScene),
+            nextSceneId: nextScene ? nextScene.id : null,
+            nextSceneName: nextScene ? nextScene.name : '',
+            nextSceneUnlocked: nextScene ? gs.isSceneUnlocked(nextScene.id) : false,
+        });
+    }
+
+    /** 通关弹窗「前往星域」：替换栈顶跳星图并预约一次性解锁动画（返回精准回到进局前页面） */
+    private gotoStarMapForSceneGuide(sceneId: SceneId): void {
+        this.closeModal();
+        this.pendingStarMapUnlockFx = { sceneId };
+        this.navigateReplace({ page: 'starmap', focusSceneId: sceneId });
+    }
 
     /**
      * 绘制通关结算弹窗里的实际掉落材料 16×16 像素画卡片（支持 1 件居中大卡 / 多件横向等距并排）。
@@ -6438,7 +6855,7 @@ export class GameController extends Component {
         this.session.stuckShown = true;
         AudioManager.playFail();
 
-        const panel = this.clearAndShowModal(560, 476, '调度槽已满！', Colors.danger);
+        const panel = this.clearAndShowModal(560, 490, '调度槽已满！', Colors.danger);
         const stuckBox = createUINode('StuckDescBox', panel, 488, 108);
         stuckBox.setPosition(0, 88);
         drawRoundRect(stuckBox, 488, 108, 16, '#071024E8', '#334155', 1.6);
@@ -6527,20 +6944,31 @@ export class GameController extends Component {
             void settle;
         };
 
-        if (Platform.caps.share) {
-            createButton('FailShareBtn', panel, '分享求助', 210, 54, '#18305E', Colors.textMain, 19, () => {
-                this.onShareClick('fail');
-            }, Colors.secondary, 'btn_secondary', 'share').node.setPosition(-116, -110);
+        // 返回首页：立即切页，失败结算后台串行（复用 settleGate 顺序闸门，不阻塞交互）
+        const onFailHomeClick = (): void => {
+            const settle = this.settleBattleExitIfNeeded('failed');
+            this.navigateHome();
+            void settle;
+        };
 
-            createButton('GiveUpBtn', panel, restartBtnText, 210, 54, Colors.slotEmpty, Colors.textMain, restartBtnFont, onRestartClick, Colors.cardBorder, 'btn_disabled', 'replay').node.setPosition(116, -110);
+        if (Platform.caps.share) {
+            createButton('FailShareBtn', panel, '分享求助', 168, 54, '#18305E', Colors.textMain, 17, () => {
+                this.onShareClick('fail');
+            }, Colors.secondary, 'btn_secondary', 'share').node.setPosition(-176, -110);
+
+            createButton('GiveUpBtn', panel, restartBtnText, 168, 54, Colors.slotEmpty, Colors.textMain, restartCost > 0 ? 13 : 17, onRestartClick, Colors.cardBorder, 'btn_disabled', 'replay').node.setPosition(0, -110);
+
+            createButton('FailHomeBtn', panel, '返回首页', 168, 54, Colors.slotEmpty, Colors.textMain, 17, onFailHomeClick, Colors.cardBorder, 'btn_disabled', 'home').node.setPosition(176, -110);
         } else {
-            createButton('GiveUpBtn', panel, restartBtnText, 268, 54, Colors.slotEmpty, Colors.textMain, restartBtnFont, onRestartClick, Colors.cardBorder, 'btn_disabled', 'replay').node.setPosition(0, -110);
+            createButton('GiveUpBtn', panel, restartBtnText, 210, 54, Colors.slotEmpty, Colors.textMain, restartBtnFont, onRestartClick, Colors.cardBorder, 'btn_disabled', 'replay').node.setPosition(-116, -110);
+
+            createButton('FailHomeBtn', panel, '返回首页', 210, 54, Colors.slotEmpty, Colors.textMain, 19, onFailHomeClick, Colors.cardBorder, 'btn_disabled', 'home').node.setPosition(116, -110);
         }
 
         if (Platform.caps.communityPost) {
             this.createUnderlinedLinkButton('FailGameClubBtn', panel, Platform.caps.communityPostLabel, 200, 40, () => {
                 this.onGameClubClick('fail');
-            }).setPosition(0, -182);
+            }).setPosition(0, -190);
         }
     }
 
@@ -7876,6 +8304,16 @@ export class GameController extends Component {
     protected update(dt: number): void {
         this.animTime += dt;
 
+        // 离开星图即清理解锁动画与等待：必须放在各 phase 的提前 return 之前，
+        // 否则回首页 / 基地 / 榜单时等待会残留，结算回包后可能延后补播。
+        if (GameState.instance.phase !== 'starmap') {
+            if (this.starMapUnlockFx) this.cleanupStarMapUnlockFx();
+            if (this.starMapUnlockFxWait) {
+                this.starMapUnlockFxWait = null;
+                this.starMapUnlockFxWaitToken += 1;
+            }
+        }
+
         // 非对局期间分帧预热晶核/小车对象池，消除首次进 16×16/18×18 大关的节点创建尖峰
         if (GameState.instance.phase !== 'playing' && !this.crystalPoolPrewarmed && this.gameplayView?.isReady()) {
             this.crystalPoolPrewarmed = this.gameplayView.prewarmPoolsStep(324, 36);
@@ -8096,6 +8534,8 @@ export class GameController extends Component {
                 this.starMapEnterGlowOpacity.opacity = Math.round(115 + gp * 115);
             }
             this.drawStarMapEnterFx(t);
+            this.stepStarMapUnlockFxWait(dt);
+            this.stepStarMapUnlockFx(dt);
             return;
         }
 

@@ -139,7 +139,7 @@ export const SCENES: SceneDefinition[] = [
 
 export const LEVELS_PER_SCENE = 20;
 export const TOTAL_CAMPAIGN_LEVELS = 200;
-export const SCENE_UNLOCK_PREV_CLEARED = 15; // 完成前一星域 15 关即可解锁下一星域
+export const SCENE_UNLOCK_PREV_CLEARED = 20; // 前一星域全部 20 关通关才解锁下一星域（广告主动解锁除外）
 export const ENDLESS_UNLOCK_LEVEL = 20; // 通关第 1 个星域（全部 20 关）解锁高难无尽模式
 export const MAX_DOCK_SLOTS = 6; // 广告扩容上限：最多 6 个调度槽位
 

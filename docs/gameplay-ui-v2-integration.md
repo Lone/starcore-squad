@@ -211,3 +211,17 @@
 4. **云函数 `battle/start` 事务瘦身（`xhqb-api/engine.js` / `LocalGameEngine.ts` / `ApiClient.ts`）**：
    - `battle/start` 改用基于 `sha1(openid:requestId)` 的确定性主键 `bs_<24hex>` 执行 `tx.getSession(id)` O(1) 幂等点查，替代事务内 `where({ openid, requestId }).limit(1).get()` 扫描；
    - 扣减体力后直接计算并返回 `nextRegenInSeconds`，双端 `LocalGameEngine.ts` 保持 100% 契约同步。
+
+---
+
+## 11. 星域全通解锁与引导动画（2026-12-30）
+
+完整方案见 [scene-complete-guide-tech-design.md](./scene-complete-guide-tech-design.md)（V2.4，已实施并实机取证）。与本文档 UI 体系相关的落点：
+
+1. **解锁阈值 15 → 20（三端同步）**：`GameTypes.ts` / `LocalGameEngine.ts` / 云函数 `config.js` 的 `SCENE_UNLOCK_PREV_CLEARED` 统一为 20（前一星域全通才解锁，广告主动解锁除外）；星图铭牌与广告解锁弹窗文案读常量自动跟随。未发布无存量用户，不做迁移。
+2. **通关弹窗引导态（`showVictoryModal` 战役分支）**：本星域 20 关严格全通时新增 `WinSceneGuideBox` 引导条（496×56，描边取目标星域 accentHex），主按钮改「前往星域」、次按钮行「继续第 N+1 关 / 返回首页」，分享战绩下沉底部下划线链接。panelH +64（752/580），星级行上移 32、其余元素下移 32、引导条 y 固定（200/124），四组合实测无重叠。第 200 关保留「进入无尽裂隙」分支不动。
+3. **失败弹窗补「返回首页」（`handlePlayStuck`）**：三按钮 168×54 等距排布（分享求助/重开本关/返回首页），panelH 476→490；复用 §10 的「立即切页 + 后台结算 + settleGate」链路，不新增网络等待。
+4. **星图解锁动画（2.2s 三幕，零新增素材）**：航道点亮（贝塞尔光球+尾迹）→ 星球觉醒（降暗恢复全彩 + back-ease 弹跳 + 2 圈冲击波）→ 铭牌翻转（锁→星数 + 顶部浮标）。弹跳用启动时 `baseScale` 快照绝对赋值防累乘；可点击跳过；`update()` 开头统一切页清理（防 home 分支提前 return 跳过）。
+5. **等结算回包再播（D6）**：首通瞬间未回包时先聚焦滚动并挂 `starMapUnlockFxWait`（token 竞态防护），`resolveUnlockFxWait` 纯函数判定 play/fallback/cancel/keep；2.5s 超时走兜底冷蓝脉冲（不做假装解锁视觉）；切页/点击/重建即取消不补播。
+6. **首页全通跳转（D5，只改路径）**：`maxClearedLevel >= 200` 时主按钮点击跳星图聚焦创世奇点；按钮皮肤/文字/体力角标/进度胶囊一律不动（胶囊任务优先、无任务才显示关卡进度）。
+7. **路由契约**：「前往星域」走 `navigateReplace`（play 栈顶被星图顶替，返回精准回进局前页面）；完整链路 `home → starmap → select → play` 深度 4 时选关/对局页出现回首页快捷按钮；关卡详情弹窗不入栈。
