@@ -31,6 +31,9 @@ import {
     V2_MATERIALS,
     V2_STAMINA_PACKS,
     V2_STAMINA_RULES,
+    SCENE_MILESTONE_TIERS,
+    getMotherMatrixPassives,
+    getSceneMilestoneReward,
     type AdScene,
     type ItemType,
     type StaminaPackId,
@@ -347,6 +350,7 @@ function createInitialDoc(now: Date): any {
         missions: {},
         adQuotas: {},
         baseShield: { charge: 0 },
+        sceneMilestones: {},
         spaceEvent: null,
         spaceEventMeta: {
             lastCheckedDayKey: '',
@@ -378,6 +382,7 @@ function ensureDocShape(rawDoc: any, now: Date): any {
     rawDoc.missions = rawDoc.missions || {};
     rawDoc.adQuotas = rawDoc.adQuotas || {};
     rawDoc.baseShield = rawDoc.baseShield || { charge: 0 };
+    rawDoc.sceneMilestones = rawDoc.sceneMilestones || {};
     if (rawDoc.spaceEvent === undefined) rawDoc.spaceEvent = null;
     rawDoc.spaceEventMeta = rawDoc.spaceEventMeta || {
         lastCheckedDayKey: '',
@@ -630,7 +635,7 @@ export class LocalGameEngine {
         meta.lastTriggeredDayKey = dayKey;
 
         const commonMats = getCommonMaterials();
-        const builtBuildings = V2_BUILDINGS.filter((b) => b.enabled && (doc.buildings[b.id]?.level || 0) >= 1);
+        const builtBuildings = V2_BUILDINGS.filter((b) => b.enabled && b.id !== 'mother_matrix' && (doc.buildings[b.id]?.level || 0) >= 1);
         const unlockedSceneList = SCENES.filter((sc) => this.isSceneUnlocked(doc, sc.id));
         const totalCommonQty = commonMats.reduce((s, m) => s + this.getInvQty(doc, 'material', m.id), 0);
 
@@ -1289,6 +1294,34 @@ export class LocalGameEngine {
         };
     }
 
+    private getMatrixPassivesForDoc(doc: any) {
+        return getMotherMatrixPassives(doc.buildings?.mother_matrix?.level || 0);
+    }
+
+    private getSceneStarsFromDoc(doc: any, sc: { startLevel: number; endLevel: number }): number {
+        let sum = 0;
+        for (let lv = sc.startLevel; lv <= sc.endLevel; lv++) {
+            sum += doc.levels[String(lv)]?.bestStars || 0;
+        }
+        return sum;
+    }
+
+    private formatSceneMilestones(doc: any): any[] {
+        const claimedMap = doc.sceneMilestones || {};
+        return SCENES.map((sc) => {
+            const stars = this.getSceneStarsFromDoc(doc, sc);
+            const claimed: number[] = Array.isArray(claimedMap[sc.id]) ? claimedMap[sc.id] : [];
+            return {
+                sceneId: sc.id,
+                stars,
+                tiers: SCENE_MILESTONE_TIERS.map((t) => ({
+                    targetStars: t,
+                    status: claimed.includes(t) ? 'claimed' : stars >= t ? 'claimable' : 'locked',
+                })),
+            };
+        });
+    }
+
     private formatStatePayload(doc: any, now: Date): any {
         this.syncBuildingUnlocks(doc);
         this.ensureMissions(doc, now);
@@ -1393,8 +1426,10 @@ export class LocalGameEngine {
         const baseShield = {
             charge: Math.max(0, Math.min(BASE_SHIELD_MAX, Number(doc.baseShield?.charge || 0))),
             maxCharge: BASE_SHIELD_MAX,
-            chargePerCommon: BASE_SHIELD_CHARGE_PER_COMMON,
+            chargePerCommon: this.getMatrixPassivesForDoc(doc).shieldChargePerCommon,
         };
+        const sceneMilestones = this.formatSceneMilestones(doc);
+        const hasMilestoneClaimable = sceneMilestones.some((s: any) => s.tiers.some((t: any) => t.status === 'claimable'));
         const claimableMissionCount =
             missions.filter((m) => m.status === 'claimable').length + (dailyBonus.status === 'claimable' ? 1 : 0);
         const coreSt = buildings.find((b) => b.buildingId === 'energy_core');
@@ -1432,12 +1467,14 @@ export class LocalGameEngine {
             endlessGroup,
             baseShield,
             spaceEvent,
+            sceneMilestones,
             adQuotas,
             redDots: {
                 base: hasBaseClaimable,
                 mission: claimableMissionCount > 0,
                 claimableMissionCount,
                 event: Boolean(spaceEvent),
+                sceneMilestone: hasMilestoneClaimable,
             },
         };
     }
@@ -1739,8 +1776,9 @@ export class LocalGameEngine {
             }
 
             const hasOverclock = session.boosterId === 'booster_overclock';
-            const dropBonus = hasOverclock ? (V2_BOOSTERS.booster_overclock.dropRateBonus || OVERCLOCK_DROP_BONUS) : 0;
-            const coreMult = hasOverclock ? (V2_BOOSTERS.booster_overclock.coreMultiplier || OVERCLOCK_CORE_MULTIPLIER) : 1.0;
+            const matrixPassives = this.getMatrixPassivesForDoc(doc);
+            const dropBonus = (hasOverclock ? (V2_BOOSTERS.booster_overclock.dropRateBonus || OVERCLOCK_DROP_BONUS) : 0) + matrixPassives.dropRateBonus;
+            const coreMult = (hasOverclock ? (V2_BOOSTERS.booster_overclock.coreMultiplier || OVERCLOCK_CORE_MULTIPLIER) : 1.0) * matrixPassives.coreRewardMultiplier;
             const starsEarned = Math.max(1, Math.min(3, Number(payload.stars) || 3));
 
             let baseCores = 0;
@@ -1980,6 +2018,9 @@ export class LocalGameEngine {
                 if (nextLevel > cfg.maxLevel) throw new LocalEngineError('MAX_LEVEL_REACHED', '建筑已达最高等级');
                 const nextCfg = cfg.levels.find((l) => l.level === nextLevel);
                 if (!nextCfg) throw new LocalEngineError('MAX_LEVEL_REACHED', '建筑已达最高等级');
+                if (nextCfg.requiredClearedLevels && this.getTotalClearedLevels(doc) < nextCfg.requiredClearedLevels) {
+                    throw new LocalEngineError('BUILDING_LOCKED', `通关 ${nextCfg.requiredClearedLevels} 关后可修复下一阶`);
+                }
                 if (doc.account.cores < nextCfg.upgradeCores) throw new LocalEngineError('INSUFFICIENT_CORES', '晶核不足');
                 for (const mat of nextCfg.upgradeMaterials) {
                     if (this.getInvQty(doc, mat.itemType, mat.itemId) < mat.quantity) {
@@ -2115,7 +2156,7 @@ export class LocalGameEngine {
                 const damageMult = this.isBuildingDamagedByEvent(doc, recipe.buildingId) ? 1.3 : 1.0;
                 const durationSec = Math.max(
                     30,
-                    Math.round(recipe.durationSeconds * (lvlCfg?.craftTimeMultiplier || 1.0) * damageMult)
+                    Math.round(recipe.durationSeconds * (lvlCfg?.craftTimeMultiplier || 1.0) * damageMult * this.getMatrixPassivesForDoc(doc).craftTimeMultiplier)
                 );
                 const entry = {
                     id: genId('craft'),
@@ -2197,9 +2238,9 @@ export class LocalGameEngine {
                 this.syncSpaceEvent(doc, now);
                 const commsLv = doc.buildings.comms_tower?.level || 0;
                 const commsMult =
-                    m.category === 'daily' && !this.isBuildingDamagedByEvent(doc, 'comms_tower')
+                    (m.category === 'daily' && !this.isBuildingDamagedByEvent(doc, 'comms_tower')
                         ? getBuildingDef('comms_tower')?.levels.find((l) => l.level === commsLv)?.missionRewardMultiplier || 1.0
-                        : 1.0;
+                        : 1.0) * (m.category === 'daily' ? this.getMatrixPassivesForDoc(doc).coreRewardMultiplier : 1.0);
                 const coresReward = Math.round(tmpl.rewardCores * commsMult);
                 m.status = 'claimed';
                 doc.account.cores += coresReward;
@@ -2244,9 +2285,10 @@ export class LocalGameEngine {
                 const dk = getDayKey(now);
                 this.syncSpaceEvent(doc, now);
                 const commsLv = doc.buildings.comms_tower?.level || 0;
-                const dailyMult = this.isBuildingDamagedByEvent(doc, 'comms_tower')
+                const dailyMult = (this.isBuildingDamagedByEvent(doc, 'comms_tower')
                     ? 1.0
-                    : getBuildingDef('comms_tower')?.levels.find((l) => l.level === commsLv)?.missionRewardMultiplier || 1.0;
+                    : getBuildingDef('comms_tower')?.levels.find((l) => l.level === commsLv)?.missionRewardMultiplier || 1.0)
+                    * this.getMatrixPassivesForDoc(doc).coreRewardMultiplier;
 
                 let totalCoresReward = 0;
                 const claimedMissionIds: string[] = [];
@@ -2444,6 +2486,37 @@ export class LocalGameEngine {
             return { ...result, replayed };
         }
 
+        if (action === 'scene/milestone/claim') {
+            const { result } = this.runIdempotent(doc, String(payload.requestId || ''), 'scene_milestone_claim', now, () => {
+                const sceneId = String(payload.sceneId || '');
+                const targetStars = Math.floor(Number(payload.targetStars));
+                const sc = SCENES.find((s) => s.id === sceneId);
+                const reward = sc ? getSceneMilestoneReward(sc.id, targetStars) : null;
+                if (!sc || !reward) throw new LocalEngineError('INVALID_MILESTONE', '无效的星域里程碑');
+                doc.sceneMilestones = doc.sceneMilestones || {};
+                const claimed: number[] = Array.isArray(doc.sceneMilestones[sceneId]) ? doc.sceneMilestones[sceneId] : [];
+                if (claimed.includes(targetStars)) throw new LocalEngineError('MILESTONE_ALREADY_CLAIMED', '该里程碑奖励已领取');
+                if (this.getSceneStarsFromDoc(doc, sc) < targetStars) {
+                    throw new LocalEngineError('MILESTONE_NOT_READY', '该星域星数尚未达标');
+                }
+                this.ensureMissions(doc, now);
+                claimed.push(targetStars);
+                doc.sceneMilestones[sceneId] = claimed;
+                doc.account.cores += reward.cores;
+                const itemsGranted: Array<{ itemType: string; itemId: string; quantity: number }> = [];
+                let overflowConvertedCores = 0;
+                for (const it of reward.items) {
+                    const g = this.grantItemWithCap(doc, it.itemType, it.itemId, it.quantity);
+                    if (g.grantedQty > 0) itemsGranted.push({ itemType: it.itemType, itemId: it.itemId, quantity: g.grantedQty });
+                    overflowConvertedCores += g.convertedCores;
+                }
+                const claimableMissions = this.advanceMissions(doc, { type: 'earn_cores', amount: reward.cores }, now);
+                this.persist(now);
+                return { sceneId, targetStars, coresReward: reward.cores, itemsGranted, overflowConvertedCores, claimableMissions };
+            });
+            return result;
+        }
+
         if (action === 'event/shield_charge') {
             const { result } = this.runIdempotent(doc, String(payload.requestId || ''), 'event_shield_charge', now, () => {
                 const materialId = String(payload.materialId || '');
@@ -2456,11 +2529,12 @@ export class LocalGameEngine {
                 if (curCharge >= BASE_SHIELD_MAX) {
                     throw new LocalEngineError('SHIELD_ALREADY_FULL', '基地护盾已充能至 100%');
                 }
-                const maxNeed = Math.ceil((BASE_SHIELD_MAX - curCharge) / BASE_SHIELD_CHARGE_PER_COMMON);
+                const perCommon = this.getMatrixPassivesForDoc(doc).shieldChargePerCommon;
+                const maxNeed = Math.ceil((BASE_SHIELD_MAX - curCharge) / perCommon);
                 const requestedQty = Math.max(1, Math.min(10, Math.floor(Number(payload.quantity) || 1)));
                 const usedQuantity = Math.min(requestedQty, maxNeed);
                 const remainingMaterialQuantity = this.addInvQty(doc, 'material', materialId, -usedQuantity);
-                const nextCharge = Math.min(BASE_SHIELD_MAX, curCharge + usedQuantity * BASE_SHIELD_CHARGE_PER_COMMON);
+                const nextCharge = Math.min(BASE_SHIELD_MAX, curCharge + usedQuantity * perCommon);
                 doc.baseShield.charge = nextCharge;
                 this.persist(now);
                 return {

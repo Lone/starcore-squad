@@ -277,6 +277,21 @@ class ApiClientImpl {
         return this.invoke('event/shield_charge', { materialId, quantity, requestId });
     }
 
+    public claimSceneMilestone(
+        sceneId: string,
+        targetStars: number,
+        requestId = this.genRequestId('smile')
+    ): Promise<{
+        sceneId: string;
+        targetStars: number;
+        coresReward: number;
+        itemsGranted: Array<{ itemType: string; itemId: string; quantity: number }>;
+        overflowConvertedCores: number;
+        claimableMissions?: string[];
+    }> {
+        return this.invoke('scene/milestone/claim', { sceneId, targetStars, requestId });
+    }
+
     public resolveSpaceEvent(
         eventId: string,
         requestId = this.genRequestId('evres')

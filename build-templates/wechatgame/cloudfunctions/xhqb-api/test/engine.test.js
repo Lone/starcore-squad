@@ -559,4 +559,63 @@ describe('xhqb-api cloud function engine', () => {
     assert.equal(resSh.data.shieldIntercepted, true);
     assert.equal(resSh.data.coresAwarded, 60);
   });
+
+  it('supports scene star milestones (20/40/60) and mother_matrix 5-tier passives', async () => {
+    const store = createMemoryStore();
+    const currentNow = new Date('2026-12-30T04:00:00.000Z');
+    let nextRoll = 0.92;
+    const ctx = () => ({ openid: 'wx_endgame_user', store, nowFn: () => new Date(currentNow.getTime()), rngFn: () => nextRoll });
+
+    await dispatch('player/state', {}, ctx());
+    const doc = store._players.get('wx_endgame_user');
+    doc.account.cores = 50000;
+    doc.account.maxClearedLevel = 100;
+    for (let lv = 1; lv <= 100; lv++) {
+      doc.levels[String(lv)] = {
+        bestStars: lv === 20 ? 2 : 3,
+        clearCount: 1,
+        firstClearedAt: currentNow.toISOString(),
+        adUnlocked: false,
+      };
+    }
+    for (const mId of [
+      'mat_energy_common', 'mat_energy_rare', 'mat_mech_rare', 'mat_crystal_rare', 'mat_circuit_rare',
+      'mat_rift_shard', 'mat_void_core', 'mat_astral_essence', 'mat_genesis_relic',
+    ]) {
+      doc.inventory[`material:${mId}`] = 20;
+    }
+    doc.buildings.research_lab.level = 1;
+
+    const st0 = await dispatch('player/state', {}, ctx());
+    const ms1 = st0.data.state.sceneMilestones.find((s) => s.sceneId === 'star_mine');
+    assert.equal(ms1.stars, 59);
+    assert.equal(ms1.tiers.find((t) => t.targetStars === 20).status, 'claimable');
+    assert.equal(ms1.tiers.find((t) => t.targetStars === 60).status, 'locked');
+
+    const c20 = await dispatch('scene/milestone/claim', { sceneId: 'star_mine', targetStars: 20, requestId: 'cms_20' }, ctx());
+    assert.equal(c20.data.coresReward, 220);
+    await assert.rejects(
+      () => dispatch('scene/milestone/claim', { sceneId: 'star_mine', targetStars: 20, requestId: 'cms_20_dup' }, ctx()),
+      (err) => err.code === 'MILESTONE_ALREADY_CLAIMED'
+    );
+
+    const u1 = await dispatch('base/building/upgrade', { buildingId: 'mother_matrix', requestId: 'cmm_1' }, ctx());
+    assert.equal(u1.data.level, 1);
+    const sh = await dispatch('event/shield_charge', { materialId: 'mat_energy_common', quantity: 1, requestId: 'cmm_sh' }, ctx());
+    assert.equal(sh.data.charge, 35);
+
+    await dispatch('base/building/upgrade', { buildingId: 'mother_matrix', requestId: 'cmm_2' }, ctx());
+    const cr = await dispatch('base/craft/start', { recipeId: 'synth_energy_uncommon', requestId: 'cmm_cr' }, ctx());
+    assert.equal((Date.parse(cr.data.entry.finishAt) - Date.parse(cr.data.entry.startedAt)) / 1000, 1020);
+
+    await dispatch('base/building/upgrade', { buildingId: 'mother_matrix', requestId: 'cmm_3' }, ctx());
+    await dispatch('base/building/upgrade', { buildingId: 'mother_matrix', requestId: 'cmm_4' }, ctx());
+    await dispatch('base/building/upgrade', { buildingId: 'mother_matrix', requestId: 'cmm_5' }, ctx());
+
+    nextRoll = 0.905;
+    const bs = await dispatch('battle/start', { mode: 'campaign', levelOrWave: 20, requestId: 'cmm_bs' }, ctx());
+    const bf = await dispatch('battle/finish', { sessionId: bs.data.sessionId, result: 'won', stars: 3, usedRevive: true }, ctx());
+    assert.equal(bf.data.materialsDropped.length, 0);
+    assert.equal(bf.data.coresAwarded, Math.round(28 * 1.15));
+  });
 });

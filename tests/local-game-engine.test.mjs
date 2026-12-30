@@ -509,6 +509,89 @@ describe('LocalGameEngine standalone lifecycle', () => {
         assert.equal(resShield.data.shieldIntercepted, true);
         assert.equal(resShield.data.coresAwarded, 60);
     });
+
+    it('supports scene star milestones (20/40/60) and mother_matrix 5-tier passives', async () => {
+        let nowMs = Date.parse('2026-12-30T04:00:00.000Z');
+        let rngVal = 0.92;
+        const store = new LocalSaveStore();
+        store.clear();
+        const engine = new LocalGameEngine({ store, nowFn: () => new Date(nowMs), rngFn: () => rngVal });
+
+        await engine.dispatch('player/state');
+        const doc = engine.doc;
+        doc.account.cores = 50000;
+        doc.account.stamina = 30;
+        doc.account.maxClearedLevel = 100;
+        // 19 关 * 3 星 + 第 20 关 2 星 = 59 星（已达 20★ / 40★，未达 60★）；21~100 关已通用于验证 5 阶门槛
+        for (let lv = 1; lv <= 100; lv++) {
+            doc.levels[String(lv)] = {
+                bestStars: lv === 20 ? 2 : 3,
+                clearCount: 1,
+                firstClearedAt: new Date(nowMs).toISOString(),
+                adUnlocked: false,
+            };
+        }
+        // 当前星域总星数 = 59 星
+
+        const stBefore = await engine.dispatch('player/state');
+        const ms1 = stBefore.data.state.sceneMilestones.find((s) => s.sceneId === 'star_mine');
+        assert.equal(ms1.stars, 59);
+        assert.equal(ms1.tiers.find((t) => t.targetStars === 20).status, 'claimable');
+        assert.equal(ms1.tiers.find((t) => t.targetStars === 40).status, 'claimable');
+        assert.equal(ms1.tiers.find((t) => t.targetStars === 60).status, 'locked');
+        assert.equal(stBefore.data.state.redDots.sceneMilestone, true);
+
+        // 领取 20★ 宝箱（含幂等防重领）
+        const c20 = await engine.dispatch('scene/milestone/claim', { sceneId: 'star_mine', targetStars: 20, requestId: 'ms_20_1' });
+        assert.equal(c20.ok, true);
+        assert.equal(c20.data.coresReward, 220);
+        const c20Dup = await engine.dispatch('scene/milestone/claim', { sceneId: 'star_mine', targetStars: 20, requestId: 'ms_20_2' });
+        assert.equal(c20Dup.ok, false);
+        assert.equal(c20Dup.code, 'MILESTONE_ALREADY_CLAIMED');
+
+        // 60★ 未达标不可领
+        const c60Fail = await engine.dispatch('scene/milestone/claim', { sceneId: 'star_mine', targetStars: 60, requestId: 'ms_60_fail' });
+        assert.equal(c60Fail.ok, false);
+        assert.equal(c60Fail.code, 'MILESTONE_NOT_READY');
+
+        // 补充全部稀有与传说材料，测试 mother_matrix 1~5 阶升级及 5 项被动
+        for (const mId of [
+            'mat_energy_common', 'mat_energy_rare', 'mat_mech_rare', 'mat_crystal_rare', 'mat_circuit_rare',
+            'mat_rift_shard', 'mat_void_core', 'mat_astral_essence', 'mat_genesis_relic',
+        ]) {
+            doc.inventory[`material:${mId}`] = 20;
+        }
+        doc.buildings.research_lab.level = 1; // craftTimeMultiplier = 1.0
+
+        // 升至 Lv.1：护盾单次 +25% -> +35%
+        const u1 = await engine.dispatch('base/building/upgrade', { buildingId: 'mother_matrix', requestId: 'mm_u1' });
+        assert.equal(u1.ok, true);
+        assert.equal(u1.data.level, 1);
+        const stLv1 = await engine.dispatch('player/state');
+        assert.equal(stLv1.data.state.baseShield.chargePerCommon, 35);
+        const sh = await engine.dispatch('event/shield_charge', { materialId: 'mat_energy_common', quantity: 1, requestId: 'mm_sh1' });
+        assert.equal(sh.data.charge, 35);
+
+        // 升至 Lv.2：制造耗时 -15%（1200s * 0.85 = 1020s）
+        assert.equal((await engine.dispatch('base/building/upgrade', { buildingId: 'mother_matrix', requestId: 'mm_u2' })).ok, true);
+        const craft = await engine.dispatch('base/craft/start', { recipeId: 'synth_energy_uncommon', requestId: 'mm_cr1' });
+        assert.equal(craft.ok, true);
+        assert.equal((Date.parse(craft.data.entry.finishAt) - Date.parse(craft.data.entry.startedAt)) / 1000, 1020);
+
+        // 升至 Lv.3~5
+        assert.equal((await engine.dispatch('base/building/upgrade', { buildingId: 'mother_matrix', requestId: 'mm_u3' })).ok, true);
+        assert.equal((await engine.dispatch('base/building/upgrade', { buildingId: 'mother_matrix', requestId: 'mm_u4' })).ok, true);
+        assert.equal((await engine.dispatch('base/building/upgrade', { buildingId: 'mother_matrix', requestId: 'mm_u5' })).ok, true);
+
+        // Lv.5: 掉率 +5% 仍封顶 90%，通关晶核 +15%
+        rngVal = 0.905; // 必须 > 0.90（即使有 +5% 加成也不能超过 90% 上限）
+        const bs = await engine.dispatch('battle/start', { mode: 'campaign', levelOrWave: 20, requestId: 'mm_b1' });
+        const bf = await engine.dispatch('battle/finish', { sessionId: bs.data.sessionId, result: 'won', stars: 3, usedRevive: true });
+        assert.equal(bf.ok, true);
+        assert.equal(bf.data.materialsDropped.length, 0);
+        // 第 20 关 baseCores=28，非首通无 perfBonus，×1.15 = Math.round(28 * 1.15) = 32
+        assert.equal(bf.data.coresAwarded, Math.round(28 * 1.15));
+    });
 });
 
 describe('RuntimeConfig online/standalone switching', () => {

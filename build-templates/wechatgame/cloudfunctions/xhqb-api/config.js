@@ -16,6 +16,10 @@ const SPACE_EVENT_TRIGGER_CURVE = [0.5, 0.8, 0.9];
 const BASE_SHIELD_MAX = 100;
 const BASE_SHIELD_CHARGE_PER_COMMON = 25;
 
+// V1.0 星域征服度里程碑（每星域 20 关 / 满星 60）
+const SCENE_MILESTONE_TIERS = [20, 40, 60];
+const MILESTONE_CAT_PREFIX = { energy: 'energy', mechanical: 'mech', crystal: 'crystal', circuit: 'circuit' };
+
 const INITIAL_CORES = 120;
 const BASE_STAMINA_MAX = 30;
 const STAMINA_REGEN_SECONDS = 480;
@@ -239,6 +243,23 @@ const BUILDINGS = [
       { level: 3, upgradeCores: 1350, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_circuit_uncommon', quantity: 2 }, { itemType: 'material', itemId: 'mat_mech_uncommon', quantity: 2 }], dailyMissionSlots: 4, missionRewardMultiplier: 1.2 },
       { level: 4, upgradeCores: 2450, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_circuit_uncommon', quantity: 3 }, { itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 3 }], dailyMissionSlots: 5, missionRewardMultiplier: 1.3 },
       { level: 5, upgradeCores: 4100, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_circuit_rare', quantity: 2 }, { itemType: 'material', itemId: 'mat_crystal_rare', quantity: 2 }], dailyMissionSlots: 5, missionRewardMultiplier: 1.4 },
+    ],
+  },
+  {
+    id: 'mother_matrix',
+    name: '母星核心矩阵',
+    enabled: true,
+    initialLevel: 0,
+    maxLevel: 5,
+    unlockMinClearedLevels: 20,
+    unlockDescription: '通关 20 关解锁终局奇观工程',
+    description: '拯救母星的终局奇观：消耗传说与稀有材料逐阶修复，获得永久策略加成。',
+    levels: [
+      { level: 1, requiredClearedLevels: 20, upgradeCores: 2500, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_rift_shard', quantity: 1 }, { itemType: 'material', itemId: 'mat_energy_rare', quantity: 2 }] },
+      { level: 2, requiredClearedLevels: 40, upgradeCores: 4000, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_void_core', quantity: 1 }, { itemType: 'material', itemId: 'mat_mech_rare', quantity: 2 }] },
+      { level: 3, requiredClearedLevels: 60, upgradeCores: 6000, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_astral_essence', quantity: 2 }, { itemType: 'material', itemId: 'mat_crystal_rare', quantity: 3 }] },
+      { level: 4, requiredClearedLevels: 80, upgradeCores: 8500, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_genesis_relic', quantity: 2 }, { itemType: 'material', itemId: 'mat_circuit_rare', quantity: 3 }] },
+      { level: 5, requiredClearedLevels: 100, upgradeCores: 12000, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_rift_shard', quantity: 2 }, { itemType: 'material', itemId: 'mat_void_core', quantity: 2 }, { itemType: 'material', itemId: 'mat_astral_essence', quantity: 2 }, { itemType: 'material', itemId: 'mat_genesis_relic', quantity: 2 }] },
     ],
   },
   { id: 'trade_station', name: '星际交易站', enabled: false, initialLevel: 0, maxLevel: 5, unlockMinClearedLevels: 40, unlockDescription: '后续版本开放', description: '材料兑换与星际补给市场。', levels: [] },
@@ -500,6 +521,38 @@ function getLevelDropMaterials(level, dayKey) {
   return mats ? mats.slice() : [];
 }
 
+function getMotherMatrixPassives(level) {
+  const lv = Math.max(0, Math.floor(Number(level) || 0));
+  return {
+    shieldChargePerCommon: lv >= 1 ? 35 : BASE_SHIELD_CHARGE_PER_COMMON,
+    craftTimeMultiplier: lv >= 2 ? 0.85 : 1.0,
+    dropRateBonus: lv >= 3 ? 0.05 : 0,
+    freeUndo: lv >= 4 ? 3 : 2,
+    coreRewardMultiplier: lv >= 5 ? 1.15 : 1.0,
+  };
+}
+
+function getSceneMilestoneReward(sceneId, targetStars) {
+  const tier = SCENE_MILESTONE_TIERS.indexOf(targetStars);
+  if (tier < 0) return null;
+  const idx = Math.max(0, SCENES.findIndex((s) => s.id === sceneId));
+  const prefix = MILESTONE_CAT_PREFIX[SCENE_COMMON_BIAS[sceneId]] || 'energy';
+  const mat = (q, n) => ({ itemType: 'material', itemId: `mat_${prefix}_${q}`, quantity: n });
+  if (tier === 0) {
+    return { cores: 220 + idx * 60, items: [mat('uncommon', 1), { itemType: 'booster', itemId: 'booster_overclock', quantity: 1 }] };
+  }
+  if (tier === 1) {
+    return {
+      cores: 450 + idx * 90,
+      items: [mat('rare', 1), { itemType: 'prop', itemId: idx % 2 === 0 ? 'magnet' : 'extra_slot', quantity: 1 }, { itemType: 'stamina_pack', itemId: 'stamina_pack_small', quantity: 1 }],
+    };
+  }
+  return {
+    cores: 850 + idx * 130,
+    items: [mat('rare', 2), { itemType: 'prop', itemId: 'shuffle', quantity: 1 }, { itemType: 'stamina_pack', itemId: idx < 3 ? 'stamina_pack_small' : 'stamina_pack_medium', quantity: 1 }],
+  };
+}
+
 function getPublicConfigSummary() {
   return {
     gameName: GAME_NAME,
@@ -601,4 +654,7 @@ module.exports = {
   getItemInventoryCap,
   getItemOverflowCores,
   getPublicConfigSummary,
+  SCENE_MILESTONE_TIERS,
+  getMotherMatrixPassives,
+  getSceneMilestoneReward,
 };

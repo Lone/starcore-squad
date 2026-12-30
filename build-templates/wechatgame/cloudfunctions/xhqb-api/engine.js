@@ -47,6 +47,9 @@ const {
   getCommonMaterials,
   getLevelDropMaterials,
   getPublicConfigSummary,
+  SCENE_MILESTONE_TIERS,
+  getMotherMatrixPassives,
+  getSceneMilestoneReward,
 } = require('./config');
 
 class AppError extends Error {
@@ -427,7 +430,11 @@ function createInitialPlayerDoc(openid, now) {
 }
 
 function ensureDocShape(doc, openid, now) {
-  if (!doc) return createInitialPlayerDoc(openid, now);
+  if (!doc) {
+    const fresh = createInitialPlayerDoc(openid, now);
+    fresh.sceneMilestones = fresh.sceneMilestones || {};
+    return fresh;
+  }
   doc._id = openid;
   doc.user = doc.user || { id: openid, nickName: '星河队长', avatarUrl: '' };
   doc.account = doc.account || createInitialPlayerDoc(openid, now).account;
@@ -443,6 +450,7 @@ function ensureDocShape(doc, openid, now) {
   doc.dailyBonuses = doc.dailyBonuses || {};
   doc.adQuotas = doc.adQuotas || {};
   doc.baseShield = doc.baseShield || { charge: 0 };
+  doc.sceneMilestones = doc.sceneMilestones || {};
   if (doc.spaceEvent === undefined) doc.spaceEvent = null;
   doc.spaceEventMeta = doc.spaceEventMeta || {
     lastCheckedDayKey: '',
@@ -578,6 +586,34 @@ function isLevelUnlocked(doc, level) {
   return Boolean(cur?.adUnlocked || (cur?.bestStars || 0) > 0 || (prev?.bestStars || 0) > 0);
 }
 
+function getMatrixPassivesForDoc(doc) {
+  return getMotherMatrixPassives(doc.buildings && doc.buildings.mother_matrix ? doc.buildings.mother_matrix.level || 0 : 0);
+}
+
+function getSceneStarsFromDoc(doc, sc) {
+  let sum = 0;
+  for (let lv = sc.startLevel; lv <= sc.endLevel; lv++) {
+    sum += (doc.levels[String(lv)] && doc.levels[String(lv)].bestStars) || 0;
+  }
+  return sum;
+}
+
+function formatSceneMilestones(doc) {
+  const claimedMap = doc.sceneMilestones || {};
+  return SCENES.map((sc) => {
+    const stars = getSceneStarsFromDoc(doc, sc);
+    const claimed = Array.isArray(claimedMap[sc.id]) ? claimedMap[sc.id] : [];
+    return {
+      sceneId: sc.id,
+      stars,
+      tiers: SCENE_MILESTONE_TIERS.map((t) => ({
+        targetStars: t,
+        status: claimed.includes(t) ? 'claimed' : stars >= t ? 'claimable' : 'locked',
+      })),
+    };
+  });
+}
+
 function syncBuildingUnlocks(doc) {
   const cleared = getTotalClearedLevels(doc);
   for (const cfg of BUILDINGS) {
@@ -637,7 +673,7 @@ function syncSpaceEvent(doc, now, rng) {
   meta.lastTriggeredDayKey = dayKey;
 
   const commonMats = getCommonMaterials();
-  const builtBuildings = BUILDINGS.filter((b) => b.enabled && (doc.buildings[b.id]?.level || 0) >= 1);
+  const builtBuildings = BUILDINGS.filter((b) => b.enabled && b.id !== 'mother_matrix' && (doc.buildings[b.id]?.level || 0) >= 1);
   const unlockedSceneList = SCENES.filter((sc) => isSceneUnlocked(doc, sc.id));
   const totalCommonQty = commonMats.reduce((s, m) => s + getInvQty(doc, 'material', m.id), 0);
 
@@ -1092,8 +1128,10 @@ function formatStatePayload(doc, now, rng = Math.random) {
   const baseShield = {
     charge: Math.max(0, Math.min(BASE_SHIELD_MAX, Number(doc.baseShield?.charge || 0))),
     maxCharge: BASE_SHIELD_MAX,
-    chargePerCommon: BASE_SHIELD_CHARGE_PER_COMMON,
+    chargePerCommon: getMatrixPassivesForDoc(doc).shieldChargePerCommon,
   };
+  const sceneMilestones = formatSceneMilestones(doc);
+  const hasMilestoneClaimable = sceneMilestones.some((s) => s.tiers.some((t) => t.status === 'claimable'));
   const claimableMissionCount =
     missions.filter((m) => m.status === 'claimable').length + (dailyBonus.status === 'claimable' ? 1 : 0);
   const coreSt = buildings.find((b) => b.buildingId === 'energy_core');
@@ -1128,12 +1166,14 @@ function formatStatePayload(doc, now, rng = Math.random) {
     endlessGroup,
     baseShield,
     spaceEvent,
+    sceneMilestones,
     adQuotas,
     redDots: {
       base: hasBaseClaimable,
       mission: claimableMissionCount > 0,
       claimableMissionCount,
       event: Boolean(spaceEvent),
+      sceneMilestone: hasMilestoneClaimable,
     },
   };
 }
@@ -1392,8 +1432,9 @@ async function dispatch(action, rawPayload, ctx) {
       }
 
       const hasOverclock = session.boosterId === 'booster_overclock';
-      const dropBonus = hasOverclock ? (BOOSTER_ITEMS.booster_overclock.dropRateBonus || OVERCLOCK_DROP_BONUS) : 0;
-      const coreMult = hasOverclock ? (BOOSTER_ITEMS.booster_overclock.coreMultiplier || OVERCLOCK_CORE_MULTIPLIER) : 1.0;
+      const matrixPassives = getMatrixPassivesForDoc(doc);
+      const dropBonus = (hasOverclock ? (BOOSTER_ITEMS.booster_overclock.dropRateBonus || OVERCLOCK_DROP_BONUS) : 0) + matrixPassives.dropRateBonus;
+      const coreMult = (hasOverclock ? (BOOSTER_ITEMS.booster_overclock.coreMultiplier || OVERCLOCK_CORE_MULTIPLIER) : 1.0) * matrixPassives.coreRewardMultiplier;
       const starsEarned = Math.max(1, Math.min(3, Number(payload.stars) || 3));
 
       let baseCores = 0;
@@ -1580,6 +1621,9 @@ async function dispatch(action, rawPayload, ctx) {
         const nextLevel = st.level + 1;
         if (nextLevel > cfg.maxLevel) throw new AppError('MAX_LEVEL_REACHED', 'Building already max level');
         const nextCfg = cfg.levels.find((l) => l.level === nextLevel);
+        if (nextCfg.requiredClearedLevels && getTotalClearedLevels(doc) < nextCfg.requiredClearedLevels) {
+          throw new AppError('BUILDING_LOCKED', `Clear ${nextCfg.requiredClearedLevels} levels to unlock this tier`);
+        }
         if (doc.account.cores < nextCfg.upgradeCores) throw new AppError('INSUFFICIENT_CORES', 'Not enough cores');
         for (const mat of nextCfg.upgradeMaterials) {
           if (getInvQty(doc, mat.itemType, mat.itemId) < mat.quantity) {
@@ -1688,7 +1732,7 @@ async function dispatch(action, rawPayload, ctx) {
         }
         syncSpaceEvent(doc, now, rng);
         const damageMult = isBuildingDamagedByEvent(doc, recipe.buildingId) ? 1.3 : 1.0;
-        const durationSec = Math.max(30, Math.round(recipe.durationSeconds * (lvlCfg.craftTimeMultiplier || 1.0) * damageMult));
+        const durationSec = Math.max(30, Math.round(recipe.durationSeconds * (lvlCfg.craftTimeMultiplier || 1.0) * damageMult * getMatrixPassivesForDoc(doc).craftTimeMultiplier));
         const entry = {
           id: genId('craft'),
           recipeId: recipe.id,
@@ -1760,9 +1804,9 @@ async function dispatch(action, rawPayload, ctx) {
         syncSpaceEvent(doc, now, rng);
         const commsLv = doc.buildings.comms_tower?.level || 0;
         const commsMult =
-          m.category === 'daily' && !isBuildingDamagedByEvent(doc, 'comms_tower')
+          (m.category === 'daily' && !isBuildingDamagedByEvent(doc, 'comms_tower')
             ? (BUILDING_MAP.get('comms_tower').levels.find((l) => l.level === commsLv) || {}).missionRewardMultiplier || 1.0
-            : 1.0;
+            : 1.0) * (m.category === 'daily' ? getMatrixPassivesForDoc(doc).coreRewardMultiplier : 1.0);
         const coresReward = Math.round(tmpl.rewardCores * commsMult);
         m.status = 'claimed';
         doc.account.cores += coresReward;
@@ -1811,9 +1855,9 @@ async function dispatch(action, rawPayload, ctx) {
         const dayKey = getDayKey(now);
         syncSpaceEvent(doc, now, rng);
         const commsLv = doc.buildings.comms_tower?.level || 0;
-        const dailyMult = isBuildingDamagedByEvent(doc, 'comms_tower')
+        const dailyMult = (isBuildingDamagedByEvent(doc, 'comms_tower')
           ? 1.0
-          : (BUILDING_MAP.get('comms_tower').levels.find((l) => l.level === commsLv) || {}).missionRewardMultiplier || 1.0;
+          : (BUILDING_MAP.get('comms_tower').levels.find((l) => l.level === commsLv) || {}).missionRewardMultiplier || 1.0) * getMatrixPassivesForDoc(doc).coreRewardMultiplier;
 
         let totalCoresReward = 0;
         const claimedMissionIds = [];
@@ -2004,6 +2048,35 @@ async function dispatch(action, rawPayload, ctx) {
       return { ...result, replayed };
     }
 
+    if (action === 'scene/milestone/claim') {
+      const { result } = await runIdempotent(tx, openid, payload.requestId, 'scene_milestone_claim', async () => {
+        const sceneId = String(payload.sceneId || '');
+        const targetStars = Math.floor(Number(payload.targetStars));
+        const sc = SCENES.find((s) => s.id === sceneId);
+        const reward = sc ? getSceneMilestoneReward(sceneId, targetStars) : null;
+        if (!sc || !reward) throw new AppError('INVALID_MILESTONE', 'Invalid scene milestone');
+        doc.sceneMilestones = doc.sceneMilestones || {};
+        const claimed = Array.isArray(doc.sceneMilestones[sceneId]) ? doc.sceneMilestones[sceneId] : [];
+        if (claimed.includes(targetStars)) throw new AppError('MILESTONE_ALREADY_CLAIMED', 'Milestone already claimed');
+        if (getSceneStarsFromDoc(doc, sc) < targetStars) throw new AppError('MILESTONE_NOT_READY', 'Not enough stars in this scene');
+        ensureMissions(doc, now);
+        claimed.push(targetStars);
+        doc.sceneMilestones[sceneId] = claimed;
+        doc.account.cores += reward.cores;
+        const itemsGranted = [];
+        let overflowConvertedCores = 0;
+        for (const it of reward.items) {
+          const g = grantItemWithCap(doc, it.itemType, it.itemId, it.quantity);
+          if (g.grantedQty > 0) itemsGranted.push({ itemType: it.itemType, itemId: it.itemId, quantity: g.grantedQty });
+          overflowConvertedCores += g.convertedCores;
+        }
+        const claimableMissions = advanceMissions(doc, { type: 'earn_cores', amount: reward.cores }, now);
+        await touchSave();
+        return { sceneId, targetStars, coresReward: reward.cores, itemsGranted, overflowConvertedCores, claimableMissions };
+      });
+      return result;
+    }
+
     if (action === 'event/shield_charge') {
       const { result } = await runIdempotent(tx, openid, payload.requestId, 'event_shield_charge', async () => {
         const materialId = String(payload.materialId || '');
@@ -2016,11 +2089,12 @@ async function dispatch(action, rawPayload, ctx) {
         if (curCharge >= BASE_SHIELD_MAX) {
           throw new AppError('SHIELD_ALREADY_FULL', 'Base shield is already at 100%');
         }
-        const maxNeed = Math.ceil((BASE_SHIELD_MAX - curCharge) / BASE_SHIELD_CHARGE_PER_COMMON);
+        const perCommon = getMatrixPassivesForDoc(doc).shieldChargePerCommon;
+        const maxNeed = Math.ceil((BASE_SHIELD_MAX - curCharge) / perCommon);
         const requestedQty = Math.max(1, Math.min(10, Math.floor(Number(payload.quantity) || 1)));
         const usedQuantity = Math.min(requestedQty, maxNeed);
         const remainingMaterialQuantity = addInvQty(doc, 'material', materialId, -usedQuantity);
-        const nextCharge = Math.min(BASE_SHIELD_MAX, curCharge + usedQuantity * BASE_SHIELD_CHARGE_PER_COMMON);
+        const nextCharge = Math.min(BASE_SHIELD_MAX, curCharge + usedQuantity * perCommon);
         doc.baseShield.charge = nextCharge;
         await touchSave();
         return {

@@ -14,6 +14,7 @@ export type BuildingId =
     | 'research_lab'
     | 'supply_workshop'
     | 'comms_tower'
+    | 'mother_matrix'
     | 'trade_station'
     | 'relic_institute'
     | 'expedition_hub'
@@ -83,6 +84,7 @@ export interface MaterialDef {
 
 export interface BuildingLevelDef {
     level: number;
+    requiredClearedLevels?: number;
     upgradeCores: number;
     upgradeMaterials: ResourceCost[];
     staminaMax?: number;
@@ -136,6 +138,34 @@ export let SPACE_EVENT_DURATION_SECONDS = 24 * 3600;
 export let SPACE_EVENT_TRIGGER_CURVE: number[] = [0.50, 0.80, 0.90];
 export let BASE_SHIELD_MAX = 100;
 export let BASE_SHIELD_CHARGE_PER_COMMON = 25;
+
+// V1.0 星域征服度里程碑（每星域 20 关 / 满星 60）
+export const SCENE_MILESTONE_TIERS: number[] = [20, 40, 60];
+const MILESTONE_CAT_PREFIX: Record<string, string> = { energy: 'energy', mechanical: 'mech', crystal: 'crystal', circuit: 'circuit' };
+
+export interface SceneMilestoneReward {
+    cores: number;
+    items: ResourceCost[];
+}
+
+export interface MotherMatrixPassives {
+    shieldChargePerCommon: number;
+    craftTimeMultiplier: number;
+    dropRateBonus: number;
+    freeUndo: number;
+    coreRewardMultiplier: number;
+}
+
+export function getMotherMatrixPassives(level: number): MotherMatrixPassives {
+    const lv = Math.max(0, Math.floor(Number(level) || 0));
+    return {
+        shieldChargePerCommon: lv >= 1 ? 35 : BASE_SHIELD_CHARGE_PER_COMMON,
+        craftTimeMultiplier: lv >= 2 ? 0.85 : 1.0,
+        dropRateBonus: lv >= 3 ? 0.05 : 0,
+        freeUndo: lv >= 4 ? 3 : 2,
+        coreRewardMultiplier: lv >= 5 ? 1.15 : 1.0,
+    };
+}
 
 export const COMMON_POOL_PITY_KEY = 'pool_common';
 export let COMMON_POOL_PITY_CURVE: number[] = [0.50, 0.72, 0.90];
@@ -448,7 +478,46 @@ export let V2_BUILDINGS: BuildingDef[] = [
             { level: 5, upgradeCores: 4100, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_circuit_rare', quantity: 2 }, { itemType: 'material', itemId: 'mat_crystal_rare', quantity: 2 }], dailyMissionSlots: 5, missionRewardMultiplier: 1.4 },
         ],
     },
+    {
+        id: 'mother_matrix',
+        name: '母星核心矩阵',
+        enabled: true,
+        initialLevel: 0,
+        maxLevel: 5,
+        unlockMinClearedLevels: 20,
+        unlockDescription: '通关 20 关解锁终局奇观工程',
+        description: '拯救母星的终局奇观：消耗传说与稀有材料逐阶修复，获得永久策略加成。',
+        levels: [
+            { level: 1, requiredClearedLevels: 20, upgradeCores: 2500, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_rift_shard', quantity: 1 }, { itemType: 'material', itemId: 'mat_energy_rare', quantity: 2 }] },
+            { level: 2, requiredClearedLevels: 40, upgradeCores: 4000, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_void_core', quantity: 1 }, { itemType: 'material', itemId: 'mat_mech_rare', quantity: 2 }] },
+            { level: 3, requiredClearedLevels: 60, upgradeCores: 6000, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_astral_essence', quantity: 2 }, { itemType: 'material', itemId: 'mat_crystal_rare', quantity: 3 }] },
+            { level: 4, requiredClearedLevels: 80, upgradeCores: 8500, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_genesis_relic', quantity: 2 }, { itemType: 'material', itemId: 'mat_circuit_rare', quantity: 3 }] },
+            { level: 5, requiredClearedLevels: 100, upgradeCores: 12000, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_rift_shard', quantity: 2 }, { itemType: 'material', itemId: 'mat_void_core', quantity: 2 }, { itemType: 'material', itemId: 'mat_astral_essence', quantity: 2 }, { itemType: 'material', itemId: 'mat_genesis_relic', quantity: 2 }] },
+        ],
+    },
 ];
+
+export function getSceneMilestoneReward(sceneId: SceneId, targetStars: number): SceneMilestoneReward | null {
+    const tier = SCENE_MILESTONE_TIERS.indexOf(targetStars);
+    if (tier < 0) return null;
+    const order: SceneId[] = ['star_mine', 'cyber_city', 'deep_lab', 'star_fortress', 'luminous_nebula', 'binary_corridor', 'pulsar_abyss', 'lost_ruins', 'event_horizon', 'genesis_singularity'];
+    const idx = Math.max(0, order.indexOf(sceneId));
+    const prefix = MILESTONE_CAT_PREFIX[SCENE_COMMON_BIAS[sceneId]] || 'energy';
+    const mat = (q: string, n: number): ResourceCost => ({ itemType: 'material', itemId: `mat_${prefix}_${q}`, quantity: n });
+    if (tier === 0) {
+        return { cores: 220 + idx * 60, items: [mat('uncommon', 1), { itemType: 'booster', itemId: 'booster_overclock', quantity: 1 }] };
+    }
+    if (tier === 1) {
+        return {
+            cores: 450 + idx * 90,
+            items: [mat('rare', 1), { itemType: 'prop', itemId: idx % 2 === 0 ? 'magnet' : 'extra_slot', quantity: 1 }, { itemType: 'stamina_pack', itemId: 'stamina_pack_small', quantity: 1 }],
+        };
+    }
+    return {
+        cores: 850 + idx * 130,
+        items: [mat('rare', 2), { itemType: 'prop', itemId: 'shuffle', quantity: 1 }, { itemType: 'stamina_pack', itemId: idx < 3 ? 'stamina_pack_small' : 'stamina_pack_medium', quantity: 1 }],
+    };
+}
 
 export let V2_STAMINA_PACKS: Record<StaminaPackId, StaminaPackDef> = {
     stamina_pack_small: {

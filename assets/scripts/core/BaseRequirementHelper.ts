@@ -265,6 +265,24 @@ export function evaluateBuildingUpgrade(
         });
     }
 
+    const tierNeed = nextCfg?.requiredClearedLevels ?? 0;
+    if (tierNeed > 0 && !(curLv === 0 && tierNeed <= def.unlockMinClearedLevels)) {
+        const met = snapshot.clearedLevels >= tierNeed;
+        const curLvTarget = Math.max(1, snapshot.currentLevel);
+        const curScene = getSceneForLevel(curLvTarget);
+        items.push({
+            key: 'tier_cleared',
+            title: `第 ${nextLv} 阶工程门槛`,
+            detail: met
+                ? `已通关 ${snapshot.clearedLevels} / ${tierNeed} 关`
+                : `已通关 ${snapshot.clearedLevels} / ${tierNeed} 关，还差 ${tierNeed - snapshot.clearedLevels} 关`,
+            met,
+            action: met
+                ? undefined
+                : { type: 'level', sceneId: curScene.id, level: curLvTarget, label: '前往闯关' },
+        });
+    }
+
     if ((nextCfg?.upgradeCores ?? 0) > 0) {
         items.push(buildCoresRequirementItem(snapshot, nextCfg!.upgradeCores));
     }

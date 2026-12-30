@@ -28,7 +28,7 @@ import {
     screenToMapLocal,
 } from './MapCameraMath';
 import { createMaterialIconNode } from './MaterialIconView';
-import { createGlobalPageHeader, createLabel, createRegionNameplate, createUINode, drawRoundRect } from './UIHelper';
+import { createGlobalPageHeader, createLabel, createRegionNameplate, createRoundActionButton, createUINode, drawRoundRect } from './UIHelper';
 import { UIKit } from './UIKit';
 
 export interface WorldMapCallbacks {
@@ -36,6 +36,7 @@ export interface WorldMapCallbacks {
     onHome?: () => void;
     onEnterLevel: (level: number) => void;
     onLockedTap: (level: number) => void;
+    onOpenMilestone?: () => void;
 }
 
 type NodeStateKind = 'locked' | 'active' | 'cleared';
@@ -485,6 +486,40 @@ export class WorldMapView {
         }).node.setPosition(-this.viewW / 2 + 56, this.capsuleBarY);
 
         this.buildLocateButton();
+        this.buildMilestoneButton();
+    }
+
+    private milestoneDot: Node | null = null;
+
+    private buildMilestoneButton(): void {
+        if (!this.callbacks.onOpenMilestone) return;
+        const btn = createRoundActionButton('WorldMapMilestoneBtn', this.parent, {
+            size: 64,
+            iconKey: 'icon_supply',
+            fallbackIcon: 'bag',
+            iconColor: '#FDE047',
+            labelText: '宝箱',
+            onClick: () => this.callbacks.onOpenMilestone?.(),
+        });
+        btn.node.setPosition(-this.viewW / 2 + 58, -this.viewH / 2 + this.safeBottom + 76);
+        const dot = createUINode('WorldMapMilestoneDot', btn.node, 16, 16);
+        dot.setPosition(26, 46);
+        const dg = dot.addComponent(Graphics);
+        dg.fillColor = new Color(251, 113, 133, 255);
+        dg.circle(0, 0, 7.5);
+        dg.fill();
+        dg.strokeColor = new Color(255, 255, 255, 230);
+        dg.lineWidth = 1.6;
+        dg.circle(0, 0, 7.5);
+        dg.stroke();
+        this.milestoneDot = dot;
+        dot.active = GameState.instance.hasClaimableSceneMilestone(this.config.sceneId);
+    }
+
+    public setMilestoneRedDot(active: boolean): void {
+        if (this.milestoneDot && this.milestoneDot.isValid) {
+            this.milestoneDot.active = active;
+        }
     }
 
     private buildLocateButton(): void {

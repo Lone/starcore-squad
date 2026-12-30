@@ -62,6 +62,9 @@ import {
     getSceneClearRewards,
     MAX_DROP_CHANCE,
     SCENE_COMMON_BIAS,
+    SCENE_MILESTONE_TIERS,
+    getMotherMatrixPassives,
+    getSceneMilestoneReward,
     V2_BOOSTERS,
     V2_BUILDINGS,
     V2_MATERIALS,
@@ -191,6 +194,9 @@ export class GameController extends Component {
     private homePlayCostLabel!: Label;
     private homeBaseRedDot!: Node;
     private homeMissionRedDot!: Node;
+    private homeStarMapRedDot: Node | null = null;
+    private starMapMilestoneDot: Node | null = null;
+    private selectMilestoneDot: Node | null = null;
     private homeHudTickTimer = 0;
     private battleRequestPending = false;
     private settleGate = new BattleSettleGate();
@@ -1378,7 +1384,7 @@ export class GameController extends Component {
             fallbackIcon: UIIconType;
             color: string;
             activeBar?: boolean;
-            redDotKey?: 'base' | 'mission';
+            redDotKey?: 'base' | 'mission' | 'starmap';
             onClick: () => void;
         }> = [
             {
@@ -1397,6 +1403,7 @@ export class GameController extends Component {
                 fallbackIcon: 'planet',
                 color: '#38BDF8',
                 activeBar: true,
+                redDotKey: 'starmap',
                 onClick: () => {
                     const curScene = getSceneForLevel(GameState.instance.save.currentLevel);
                     this.showStarMap(curScene.id);
@@ -1441,6 +1448,7 @@ export class GameController extends Component {
                 dot.active = false;
                 if (def.redDotKey === 'base') this.homeBaseRedDot = dot;
                 if (def.redDotKey === 'mission') this.homeMissionRedDot = dot;
+                if (def.redDotKey === 'starmap') this.homeStarMapRedDot = dot;
             }
             createLabel(`${def.name}_Label`, cell, def.label, 22, Colors.textMain, true, colW - 12, 28).node.setPosition(0, -25);
             if (def.activeBar) {
@@ -2167,6 +2175,9 @@ export class GameController extends Component {
         }
         if (this.homeMissionRedDot && this.homeMissionRedDot.isValid) {
             this.homeMissionRedDot.active = gs.redDots.mission;
+        }
+        if (this.homeStarMapRedDot && this.homeStarMapRedDot.isValid) {
+            this.homeStarMapRedDot.active = gs.hasClaimableSceneMilestone();
         }
         if (this.homeEventAlertNode && this.homeEventAlertNode.isValid) {
             const ev = gs.getSpaceEvent();
@@ -2962,6 +2973,18 @@ export class GameController extends Component {
         this.starMapBottomDescLabel.verticalAlign = Label.VerticalAlign.TOP;
         this.starMapBottomDescLabel.node.setPosition(-panelW / 2 + 282, -24);
 
+        // 右上悬浮「征服宝箱」入口（选中星域的 3 档星数里程碑）
+        const msBtn = createRoundActionButton('StarMapMilestoneBtn', this.starMapLayer, {
+            size: 64,
+            iconKey: 'icon_supply',
+            fallbackIcon: 'bag',
+            iconColor: '#FDE047',
+            labelText: '宝箱',
+            onClick: () => this.showSceneMilestoneModal(this.starMapSelectedId),
+        });
+        msBtn.node.setPosition(this.fullWidth / 2 - 62, bottomPanelY + panelH / 2 + 66);
+        this.starMapMilestoneDot = this.createMilestoneRedDot(msBtn.node, 26, 46);
+
         // 右侧竖向分割线
         const divNode = createUINode('StarMapBotDivider', botPanel, 4, 96);
         divNode.setPosition(panelW / 2 - 252, 0);
@@ -3703,6 +3726,9 @@ export class GameController extends Component {
         const selScene = getSceneById(this.starMapSelectedId);
         const prog = gs.getSceneUnlockProgress(this.starMapSelectedId);
         this.starMapSelectedUnlocked = prog.unlocked;
+        if (this.starMapMilestoneDot && this.starMapMilestoneDot.isValid) {
+            this.starMapMilestoneDot.active = gs.hasClaimableSceneMilestone();
+        }
 
         if (this.starMapThumbGlowGfx && this.starMapThumbGlowGfx.isValid) {
             const tg = this.starMapThumbGlowGfx;
@@ -4469,6 +4495,7 @@ export class GameController extends Component {
                     onHome: this.getQuickHomeHandler(),
                     onEnterLevel: (lv) => this.showCampaignLevelDetailModal(lv),
                     onLockedTap: (lv) => this.showCampaignLevelDetailModal(lv),
+                    onOpenMilestone: () => this.showSceneMilestoneModal(this.selectedSceneId),
                 },
                 focusLevel
             );
@@ -4504,6 +4531,16 @@ export class GameController extends Component {
             bannerW - 36,
             40
         );
+        const selMsBtn = createRoundActionButton('SelectMilestoneBtn', bannerNode, {
+            size: 48,
+            iconKey: 'icon_supply',
+            fallbackIcon: 'bag',
+            iconColor: '#FDE047',
+            onClick: () => this.showSceneMilestoneModal(this.selectedSceneId),
+        });
+        selMsBtn.node.setPosition(bannerW / 2 - 40, 0);
+        this.selectMilestoneDot = this.createMilestoneRedDot(selMsBtn.node, 18, 18);
+        this.selectMilestoneDot.active = gs.hasClaimableSceneMilestone(this.selectedSceneId);
 
         // 自适应高度 ScrollView + Mask 滚动像素画廊（支持任意屏高滑动查看全部 20 关）
         const viewTop = tabY - 46;
@@ -5526,6 +5563,7 @@ export class GameController extends Component {
         this.gameplayView?.clearAnimations();
         void AdService.preloadScene('prop_magnet');
         this.board.loadStage(stage, this.boardCenterX, this.boardCenterY, this.boardMaxW, this.boardMaxH);
+        this.board.undoRemaining = getMotherMatrixPassives(GameState.instance.getMatrixLevel()).freeUndo;
 
         this.session = {
             mode: stage.mode,
@@ -7292,6 +7330,162 @@ export class GameController extends Component {
         ).node.setPosition(0, -panelH / 2 + 58);
     }
 
+    private createMilestoneRedDot(parent: Node, x: number, y: number): Node {
+        const dot = createUINode('MilestoneRedDot', parent, 16, 16);
+        dot.setPosition(x, y);
+        const dg = dot.addComponent(Graphics);
+        dg.fillColor = new Color().fromHEX('#FB7185');
+        dg.circle(0, 0, 7.5);
+        dg.fill();
+        dg.strokeColor = new Color(255, 255, 255, 230);
+        dg.lineWidth = 1.6;
+        dg.circle(0, 0, 7.5);
+        dg.stroke();
+        dot.active = GameState.instance.hasClaimableSceneMilestone();
+        return dot;
+    }
+
+    private formatRewardItemName(it: { itemType: string; itemId: string; quantity: number }): string {
+        const propNames: Record<string, string> = { undo: '回溯', magnet: '磁铁', extra_slot: '扩槽', shuffle: '洗牌' };
+        if (it.itemType === 'material') return `${getMaterialDef(it.itemId)?.name || it.itemId}×${it.quantity}`;
+        if (it.itemType === 'prop') return `${propNames[it.itemId] || it.itemId}×${it.quantity}`;
+        if (it.itemType === 'booster') return `超频模块×${it.quantity}`;
+        if (it.itemType === 'stamina_pack') {
+            return `${V2_STAMINA_PACKS[it.itemId as StaminaPackId]?.name || '能量包'}×${it.quantity}`;
+        }
+        return `${it.itemId}×${it.quantity}`;
+    }
+
+    private showSceneMilestoneModal(sceneId: SceneId): void {
+        const gs = GameState.instance;
+        const scene = getSceneById(sceneId);
+        const ms = gs.getSceneMilestone(sceneId);
+        const maxStars = SCENE_MILESTONE_TIERS[SCENE_MILESTONE_TIERS.length - 1];
+        const panelW = 600;
+        const panelH = 640;
+        const panel = this.clearAndShowModal(panelW, panelH, `${scene.name} · 征服宝箱`, scene.accentHex, undefined, { closeOnMaskTap: true });
+
+        createLabel(
+            'MsProgressTxt',
+            panel,
+            `当前星数 ${ms.stars} / ${maxStars} ★ · 补刷星级即可领取更高档宝箱`,
+            19,
+            '#FEF08A',
+            true,
+            540,
+            28
+        ).node.setPosition(0, panelH / 2 - 112);
+        const barW = 500;
+        const barH = 22;
+        const track = createUINode('MsTrack', panel, barW, barH);
+        track.setPosition(0, panelH / 2 - 146);
+        drawRoundRect(track, barW, barH, 11, '#081228', '#334155', 1.4);
+        const filledStars = Math.min(ms.stars, maxStars);
+        if (filledStars > 0) {
+            const fillW = Math.max(18, Math.round((barW * filledStars) / maxStars));
+            const fill = createUINode('MsFill', track, fillW, barH - 6);
+            fill.setPosition(-barW / 2 + fillW / 2, 0);
+            drawRoundRect(fill, fillW, barH - 6, 8, '#FACC15');
+        }
+
+        const cardW = 548;
+        const cardH = 128;
+        const gap = 14;
+        const tierNames = ['星域探索', '星域压制', '完美征服'];
+        let cy = panelH / 2 - 176 - cardH / 2;
+        ms.tiers.forEach((tier, idx) => {
+            const reward = getSceneMilestoneReward(sceneId, tier.targetStars);
+            if (!reward) return;
+            const claimable = tier.status === 'claimable';
+            const claimed = tier.status === 'claimed';
+            const card = createUINode(`MsCard_${tier.targetStars}`, panel, cardW, cardH);
+            card.setPosition(0, cy);
+            drawRoundRect(
+                card,
+                cardW,
+                cardH,
+                16,
+                claimed ? '#0F2438F0' : '#0B1836F2',
+                claimable ? '#FDE047' : claimed ? '#34D399' : '#334155',
+                claimable ? 2.6 : 1.6
+            );
+
+            const iconItem = reward.items.find((it) => it.itemType === 'material');
+            if (iconItem) {
+                createMaterialIconNode(`MsIcon_${tier.targetStars}`, card, iconItem.itemId, 56, {
+                    quality: getMaterialDef(iconItem.itemId)?.quality,
+                    frameRadius: 10,
+                }).setPosition(-cardW / 2 + 48, 0);
+            }
+            const tl = createLabel(
+                `MsTitle_${tier.targetStars}`,
+                card,
+                `${tier.targetStars}★ · ${tierNames[idx] || '宝箱'}`,
+                21,
+                claimable ? '#FDE047' : claimed ? '#6EE7B7' : Colors.textMain,
+                true,
+                284,
+                30
+            );
+            tl.horizontalAlign = Label.HorizontalAlign.LEFT;
+            tl.node.setPosition(-40, 34);
+            const rl = createLabel(
+                `MsReward_${tier.targetStars}`,
+                card,
+                `晶核 +${reward.cores} · ${reward.items.map((it) => this.formatRewardItemName(it)).join(' · ')}`,
+                17,
+                Colors.textSub,
+                false,
+                284,
+                68,
+                true
+            );
+            rl.lineHeight = 24;
+            rl.horizontalAlign = Label.HorizontalAlign.LEFT;
+            rl.verticalAlign = Label.VerticalAlign.TOP;
+            rl.node.setPosition(-40, -16);
+
+            createButton(
+                `MsBtn_${tier.targetStars}`,
+                card,
+                claimed ? '已领取' : claimable ? '领取' : `还差 ${Math.max(0, tier.targetStars - ms.stars)}★`,
+                150,
+                56,
+                claimed ? Colors.slotEmpty : claimable ? Colors.primary : '#1B315E',
+                Colors.textMain,
+                20,
+                () => {
+                    if (claimed) {
+                        this.showToast('该宝箱已领取');
+                        return;
+                    }
+                    if (!claimable) {
+                        this.showToast(`还差 ${Math.max(0, tier.targetStars - ms.stars)} 颗星，补刷本星域的 1~2 星关卡即可`);
+                        return;
+                    }
+                    void ApiClient.claimSceneMilestone(sceneId, tier.targetStars)
+                        .then(async (res) => {
+                            await gs.refreshFromServer();
+                            this.refreshHomeHUD();
+                            const got = res.itemsGranted.map((it) => this.formatRewardItemName(it)).join('、');
+                            this.showToast(`征服宝箱已领取 · +${res.coresReward} 晶核${got ? ' · ' + got : ''}`, 2.8);
+                            this.showSceneMilestoneModal(sceneId);
+                            const any = gs.hasClaimableSceneMilestone();
+                            if (this.starMapMilestoneDot?.isValid) this.starMapMilestoneDot.active = any;
+                            if (this.selectMilestoneDot?.isValid) this.selectMilestoneDot.active = gs.hasClaimableSceneMilestone(sceneId);
+                            this.worldMapView?.setMilestoneRedDot(gs.hasClaimableSceneMilestone(sceneId));
+                        })
+                        .catch((err: any) => {
+                            this.showToast(err instanceof ApiError ? err.message : '领取失败');
+                        });
+                },
+                claimed ? Colors.cardBorder : claimable ? '#FFD08A' : '#38BDF8',
+                claimed ? 'btn_disabled' : claimable ? 'btn_primary' : 'btn_secondary'
+            ).node.setPosition(cardW / 2 - 98, 0);
+            cy -= cardH + gap;
+        });
+    }
+
     private showBaseShieldChargeModal(): void {
         const gs = GameState.instance;
         const shield = gs.getBaseShield();
@@ -7301,7 +7495,7 @@ export class GameController extends Component {
         createLabel(
             'ShieldModalDesc',
             panel,
-            `当前护盾：${pct}% / 100%（投入 1 个任意普通材料 +25%）\n满 100% 时自动拦截下次深空危机并转为福利捷报！`,
+            `当前护盾：${pct}% / 100%（投入 1 个任意普通材料 +${shield.chargePerCommon}%）\n满 100% 时自动拦截下次深空危机并转为福利捷报！`,
             17,
             '#BAE6FD',
             false,
@@ -7324,7 +7518,7 @@ export class GameController extends Component {
             createButton(
                 `ShBtn_${m.id}`,
                 row,
-                qty > 0 && shield.charge < shield.maxCharge ? '投入 +25%' : shield.charge >= shield.maxCharge ? '已满' : '无库存',
+                qty > 0 && shield.charge < shield.maxCharge ? `投入 +${shield.chargePerCommon}%` : shield.charge >= shield.maxCharge ? '已满' : '无库存',
                 132,
                 44,
                 qty > 0 && shield.charge < shield.maxCharge ? '#0284C7' : Colors.slotEmpty,

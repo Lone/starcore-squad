@@ -115,12 +115,12 @@ describe('Material System V2.1 parity & pixel art', () => {
         assert.equal(cloudCfg.OVERCLOCK_CORE_MULTIPLIER, 1.0);
         assert.equal(cloudCfg.SPEEDUP_CORES_PER_MINUTE, 4);
 
-        // Total building upgrade core sink expanded to 30,080
+        // Total building upgrade core sink: 4 base buildings (30,080) + mother_matrix 5 tiers (33,000) = 63,080
         const totalCores = V2_BUILDINGS.reduce(
             (sum, b) => sum + b.levels.reduce((s, l) => s + l.upgradeCores, 0),
             0
         );
-        assert.equal(totalCores, 30080);
+        assert.equal(totalCores, 63080);
 
         // Daily rotating drop parity across multiple days + uniqueness + early-access constraints
         const testDays = ['2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31'];

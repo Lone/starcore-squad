@@ -9,7 +9,14 @@ import {
 import { getStarMapNode } from '../data/StarMapConfig';
 import { ApiClient } from '../net/ApiClient';
 import { ServerClock } from '../net/ServerClock';
-import { COMMON_POOL_PITY_KEY, getAdRule, V2_STAMINA_RULES, type AdScene, type ItemType } from '../data/V2Config';
+import {
+    COMMON_POOL_PITY_KEY,
+    getAdRule,
+    SCENE_MILESTONE_TIERS,
+    V2_STAMINA_RULES,
+    type AdScene,
+    type ItemType,
+} from '../data/V2Config';
 
 export type GamePhase =
     | 'home'
@@ -131,6 +138,18 @@ export interface ServerRedDots {
     mission: boolean;
     claimableMissionCount: number;
     event?: boolean;
+    sceneMilestone?: boolean;
+}
+
+export interface ServerSceneMilestoneTier {
+    targetStars: number;
+    status: 'locked' | 'claimable' | 'claimed';
+}
+
+export interface ServerSceneMilestone {
+    sceneId: string;
+    stars: number;
+    tiers: ServerSceneMilestoneTier[];
 }
 
 export interface ServerBaseShieldState {
@@ -216,6 +235,7 @@ export interface ServerPlayerState {
     endlessGroup?: ServerEndlessGroupState;
     baseShield?: ServerBaseShieldState;
     spaceEvent?: ServerSpaceEventState | null;
+    sceneMilestones?: ServerSceneMilestone[];
     adQuotas: ServerAdQuota[];
     redDots: ServerRedDots;
 }
@@ -618,6 +638,25 @@ export class GameState {
 
     public getSpaceEvent(): ServerSpaceEventState | null {
         return this.serverState?.spaceEvent ?? null;
+    }
+
+    public getSceneMilestone(sceneId: SceneId): ServerSceneMilestone {
+        const found = (this.serverState?.sceneMilestones || []).find((m) => m.sceneId === sceneId);
+        if (found) return found;
+        return {
+            sceneId,
+            stars: this.getSceneStars(sceneId),
+            tiers: SCENE_MILESTONE_TIERS.map((t) => ({ targetStars: t, status: 'locked' as const })),
+        };
+    }
+
+    public hasClaimableSceneMilestone(sceneId?: SceneId): boolean {
+        const list = this.serverState?.sceneMilestones || [];
+        return list.some((m) => (!sceneId || m.sceneId === sceneId) && m.tiers.some((t) => t.status === 'claimable'));
+    }
+
+    public getMatrixLevel(): number {
+        return this.getBuildingState('mother_matrix')?.level ?? 0;
     }
 
     public isSceneBlockaded(sceneId: SceneId): boolean {

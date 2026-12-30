@@ -24,7 +24,8 @@ export type ServiceAction =
     | 'endless/refresh'
     | 'endless/next_round'
     | 'event/shield_charge'
-    | 'event/resolve';
+    | 'event/resolve'
+    | 'scene/milestone/claim';
 
 export interface ServiceEnvelope<T = any> {
     ok: boolean;

@@ -457,7 +457,7 @@ export class BasePageView {
             const isMax = lv >= def.maxLevel;
             const nextCfg = def.levels.find((l) => l.level === lv + 1);
             const matCosts = nextCfg?.upgradeMaterials || [];
-            const cardH = matCosts.length > 0 && !isMax ? 228 : 180;
+            const cardH = matCosts.length > 0 && !isMax ? 228 + (Math.ceil(matCosts.length / 2) - 1) * 54 : 180;
 
             const isHighlighted = Boolean(this.highlightBuildingId && this.highlightBuildingId === def.id);
             const isDamaged = gs.isBuildingDamaged(def.id);
@@ -472,7 +472,7 @@ export class BasePageView {
                 cardH,
                 18,
                 isDamaged ? '#2A1224F6' : isHighlighted ? '#162A56F6' : '#101E42F0',
-                isDamaged ? '#FB7185' : isHighlighted ? '#FDE047' : locked ? '#475569' : '#38BDF8',
+                isDamaged ? '#FB7185' : isHighlighted ? '#FDE047' : locked ? '#475569' : def.id === 'mother_matrix' ? '#D8B4FE' : '#38BDF8',
                 isDamaged || isHighlighted ? 3.0 : locked ? 1.4 : 2
             );
             if (isDamaged) {
@@ -532,9 +532,13 @@ export class BasePageView {
 
             // 材料需求芯片（点击缺口可直达对应掉落关卡）
             if (!isMax && matCosts.length > 0) {
-                let chipX = -312;
-                const chipY = -cardH / 2 + 36;
+                const chipRows = Math.ceil(matCosts.length / 2);
+                let chipIdx = 0;
                 for (const mc of matCosts) {
+                    const chipRow = Math.floor(chipIdx / 2);
+                    const chipX = -312 + (chipIdx % 2) * 222;
+                    const chipY = -cardH / 2 + 36 + (chipRows - 1 - chipRow) * 54;
+                    chipIdx += 1;
                     const matDef = getMaterialDef(mc.itemId);
                     const owned = gs.getMaterialCount(mc.itemId);
                     const enough = owned >= mc.quantity;
@@ -586,7 +590,6 @@ export class BasePageView {
                             this.callbacks.onShowToast(guide.sourceHint);
                         }
                     });
-                    chipX += chipW + 10;
                 }
             }
 
@@ -679,6 +682,18 @@ export class BasePageView {
         if (buildingId === 'comms_tower') {
             if (next) return `每日槽位 ${next.dailyMissionSlots} · 奖励倍率 ×${next.missionRewardMultiplier}`;
             return `每日槽位 ${cur?.dailyMissionSlots ?? 3} · 奖励倍率 ×${cur?.missionRewardMultiplier ?? 1}`;
+        }
+        if (buildingId === 'mother_matrix') {
+            const passive = [
+                '',
+                '护盾充能每个普通材料 +25% → +35%',
+                '研究站/工坊制造耗时 -15%',
+                '材料掉落概率 +5%（仍封顶 90%）',
+                '每局免费回溯次数 2 → 3',
+                '委托与通关晶核收益 +15%',
+            ];
+            if (next) return `下一阶（需通关 ${next.requiredClearedLevels} 关）：${passive[next.level] || ''}`;
+            return '终局奇观已全部修复 · 母星重燃';
         }
         return '';
     }
