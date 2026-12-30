@@ -181,7 +181,12 @@ def process_image(src_path: str, crop: bool = False):
         [min(range(len(palette_list)), key=lambda i: rgb_dist(col, palette_list[i])) for col in row]
         for row in cells36
     ]
-    outline_idx = {i for i, rgb in enumerate(palette_list) if (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) < 45}
+    outline_idx = {
+        i
+        for i, rgb in enumerate(palette_list)
+        if (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) < 45
+        or (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) >= 175
+    }
     idx_grid36 = despeckle_grid(idx_grid36, protected_indices=outline_idx)
 
     # 剔除因去噪后不再使用的色号，保持调色板紧凑
