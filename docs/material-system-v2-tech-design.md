@@ -1,7 +1,7 @@
 # 战略材料系统 V2.1 技术方案（4 品质 × 16 材料 + 16×16 像素画 + 经济与任务梯度重构）
 
-> 文档状态：已评审定稿  
-> 对应配置版本：`2.1.0-cloudbase` / `2.1.0-phase1`  
+> 文档状态：已评审定稿（V2.2 修订：掉率封顶 90% + 模糊探测话术 + 能量稀缺化，详见 [pacing-stamina-cap-tech-design.md](pacing-stamina-cap-tech-design.md)）  
+> 对应配置版本：`2.2.0-cloudbase` / `2.2.0-phase1`  
 > 涉及端：Cocos Creator 客户端（单机 `LocalGameEngine` + UI 全链路）与微信云函数 `xhqb-api`（`config.js` / `engine.js`）
 
 ---
@@ -52,7 +52,8 @@
 
 ### 4.1 普通材料通用底池（`0:pool_common`）
 - 任意主线关卡（`1~200`）通关时执行 1 次底池判定：
-  - 保底曲线：`COMMON_POOL_PITY_CURVE = [0.55, 0.85, 1.0]`（连空 2 次第 3 次必出，超频再 `+0.20`）。
+  - 递增曲线：`COMMON_POOL_PITY_CURVE = [0.50, 0.72, 0.90]`（**硬上限 90%**，超频再 `+0.20` 亦封顶 `0.90`）。
+  - 前台仅展示模糊「探测信号」等级，不暴露具体百分比或必出次数。
   - 第 1 次 `rng()` 判是否命中底池；命中后使用第 2 次 `rng()` 按星域偏向权重抽取 1 种普通材料（偏向系 `40%`，其余 3 系各 `20%`）。
 - 星域偏向映射 (`SCENE_COMMON_BIAS`)：
   - `star_mine` → `crystal`

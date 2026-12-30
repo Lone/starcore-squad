@@ -77,11 +77,21 @@ describe('ResourceLevels 图底饱和度分层', () => {
         assert.equal(new Set(innerCells.map((cell) => cell.colorId)).size, 1);
     });
 
-    it('主线初始槽位按网格尺寸递进（<16x16 为 3 槽，16x16 为 4 槽，18x18 为 5 槽）且均可解', () => {
-        for (const lv of [1, 2, 3, 5, 10, 20, 25, 26, 40, 50, 60, 75, 76, 100, 140, 141, 180, 200]) {
+    it('主线第一星域内完成 12→14→16 跃升，46 关起进入 18×18 且全段可解', () => {
+        const expected = [
+            [1, 12, 3], [5, 12, 3],
+            [6, 14, 3], [12, 14, 3],
+            [13, 16, 4], [15, 16, 4], [20, 16, 4], [45, 16, 4],
+            [46, 18, 5], [80, 18, 5], [140, 18, 5], [200, 18, 5],
+        ];
+        for (const [lv, expSize, expSlots] of expected) {
             const stage = generateCampaignStage(lv);
-            const expectedSlots = stage.rows < 16 ? 3 : stage.rows === 16 ? 4 : 5;
-            assert.equal(stage.initialSlots, expectedSlots, `第 ${lv} 关（${stage.rows}×${stage.cols}）槽位数应为 ${expectedSlots}`);
+            assert.equal(stage.rows, expSize, `第 ${lv} 关画幅应为 ${expSize}×${expSize}`);
+            assert.equal(stage.initialSlots, expSlots, `第 ${lv} 关槽位数应为 ${expSlots}`);
+            if (lv >= 15) {
+                const linkedCount = stage.queues.flat().filter((q) => q.linkId > 0).length;
+                assert.ok(linkedCount >= 2, `第 ${lv} 关应包含连体双机`);
+            }
             assert.equal(
                 canSolveStage(stage.rows, stage.cols, stage.cells, stage.queues, stage.initialSlots, 450),
                 true,

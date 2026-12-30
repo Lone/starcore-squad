@@ -15,9 +15,12 @@ const {
   SPEEDUP_CORES_PER_MINUTE,
   OVERCLOCK_CORE_MULTIPLIER,
   OVERCLOCK_DROP_BONUS,
+  MAX_DROP_CHANCE,
   COMMON_POOL_PITY_KEY,
   COMMON_POOL_PITY_CURVE,
   SCENE_COMMON_BIAS,
+  getItemInventoryCap,
+  getItemOverflowCores,
   SCENES,
   MATERIALS,
   ENDLESS_TIER_CONFIGS,
@@ -120,17 +123,29 @@ function rollEndlessNodeStage(doc, slotIndex, tierKey, dayKey, roundIndex, refre
   }
 
   const nodeId = `${dayKey}_r${roundIndex}_f${refreshCount}_s${slotIndex}`;
+  const variants = cfg.variants || [{ gridSize: cfg.gridSize, initialSlots: cfg.initialSlots, weight: 100 }];
+  const totalWeight = variants.reduce((s, v) => s + v.weight, 0);
+  let pickW = rng() * totalWeight;
+  let chosen = variants[0];
+  for (const v of variants) {
+    pickW -= v.weight;
+    if (pickW <= 0) {
+      chosen = v;
+      break;
+    }
+  }
+  const safeLinkedPairs = chosen.initialSlots <= 3 ? 0 : cfg.linkedPairs;
   return {
     slotIndex,
     nodeId,
     patternLevel,
     seed: stableHash(`${doc.user?.id || doc._id || 'p'}:${nodeId}:${patternLevel}`),
     tier: cfg.tier,
-    gridSize: cfg.gridSize,
-    initialSlots: cfg.initialSlots,
+    gridSize: chosen.gridSize,
+    initialSlots: chosen.initialSlots,
     mysteryRatio: cfg.mysteryRatio,
     iceRatio: cfg.iceRatio,
-    linkedPairs: cfg.linkedPairs,
+    linkedPairs: safeLinkedPairs,
     rewardCores: cfg.rewardCores,
     drops,
     cleared: false,
@@ -221,10 +236,10 @@ function formatEndlessGroupPayload(doc, now, rng) {
     clearedAt: st.clearedAt || null,
     drops: (st.drops || []).map((d) => {
       const mat = MATERIAL_MAP.get(d.materialId);
-      const curve = mat?.pityCurve || [0.4, 0.7, 1.0];
+      const curve = mat?.pityCurve || [0.35, 0.62, 0.9];
       const missCount = doc.dropPities[`0:${d.materialId}`] || 0;
       const curveChance = curve[Math.min(missCount, curve.length - 1)];
-      const effectiveChance = Math.min(1, Math.max(d.baseChance || 0, curveChance));
+      const effectiveChance = Math.min(MAX_DROP_CHANCE, Math.max(d.baseChance || 0, curveChance));
       const isTaskTarget = Boolean(
         materialIds.has(d.materialId) || (mat && qualities.has(mat.quality))
       );
@@ -398,6 +413,38 @@ function addInvQty(doc, itemType, itemId, delta) {
   return next;
 }
 
+function grantItemWithCap(doc, itemType, itemId, qty) {
+  const cur = getInvQty(doc, itemType, itemId);
+  const cap = getItemInventoryCap(itemType, itemId);
+  if (cap === null) {
+    const newQty = addInvQty(doc, itemType, itemId, qty);
+    return { grantedQty: qty, overflowQty: 0, convertedCores: 0, newQty, cap: null };
+  }
+  const room = Math.max(0, cap - cur);
+  const grantedQty = Math.min(qty, room);
+  const overflowQty = qty - grantedQty;
+  const newQty = grantedQty > 0 ? addInvQty(doc, itemType, itemId, grantedQty) : cur;
+  const convertedCores = overflowQty > 0 ? overflowQty * getItemOverflowCores(itemType, itemId) : 0;
+  if (convertedCores > 0) {
+    doc.account.cores += convertedCores;
+  }
+  return { grantedQty, overflowQty, convertedCores, newQty, cap };
+}
+
+function getQueuedOutputQty(doc, itemType, itemId) {
+  let total = 0;
+  for (const bid of ['research_lab', 'supply_workshop']) {
+    const q = doc.buildings?.[bid]?.craftQueue;
+    if (!Array.isArray(q)) continue;
+    for (const entry of q) {
+      if (entry?.output?.itemType === itemType && entry?.output?.itemId === itemId) {
+        total += Number(entry.output.quantity) || 0;
+      }
+    }
+  }
+  return total;
+}
+
 function getTotalClearedLevels(doc) {
   let count = 0;
   for (const key of Object.keys(doc.levels)) {
@@ -458,7 +505,12 @@ function computeEnergyCorePendingYield(bState, now) {
   const elapsedSeconds = Math.min(rawElapsed, MAX_OFFLINE_PROD_SECONDS);
   const capped = rawElapsed >= MAX_OFFLINE_PROD_SECONDS;
   const pendingCores = Math.min(lvlCfg.coresStorageCap, Math.floor((elapsedSeconds / 3600) * lvlCfg.coresPerHour));
-  const pendingStaminaPacks = Math.min(lvlCfg.staminaPackStorageCap, Math.floor(elapsedSeconds / lvlCfg.staminaPackIntervalSeconds));
+  const packInterval = lvlCfg.staminaPackIntervalSeconds || 0;
+  const packCap = lvlCfg.staminaPackStorageCap || 0;
+  const pendingStaminaPacks =
+    packInterval > 0 && packCap > 0
+      ? Math.min(packCap, Math.floor(elapsedSeconds / packInterval))
+      : 0;
   return { pendingCores, pendingStaminaPacks, elapsedSeconds, capped };
 }
 
@@ -1076,7 +1128,7 @@ async function dispatch(action, rawPayload, ctx) {
           const poolMiss = doc.dropPities[poolPityKey] || 0;
           const poolCurve = COMMON_POOL_PITY_CURVE;
           const poolBase = poolCurve[Math.min(poolMiss, poolCurve.length - 1)];
-          const poolEff = Math.min(1, poolBase + dropBonus);
+          const poolEff = Math.min(MAX_DROP_CHANCE, poolBase + dropBonus);
           if (rng() < poolEff) {
             const biasCat = SCENE_COMMON_BIAS[sc.id];
             const weights = commonMats.map((m) => (m.category === biasCat ? 0.4 : 0.2));
@@ -1111,17 +1163,17 @@ async function dispatch(action, rawPayload, ctx) {
           const curve = mat.pityCurve;
           const tierBonus = sc.index >= 4 ? (mat.quality === 'rare' ? 0.1 : 0.05) : 0;
           const baseChance = curve[Math.min(missCount, curve.length - 1)];
-          const effChance = Math.min(1, baseChance + tierBonus + dropBonus);
+          const effChance = Math.min(MAX_DROP_CHANCE, baseChance + tierBonus + dropBonus);
           if (rng() < effChance) {
             addInvQty(doc, 'material', mat.id, 1);
             materialsDropped.push({ materialId: mat.id, name: mat.name, quantity: 1 });
             doc.dropPities[pityKey] = 0;
-            pityUpdates.push({ materialId: mat.id, name: mat.name, missCount: 0, nextChance: Math.min(1, curve[0] + tierBonus), guaranteedIn: curve.length });
+            pityUpdates.push({ materialId: mat.id, name: mat.name, missCount: 0, nextChance: Math.min(MAX_DROP_CHANCE, curve[0] + tierBonus), guaranteedIn: curve.length });
             claimableMissions.push(...advanceMissions(doc, { type: 'collect_material', amount: 1, materialId: mat.id }, now));
           } else {
             const nextMiss = missCount + 1;
             doc.dropPities[pityKey] = nextMiss;
-            const nextChance = Math.min(1, curve[Math.min(nextMiss, curve.length - 1)] + tierBonus);
+            const nextChance = Math.min(MAX_DROP_CHANCE, curve[Math.min(nextMiss, curve.length - 1)] + tierBonus);
             pityUpdates.push({ materialId: mat.id, name: mat.name, missCount: nextMiss, nextChance, guaranteedIn: Math.max(1, curve.length - nextMiss) });
           }
         }
@@ -1143,9 +1195,9 @@ async function dispatch(action, rawPayload, ctx) {
           if (!mat) continue;
           const pityKey = `0:${mat.id}`;
           const missCount = doc.dropPities[pityKey] || 0;
-          const curve = mat.pityCurve || [0.4, 0.7, 1.0];
+          const curve = mat.pityCurve || [0.35, 0.62, 0.9];
           const baseRoll = Math.max(d.baseChance || 0, curve[Math.min(missCount, curve.length - 1)]);
-          const effChance = Math.min(1, baseRoll + dropBonus);
+          const effChance = Math.min(MAX_DROP_CHANCE, baseRoll + dropBonus);
           if (rng() < effChance) {
             addInvQty(doc, 'material', mat.id, 1);
             materialsDropped.push({ materialId: mat.id, name: mat.name, quantity: 1 });
@@ -1240,7 +1292,13 @@ async function dispatch(action, rawPayload, ctx) {
           throw new AppError('NOTHING_TO_CLAIM', 'No offline yield ready yet');
         }
         if (pending.pendingCores > 0) doc.account.cores += pending.pendingCores;
-        if (pending.pendingStaminaPacks > 0) addInvQty(doc, 'stamina_pack', 'stamina_pack_small', pending.pendingStaminaPacks);
+        let claimedStaminaPacks = 0;
+        let overflowConvertedCores = 0;
+        if (pending.pendingStaminaPacks > 0) {
+          const g = grantItemWithCap(doc, 'stamina_pack', 'stamina_pack_small', pending.pendingStaminaPacks);
+          claimedStaminaPacks = g.grantedQty;
+          overflowConvertedCores = g.convertedCores;
+        }
         st.prodLastClaimAt = now.toISOString();
 
         const claimableMissions = advanceMissions(doc, { type: 'claim_base_prod', amount: 1 }, now);
@@ -1251,7 +1309,8 @@ async function dispatch(action, rawPayload, ctx) {
         return {
           buildingId,
           claimedCores: pending.pendingCores,
-          claimedStaminaPacks: pending.pendingStaminaPacks,
+          claimedStaminaPacks,
+          overflowConvertedCores,
           elapsedSeconds: pending.elapsedSeconds,
           wasCapped: pending.capped,
           claimableMissions: Array.from(new Set(claimableMissions)),
@@ -1281,6 +1340,14 @@ async function dispatch(action, rawPayload, ctx) {
         const usedToday = st.dailyCraft.counts[recipe.id] || 0;
         if (recipe.dailyLimit > 0 && usedToday >= recipe.dailyLimit) {
           throw new AppError('DAILY_CRAFT_LIMIT', 'Daily craft limit reached for this recipe');
+        }
+        const outCap = getItemInventoryCap(recipe.output.itemType, recipe.output.itemId);
+        if (outCap !== null) {
+          const ownedOut = getInvQty(doc, recipe.output.itemType, recipe.output.itemId);
+          const queuedOut = getQueuedOutputQty(doc, recipe.output.itemType, recipe.output.itemId);
+          if (ownedOut + queuedOut + recipe.output.quantity > outCap) {
+            throw new AppError('ITEM_CAP_REACHED', `Item cap reached (${outCap})`);
+          }
         }
         if (doc.account.cores < recipe.costCores) throw new AppError('INSUFFICIENT_CORES', 'Not enough cores');
         for (const mat of recipe.costMaterials) {
@@ -1329,6 +1396,13 @@ async function dispatch(action, rawPayload, ctx) {
           if (doc.account.cores < speedupCoresSpent) throw new AppError('INSUFFICIENT_CORES', 'Not enough cores to speed up');
           doc.account.cores -= speedupCoresSpent;
         }
+        const outCap = getItemInventoryCap(entry.output.itemType, entry.output.itemId);
+        if (outCap !== null) {
+          const ownedOut = getInvQty(doc, entry.output.itemType, entry.output.itemId);
+          if (ownedOut + entry.output.quantity > outCap) {
+            throw new AppError('ITEM_CAP_REACHED', `Item cap reached (${outCap}); kept in queue`);
+          }
+        }
         queue.splice(idx, 1);
         const newQuantity = addInvQty(doc, entry.output.itemType, entry.output.itemId, entry.output.quantity);
         const claimableMissions = advanceMissions(doc, { type: 'craft_item', amount: 1 }, now);
@@ -1363,12 +1437,14 @@ async function dispatch(action, rawPayload, ctx) {
         m.status = 'claimed';
         doc.account.cores += coresReward;
         const itemsGranted = [];
+        let overflowConvertedCores = 0;
         for (const it of tmpl.rewardItems || []) {
-          addInvQty(doc, it.itemType, it.itemId, it.quantity);
-          itemsGranted.push(it);
+          const g = grantItemWithCap(doc, it.itemType, it.itemId, it.quantity);
+          if (g.grantedQty > 0) itemsGranted.push({ itemType: it.itemType, itemId: it.itemId, quantity: g.grantedQty });
+          overflowConvertedCores += g.convertedCores;
         }
         await touchSave();
-        return { missionId, periodKey, coresReward, rewardMultiplier: commsMult, itemsGranted };
+        return { missionId, periodKey, coresReward, rewardMultiplier: commsMult, itemsGranted, overflowConvertedCores };
       });
       return result;
     }
@@ -1386,11 +1462,15 @@ async function dispatch(action, rawPayload, ctx) {
         doc.dailyBonuses = doc.dailyBonuses || {};
         doc.dailyBonuses[bonus.dayKey] = { claimed: true, claimedAt: now.toISOString() };
         doc.account.cores += bonus.rewardCores;
+        const itemsGranted = [];
+        let overflowConvertedCores = 0;
         for (const it of bonus.rewardItems) {
-          addInvQty(doc, it.itemType, it.itemId, it.quantity);
+          const g = grantItemWithCap(doc, it.itemType, it.itemId, it.quantity);
+          if (g.grantedQty > 0) itemsGranted.push({ itemType: it.itemType, itemId: it.itemId, quantity: g.grantedQty });
+          overflowConvertedCores += g.convertedCores;
         }
         await touchSave();
-        return { dayKey: bonus.dayKey, tier: bonus.tier, coresReward: bonus.rewardCores, itemsGranted: bonus.rewardItems };
+        return { dayKey: bonus.dayKey, tier: bonus.tier, coresReward: bonus.rewardCores, itemsGranted, overflowConvertedCores };
       });
       return result;
     }
@@ -1405,15 +1485,18 @@ async function dispatch(action, rawPayload, ctx) {
         let totalCoresReward = 0;
         const claimedMissionIds = [];
         const itemAgg = new Map();
+        let overflowConvertedCores = 0;
         const pushItem = (it) => {
+          const g = grantItemWithCap(doc, it.itemType, it.itemId, it.quantity);
+          overflowConvertedCores += g.convertedCores;
+          if (g.grantedQty <= 0) return;
           const k = `${it.itemType}:${it.itemId}`;
           const prev = itemAgg.get(k);
           if (prev) {
-            prev.quantity += it.quantity;
+            prev.quantity += g.grantedQty;
           } else {
-            itemAgg.set(k, { itemType: it.itemType, itemId: it.itemId, quantity: it.quantity });
+            itemAgg.set(k, { itemType: it.itemType, itemId: it.itemId, quantity: g.grantedQty });
           }
-          addInvQty(doc, it.itemType, it.itemId, it.quantity);
         };
 
         for (const m of Object.values(doc.missions)) {
@@ -1452,6 +1535,7 @@ async function dispatch(action, rawPayload, ctx) {
           claimedMissionIds,
           dailyBonusClaimed,
           totalCoresReward,
+          overflowConvertedCores,
           itemsGranted: Array.from(itemAgg.values()),
         };
       });
@@ -1496,7 +1580,7 @@ async function dispatch(action, rawPayload, ctx) {
         let grant = {};
         if (adScene === 'stamina_refill') {
           syncStamina(doc, now);
-          const gain = rule.staminaAmount || 15;
+          const gain = rule.staminaAmount || 10;
           doc.account.stamina = Math.min(doc.account.staminaMax + 50, doc.account.stamina + gain);
           grant = { staminaGained: gain, currentStamina: doc.account.stamina };
         } else if (rule.propId) {
@@ -1507,6 +1591,11 @@ async function dispatch(action, rawPayload, ctx) {
               quantity: getInvQty(doc, 'prop', rule.propId),
             };
           } else {
+            const cap = getItemInventoryCap('prop', rule.propId);
+            const cur = getInvQty(doc, 'prop', rule.propId);
+            if (cap !== null && cur >= cap) {
+              throw new AppError('ITEM_CAP_REACHED', `Item cap reached (${cap})`);
+            }
             const qty = addInvQty(doc, 'prop', rule.propId, 1);
             grant = { propId: rule.propId, quantity: qty };
           }
@@ -1535,6 +1624,11 @@ async function dispatch(action, rawPayload, ctx) {
               claimableMissions,
             };
           } else {
+            const cap = getItemInventoryCap('booster', rule.boosterId);
+            const cur = getInvQty(doc, 'booster', rule.boosterId);
+            if (cap !== null && cur >= cap) {
+              throw new AppError('ITEM_CAP_REACHED', `Item cap reached (${cap})`);
+            }
             const qty = addInvQty(doc, 'booster', rule.boosterId, 1);
             grant = { boosterId: rule.boosterId, quantity: qty };
           }

@@ -25,6 +25,7 @@ import { SceneId } from '../data/GameTypes';
 import {
     getBuildingDef,
     getItemDisplayName,
+    getItemInventoryCap,
     getMaterialDef,
     getQualityColor,
     getRecipesByBuilding,
@@ -138,10 +139,13 @@ export class BasePageView {
             return;
         }
         this.busy = true;
-        void ApiClient.claimBuilding('energy_core').then(async (res) => {
+        void ApiClient.claimBuilding('energy_core').then(async (res: any) => {
             await gs.refreshFromServer();
             this.callbacks.onStateChanged();
-            this.callbacks.onShowToast(`已领取 ${res.claimedCores} 晶核、${res.claimedStaminaPacks} 能量包`);
+            const overflowCores = Number(res?.overflowConvertedCores) || 0;
+            const packTxt = res.claimedStaminaPacks > 0 ? `、${res.claimedStaminaPacks} 小能量包` : '';
+            const ovTxt = overflowCores > 0 ? `（满仓能量包折算 +${overflowCores} 晶核）` : '';
+            this.callbacks.onShowToast(`已领取 ${res.claimedCores} 晶核${packTxt}${ovTxt}`, overflowCores > 0 ? 2.6 : 1.8);
             this.rebuild();
         }).catch((err: any) => {
             this.callbacks.onShowToast(err instanceof ApiError ? err.message : '领取失败');
@@ -161,6 +165,19 @@ export class BasePageView {
             pendingEnergyCores: coreState?.pendingYield?.pendingCores || 0,
             claimableMissionCount: gs.redDots.claimableMissionCount || 0,
             getMaterialCount: (materialId) => gs.getMaterialCount(materialId),
+            getItemCount: (itemType, itemId) => gs.getItemQuantity(itemType, itemId),
+            getQueuedItemCount: (itemType, itemId) => {
+                let total = 0;
+                for (const bid of ['research_lab', 'supply_workshop']) {
+                    const q = gs.getBuildingState(bid)?.craftQueue || [];
+                    for (const entry of q) {
+                        if (entry?.output?.itemType === itemType && entry?.output?.itemId === itemId) {
+                            total += Number(entry.output.quantity) || 0;
+                        }
+                    }
+                }
+                return total;
+            },
             isSceneUnlocked: (sceneId) => gs.isSceneUnlocked(sceneId),
             isLevelUnlocked: (level) => gs.isLevelUnlocked(level),
             getBuildingLevel: (buildingId) => gs.getBuildingState(buildingId)?.level ?? 0,
@@ -347,8 +364,10 @@ export class BasePageView {
         const ySub = createLabel(
             'YieldSub',
             yieldCard,
-            `待领取：${pendingCores} 晶核  ·  ${pendingPacks} 小型能量包`,
-            23,
+            (coreState?.level ?? 1) < 3
+                ? `待领取：${pendingCores} 晶核（Lv.3 解锁离线能量包）`
+                : `待领取：${pendingCores} 晶核  ·  ${pendingPacks} 小型能量包`,
+            21,
             Colors.textMain,
             true,
             440,
@@ -757,8 +776,11 @@ export class BasePageView {
                 const textW = iconMatId ? 380 : 444;
 
                 const durMin = Math.max(1, Math.round(r.durationSeconds / 60));
+                const outCap = getItemInventoryCap(r.output.itemType, r.output.itemId);
+                const ownedOut = gs.getItemQuantity(r.output.itemType, r.output.itemId);
+                const capTag = outCap !== null ? ` · 存 ${ownedOut}/${outCap}` : '';
                 const limitTag = r.dailyLimit > 0 ? ` · 今日 ${usedToday}/${r.dailyLimit}` : '';
-                const rTitle = createLabel(`RT_${r.id}`, card, `${r.name}（${durMin}分钟${limitTag}）`, 20, bLocked ? Colors.textSub : accent, true, textW, 30);
+                const rTitle = createLabel(`RT_${r.id}`, card, `${r.name}（${durMin}分钟${capTag}${limitTag}）`, 18, bLocked ? Colors.textSub : accent, true, textW, 30);
                 rTitle.horizontalAlign = Label.HorizontalAlign.LEFT;
                 rTitle.node.setPosition(textLeftOffset, 32);
 

@@ -125,10 +125,34 @@ export interface BoosterDef {
     buildSpeedupSeconds?: number;
 }
 
-export let V2_CONFIG_VERSION = '2.1.0-phase1';
+export let V2_CONFIG_VERSION = '2.2.0-phase1';
+
+export let MAX_DROP_CHANCE = 0.90;
 
 export const COMMON_POOL_PITY_KEY = 'pool_common';
-export const COMMON_POOL_PITY_CURVE: number[] = [0.55, 0.85, 1.0];
+export let COMMON_POOL_PITY_CURVE: number[] = [0.50, 0.72, 0.90];
+
+export let ITEM_INVENTORY_CAPS: Record<string, number> = {
+    'stamina_pack:stamina_pack_small': 5,
+    'stamina_pack:stamina_pack_medium': 3,
+    'booster:booster_overclock': 10,
+    'booster:booster_build_speedup': 10,
+    'prop:undo': 10,
+    'prop:magnet': 8,
+    'prop:extra_slot': 6,
+    'prop:shuffle': 5,
+};
+
+export let ITEM_OVERFLOW_CORES: Record<string, number> = {
+    'stamina_pack:stamina_pack_small': 120,
+    'stamina_pack:stamina_pack_medium': 240,
+    'booster:booster_overclock': 50,
+    'booster:booster_build_speedup': 60,
+    'prop:undo': 70,
+    'prop:magnet': 110,
+    'prop:extra_slot': 160,
+    'prop:shuffle': 250,
+};
 
 export const SCENE_COMMON_BIAS: Record<SceneId, Exclude<MaterialCategory, 'relic'>> = {
     star_mine: 'crystal',
@@ -145,8 +169,8 @@ export const SCENE_COMMON_BIAS: Record<SceneId, Exclude<MaterialCategory, 'relic
 
 export let V2_STAMINA_RULES: StaminaRules = {
     baseMax: 30,
-    regenSeconds: 360,
-    levelCost: 3,
+    regenSeconds: 480,
+    levelCost: 5,
     failRefund: 0,
     freeMaxLevel: 3,
 };
@@ -162,7 +186,7 @@ export let V2_MATERIALS: MaterialDef[] = [
         dropLevels: [],
         sourceScenes: [],
         sourceAllCampaign: true,
-        pityCurve: [0.55, 0.85, 1.0],
+        pityCurve: [0.50, 0.72, 0.90],
         enabled: true,
     },
     {
@@ -173,7 +197,7 @@ export let V2_MATERIALS: MaterialDef[] = [
         description: '高密度储能胶囊，可于指定常规关刷取，或在能源研究站由基础能源电池合成。',
         dropLevels: [15, 45, 85, 125, 165],
         sourceScenes: ['star_mine', 'deep_lab', 'luminous_nebula', 'pulsar_abyss', 'event_horizon'],
-        pityCurve: [0.35, 0.60, 0.85, 1.0],
+        pityCurve: [0.35, 0.55, 0.75, 0.90],
         enabled: true,
     },
     {
@@ -184,7 +208,7 @@ export let V2_MATERIALS: MaterialDef[] = [
         description: '星域攻坚关产出的稳定量子能芯，也可通过能源研究站合成获取。',
         dropLevels: [10, 50, 90, 130, 170],
         sourceScenes: ['star_mine', 'deep_lab', 'luminous_nebula', 'pulsar_abyss', 'event_horizon'],
-        pityCurve: [0.25, 0.45, 0.70, 1.0],
+        pityCurve: [0.25, 0.45, 0.68, 0.90],
         enabled: true,
     },
 
@@ -198,7 +222,7 @@ export let V2_MATERIALS: MaterialDef[] = [
         dropLevels: [],
         sourceScenes: [],
         sourceAllCampaign: true,
-        pityCurve: [0.55, 0.85, 1.0],
+        pityCurve: [0.50, 0.72, 0.90],
         enabled: true,
     },
     {
@@ -209,7 +233,7 @@ export let V2_MATERIALS: MaterialDef[] = [
         description: '用于精密加工与扩容坞位制造，可于指定常规关掉落或由合金齿轮组合成。',
         dropLevels: [5, 65, 105, 145, 185],
         sourceScenes: ['star_mine', 'star_fortress', 'binary_corridor', 'lost_ruins', 'genesis_singularity'],
-        pityCurve: [0.35, 0.60, 0.85, 1.0],
+        pityCurve: [0.35, 0.55, 0.75, 0.90],
         enabled: true,
     },
     {
@@ -220,7 +244,7 @@ export let V2_MATERIALS: MaterialDef[] = [
         description: '搭载高频逻辑阵列的高阶控制元件，产自星域攻坚关或能源研究站合成。',
         dropLevels: [20, 70, 110, 150, 190],
         sourceScenes: ['star_mine', 'star_fortress', 'binary_corridor', 'lost_ruins', 'genesis_singularity'],
-        pityCurve: [0.25, 0.45, 0.70, 1.0],
+        pityCurve: [0.25, 0.45, 0.68, 0.90],
         enabled: true,
     },
 
@@ -234,7 +258,7 @@ export let V2_MATERIALS: MaterialDef[] = [
         dropLevels: [],
         sourceScenes: [],
         sourceAllCampaign: true,
-        pityCurve: [0.55, 0.85, 1.0],
+        pityCurve: [0.50, 0.72, 0.90],
         enabled: true,
     },
     {
@@ -245,7 +269,7 @@ export let V2_MATERIALS: MaterialDef[] = [
         description: '能折射高能星尘波段的精良晶质棱镜，产自指定常规关或由粗制晶矿簇合成。',
         dropLevels: [25, 75, 95, 135, 175],
         sourceScenes: ['cyber_city', 'star_fortress', 'luminous_nebula', 'pulsar_abyss', 'event_horizon'],
-        pityCurve: [0.35, 0.60, 0.85, 1.0],
+        pityCurve: [0.35, 0.55, 0.75, 0.90],
         enabled: true,
     },
     {
@@ -256,7 +280,7 @@ export let V2_MATERIALS: MaterialDef[] = [
         description: '结构完美的稀有晶格立方体，产自星域攻坚关或能源研究站合成。',
         dropLevels: [30, 80, 100, 140, 180],
         sourceScenes: ['cyber_city', 'star_fortress', 'luminous_nebula', 'pulsar_abyss', 'event_horizon'],
-        pityCurve: [0.25, 0.45, 0.70, 1.0],
+        pityCurve: [0.25, 0.45, 0.68, 0.90],
         enabled: true,
     },
 
@@ -270,7 +294,7 @@ export let V2_MATERIALS: MaterialDef[] = [
         dropLevels: [],
         sourceScenes: [],
         sourceAllCampaign: true,
-        pityCurve: [0.55, 0.85, 1.0],
+        pityCurve: [0.50, 0.72, 0.90],
         enabled: true,
     },
     {
@@ -281,7 +305,7 @@ export let V2_MATERIALS: MaterialDef[] = [
         description: '承载高速通讯与光路调制的核心模组，产自指定常规关或由基础电路板合成。',
         dropLevels: [35, 55, 115, 155, 195],
         sourceScenes: ['cyber_city', 'deep_lab', 'binary_corridor', 'lost_ruins', 'genesis_singularity'],
-        pityCurve: [0.35, 0.60, 0.85, 1.0],
+        pityCurve: [0.35, 0.55, 0.75, 0.90],
         enabled: true,
     },
     {
@@ -292,7 +316,7 @@ export let V2_MATERIALS: MaterialDef[] = [
         description: '驱动重排信标与顶级通讯阵列的稀有芯片，产自星域攻坚关或能源研究站合成。',
         dropLevels: [40, 60, 120, 160, 200],
         sourceScenes: ['cyber_city', 'deep_lab', 'binary_corridor', 'lost_ruins', 'genesis_singularity'],
-        pityCurve: [0.25, 0.45, 0.70, 1.0],
+        pityCurve: [0.25, 0.45, 0.68, 0.90],
         enabled: true,
     },
 
@@ -306,7 +330,7 @@ export let V2_MATERIALS: MaterialDef[] = [
         dropLevels: [],
         sourceScenes: [],
         sourceEndless: true,
-        pityCurve: [0.40, 0.70, 1.0],
+        pityCurve: [0.35, 0.62, 0.90],
         enabled: true,
     },
     {
@@ -318,7 +342,7 @@ export let V2_MATERIALS: MaterialDef[] = [
         dropLevels: [],
         sourceScenes: [],
         sourceEndless: true,
-        pityCurve: [0.40, 0.70, 1.0],
+        pityCurve: [0.35, 0.62, 0.90],
         enabled: true,
     },
     {
@@ -330,7 +354,7 @@ export let V2_MATERIALS: MaterialDef[] = [
         dropLevels: [],
         sourceScenes: [],
         sourceEndless: true,
-        pityCurve: [0.40, 0.70, 1.0],
+        pityCurve: [0.35, 0.62, 0.90],
         enabled: true,
     },
     {
@@ -342,7 +366,7 @@ export let V2_MATERIALS: MaterialDef[] = [
         dropLevels: [],
         sourceScenes: [],
         sourceEndless: true,
-        pityCurve: [0.40, 0.70, 1.0],
+        pityCurve: [0.35, 0.62, 0.90],
         enabled: true,
     },
 ];
@@ -358,11 +382,11 @@ export let V2_BUILDINGS: BuildingDef[] = [
         unlockDescription: '基地初始核心建筑',
         description: '提升能量上限，并离线自动生成备用能量包与基础晶核。',
         levels: [
-            { level: 1, upgradeCores: 0, upgradeMaterials: [], staminaMax: 30, coresPerHour: 15, coresStorageCap: 180, staminaPackIntervalSeconds: 4 * 3600, staminaPackStorageCap: 2 },
-            { level: 2, upgradeCores: 300, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_crystal_common', quantity: 2 }, { itemType: 'material', itemId: 'mat_energy_common', quantity: 2 }], staminaMax: 35, coresPerHour: 22, coresStorageCap: 264, staminaPackIntervalSeconds: 3.5 * 3600, staminaPackStorageCap: 2 },
-            { level: 3, upgradeCores: 750, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 2 }, { itemType: 'material', itemId: 'mat_mech_uncommon', quantity: 2 }], staminaMax: 40, coresPerHour: 30, coresStorageCap: 360, staminaPackIntervalSeconds: 3 * 3600, staminaPackStorageCap: 3 },
-            { level: 4, upgradeCores: 1500, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 3 }, { itemType: 'material', itemId: 'mat_crystal_uncommon', quantity: 3 }], staminaMax: 45, coresPerHour: 40, coresStorageCap: 480, staminaPackIntervalSeconds: 2.5 * 3600, staminaPackStorageCap: 3 },
-            { level: 5, upgradeCores: 2800, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_energy_rare', quantity: 2 }, { itemType: 'material', itemId: 'mat_crystal_rare', quantity: 2 }], staminaMax: 50, coresPerHour: 52, coresStorageCap: 624, staminaPackIntervalSeconds: 2 * 3600, staminaPackStorageCap: 4 },
+            { level: 1, upgradeCores: 0, upgradeMaterials: [], staminaMax: 30, coresPerHour: 15, coresStorageCap: 180, staminaPackIntervalSeconds: 0, staminaPackStorageCap: 0 },
+            { level: 2, upgradeCores: 300, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_crystal_common', quantity: 2 }, { itemType: 'material', itemId: 'mat_energy_common', quantity: 2 }], staminaMax: 35, coresPerHour: 22, coresStorageCap: 264, staminaPackIntervalSeconds: 0, staminaPackStorageCap: 0 },
+            { level: 3, upgradeCores: 750, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 2 }, { itemType: 'material', itemId: 'mat_mech_uncommon', quantity: 2 }], staminaMax: 40, coresPerHour: 30, coresStorageCap: 360, staminaPackIntervalSeconds: 12 * 3600, staminaPackStorageCap: 1 },
+            { level: 4, upgradeCores: 1500, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 3 }, { itemType: 'material', itemId: 'mat_crystal_uncommon', quantity: 3 }], staminaMax: 45, coresPerHour: 40, coresStorageCap: 480, staminaPackIntervalSeconds: 10 * 3600, staminaPackStorageCap: 1 },
+            { level: 5, upgradeCores: 2800, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_energy_rare', quantity: 2 }, { itemType: 'material', itemId: 'mat_crystal_rare', quantity: 2 }], staminaMax: 50, coresPerHour: 52, coresStorageCap: 624, staminaPackIntervalSeconds: 8 * 3600, staminaPackStorageCap: 2 },
         ],
     },
     {
@@ -451,7 +475,7 @@ export let V2_BOOSTERS: Record<BoosterId, BoosterDef> = {
 };
 
 export let V2_AD_RULES: Record<AdScene, AdRuleDef> = {
-    stamina_refill: { scene: 'stamina_refill', dailyLimit: 5, cooldownSeconds: 120, staminaAmount: 15, description: '观看激励视频恢复 15 点能量' },
+    stamina_refill: { scene: 'stamina_refill', dailyLimit: 3, cooldownSeconds: 180, staminaAmount: 10, description: '观看激励视频恢复 10 点能量' },
     prop_undo: { scene: 'prop_undo', dailyLimit: 5, cooldownSeconds: 30, propId: 'undo', description: '领取 1 个回溯道具' },
     prop_shuffle: { scene: 'prop_shuffle', dailyLimit: 5, cooldownSeconds: 30, propId: 'shuffle', description: '领取 1 个重排道具' },
     prop_extra_slot: { scene: 'prop_extra_slot', dailyLimit: 5, cooldownSeconds: 30, propId: 'extra_slot', description: '领取 1 个加槽道具' },
@@ -521,6 +545,61 @@ export function applyRemoteConfigSummary(summary: any): void {
     if (remoteRecipes && remoteRecipes.length > 0) {
         V2_CRAFT_RECIPES = remoteRecipes.filter((r: CraftRecipeDef) => r && r.id);
     }
+    if (typeof summary.maxDropChance === 'number' && summary.maxDropChance > 0 && summary.maxDropChance <= 1) {
+        MAX_DROP_CHANCE = summary.maxDropChance;
+    }
+    if (Array.isArray(summary.commonPoolPityCurve) && summary.commonPoolPityCurve.length > 0) {
+        COMMON_POOL_PITY_CURVE = summary.commonPoolPityCurve.slice();
+    }
+    if (summary.itemInventoryCaps && typeof summary.itemInventoryCaps === 'object') {
+        ITEM_INVENTORY_CAPS = { ...ITEM_INVENTORY_CAPS, ...summary.itemInventoryCaps };
+    }
+    if (summary.itemOverflowCores && typeof summary.itemOverflowCores === 'object') {
+        ITEM_OVERFLOW_CORES = { ...ITEM_OVERFLOW_CORES, ...summary.itemOverflowCores };
+    }
+}
+
+export function getItemInventoryCap(itemType: ItemType, itemId: string): number | null {
+    const cap = ITEM_INVENTORY_CAPS[`${itemType}:${itemId}`];
+    return typeof cap === 'number' && cap > 0 ? cap : null;
+}
+
+export function getItemOverflowCores(itemType: ItemType, itemId: string): number {
+    const v = ITEM_OVERFLOW_CORES[`${itemType}:${itemId}`];
+    return typeof v === 'number' && v > 0 ? v : 50;
+}
+
+export function getDropSignalHint(effectiveChance: number): {
+    levelLabel: string;
+    hintText: string;
+    colorHex: string;
+} {
+    if (effectiveChance >= 0.75) {
+        return {
+            levelLabel: '极强信号',
+            hintText: '探测信号极强 · 随时可能有所收获',
+            colorHex: '#FDE047',
+        };
+    }
+    if (effectiveChance >= 0.55) {
+        return {
+            levelLabel: '信号增强',
+            hintText: '探测信号增强 · 距离发现越来越近',
+            colorHex: '#6EE7B7',
+        };
+    }
+    if (effectiveChance >= 0.35) {
+        return {
+            levelLabel: '稳定信号',
+            hintText: '探测信号稳定 · 附近存在该材料踪迹',
+            colorHex: '#7DD3FC',
+        };
+    }
+    return {
+        levelLabel: '微弱信号',
+        hintText: '探测信号微弱 · 持续探索有望发现',
+        colorHex: '#94A3B8',
+    };
 }
 
 export function getRecipesByBuilding(buildingId: 'research_lab' | 'supply_workshop'): CraftRecipeDef[] {

@@ -26,14 +26,20 @@ const cloudCfg = require('../build-templates/wechatgame/cloudfunctions/xhqb-api/
 const {
     COMMON_POOL_PITY_CURVE,
     COMMON_POOL_PITY_KEY,
+    getDropSignalHint,
+    getItemInventoryCap,
     getLevelDropMaterials,
     getQualityColor,
     getQualityLabel,
+    ITEM_INVENTORY_CAPS,
+    MAX_DROP_CHANCE,
     SCENE_COMMON_BIAS,
+    V2_AD_RULES,
     V2_BOOSTERS,
     V2_BUILDINGS,
     V2_CRAFT_RECIPES,
     V2_MATERIALS,
+    V2_STAMINA_RULES,
 } = await import('../assets/scripts/data/V2Config.ts');
 const { MATERIAL_PIXEL_ARTS, getMaterialPixelArt } = await import('../assets/scripts/data/MaterialPixelArt.ts');
 const { LocalGameEngine } = await import('../assets/scripts/net/LocalGameEngine.ts');
@@ -181,7 +187,7 @@ describe('Material System V2.1 parity & pixel art', () => {
         const poolPity = stMid.data.state.dropPities.find((p) => p.level === 0 && p.materialId === 'pool_common');
         assert.equal(poolPity?.missCount, 2);
 
-        rngVal = 0.9999; // 1.0 pity guarantees common drop, and 0.9999 picks last common material
+        rngVal = 0.89; // Below 90% cap guarantees common drop, then 0.89 picks a common material
         const s3 = await engine.dispatch('battle/start', { mode: 'campaign', levelOrWave: 3, requestId: 'cp_hit_3' });
         const f3 = await engine.dispatch('battle/finish', { sessionId: s3.data.sessionId, result: 'won', stars: 3 });
         assert.equal(f3.data.materialsDropped.length, 1);
@@ -219,5 +225,111 @@ describe('Material System V2.1 parity & pixel art', () => {
         assert.equal(directClaim.ok, true);
         assert.equal(directClaim.data.output.itemId, 'mat_circuit_rare');
         assert.equal(directClaim.data.newQuantity, 1);
+    });
+
+    it('enforces V2.2 90% drop cap, scarce stamina packs, fuzzy hints, and item inventory caps with overflow conversion', async () => {
+        // Dual-end V2.2 constants parity
+        assert.equal(MAX_DROP_CHANCE, 0.9);
+        assert.equal(cloudCfg.MAX_DROP_CHANCE, 0.9);
+        assert.equal(V2_STAMINA_RULES.levelCost, 5);
+        assert.equal(cloudCfg.LEVEL_STAMINA_COST, 5);
+        assert.equal(V2_STAMINA_RULES.regenSeconds, 480);
+        assert.equal(cloudCfg.STAMINA_REGEN_SECONDS, 480);
+        assert.equal(V2_AD_RULES.stamina_refill.dailyLimit, 3);
+        assert.equal(V2_AD_RULES.stamina_refill.staminaAmount, 10);
+        assert.deepEqual(ITEM_INVENTORY_CAPS, cloudCfg.ITEM_INVENTORY_CAPS);
+        assert.equal(getItemInventoryCap('stamina_pack', 'stamina_pack_small'), 5);
+        assert.equal(getItemInventoryCap('prop', 'shuffle'), 5);
+
+        // No daily mission awards stamina packs
+        for (const dm of cloudCfg.DAILY_MISSION_POOL) {
+            const hasPack = (dm.rewardItems || []).some((it) => it.itemType === 'stamina_pack');
+            assert.equal(hasPack, false, `daily mission ${dm.id} must not award stamina_pack`);
+        }
+
+        // No material pity curve exceeds 0.90
+        for (const m of V2_MATERIALS) {
+            assert.ok(m.pityCurve.every((p) => p <= 0.9), `${m.id} pityCurve exceeds 0.90`);
+        }
+        assert.ok(COMMON_POOL_PITY_CURVE.every((p) => p <= 0.9));
+
+        // Fuzzy hint copy never contains exact guarantee wording
+        for (const v of [0.2, 0.4, 0.6, 0.9]) {
+            const h = getDropSignalHint(v);
+            assert.ok(!/必得|必出|%/.test(h.hintText + h.levelLabel), `fuzzy hint leaked exact wording: ${h.hintText}`);
+        }
+
+        // Inventory cap enforcement: ad blocked, workshop start checks queued count, mission converts overflow to cores, legacy over-cap kept
+        let nowMs = Date.parse('2026-12-30T06:00:00.000Z');
+        const store = new LocalSaveStore();
+        store.clear();
+        const engine = new LocalGameEngine({ store, nowFn: () => new Date(nowMs), rngFn: () => 0.95 });
+        await engine.dispatch('player/state');
+        const doc = engine.doc;
+
+        // Legacy over-cap stock is NOT deducted
+        doc.inventory['prop:shuffle'] = 8;
+        const stLegacy = await engine.dispatch('player/state');
+        const shuffleItem = stLegacy.data.state.inventory.find((i) => i.itemId === 'shuffle');
+        assert.equal(shuffleItem.quantity, 8);
+
+        // Ad reward blocked at cap
+        const adCap = await engine.dispatch('ad/reward', { adScene: 'prop_shuffle', requestId: 'ad_sh_cap' });
+        assert.equal(adCap.ok, false);
+        assert.equal(adCap.code, 'ITEM_CAP_REACHED');
+
+        // Workshop start blocks when owned + queued reaches cap (undo cap = 10; use Lv.2 for 2 queue slots)
+        doc.buildings.supply_workshop.level = 2;
+        doc.buildings.supply_workshop.status = 'idle';
+        doc.account.cores = 2000;
+        doc.inventory['material:mat_mech_common'] = 10;
+        doc.inventory['material:mat_circuit_common'] = 10;
+        doc.inventory['prop:undo'] = 9;
+        const u1 = await engine.dispatch('base/craft/start', { recipeId: 'craft_prop_undo', requestId: 'u_cap_1' });
+        assert.equal(u1.ok, true);
+        const u2 = await engine.dispatch('base/craft/start', { recipeId: 'craft_prop_undo', requestId: 'u_cap_2' });
+        assert.equal(u2.ok, false);
+        assert.equal(u2.code, 'ITEM_CAP_REACHED');
+
+        // Craft claim keeps item in queue if stock became full meanwhile
+        doc.inventory['prop:undo'] = 10;
+        nowMs += 400 * 1000;
+        const uClaim = await engine.dispatch('base/craft/claim', {
+            buildingId: 'supply_workshop',
+            entryId: u1.data.entry.id,
+            requestId: 'u_cap_claim',
+        });
+        assert.equal(uClaim.ok, false);
+        assert.equal(uClaim.code, 'ITEM_CAP_REACHED');
+        assert.equal(doc.buildings.supply_workshop.craftQueue.length, 1);
+
+        // Mission claim converts overflow stamina_pack_small (cap 5) into +120 cores
+        doc.inventory['stamina_pack:stamina_pack_small'] = 5;
+        doc.missions['permanent::con_build_research_lab'] = {
+            missionId: 'con_build_research_lab',
+            periodKey: 'permanent',
+            category: 'construction',
+            progress: 1,
+            target: 1,
+            status: 'claimable',
+        };
+        const coresBefore = doc.account.cores;
+        const mClaim = await engine.dispatch('mission/claim', {
+            missionId: 'con_build_research_lab',
+            periodKey: 'permanent',
+            requestId: 'm_ov_1',
+        });
+        assert.equal(mClaim.ok, true);
+        assert.equal(mClaim.data.overflowConvertedCores, 120);
+        assert.equal(mClaim.data.itemsGranted.length, 0);
+        assert.equal(doc.inventory['stamina_pack:stamina_pack_small'], 5);
+        assert.equal(doc.account.cores, coresBefore + 150 + 120);
+
+        // Energy core Lv.3 slowly yields 1 small pack after 12h
+        doc.buildings.energy_core.level = 3;
+        doc.buildings.energy_core.prodLastClaimAt = new Date(nowMs - 13 * 3600 * 1000).toISOString();
+        const stLv3 = await engine.dispatch('player/state');
+        const coreB = stLv3.data.state.buildings.find((b) => b.buildingId === 'energy_core');
+        assert.equal(coreB.pendingYield.pendingStaminaPacks, 1);
     });
 });

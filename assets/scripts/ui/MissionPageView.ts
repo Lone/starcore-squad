@@ -137,7 +137,7 @@ export class MissionPageView {
                 () => {
                     if (this.busy) return;
                     this.busy = true;
-                    void ApiClient.claimAllMissions().then(async (res) => {
+                    void ApiClient.claimAllMissions().then(async (res: any) => {
                         await gs.refreshFromServer();
                         this.callbacks.onStateChanged();
                         const parts: string[] = [];
@@ -145,7 +145,9 @@ export class MissionPageView {
                         for (const it of res.itemsGranted || []) {
                             parts.push(`${getItemDisplayName(it.itemType, it.itemId)}×${it.quantity}`);
                         }
-                        this.callbacks.onShowToast(`已领取 ${parts.join(' · ') || `${res.claimedCount} 项奖励`}`, 2.6);
+                        const ovCores = Number(res?.overflowConvertedCores) || 0;
+                        const ovTxt = ovCores > 0 ? `（满仓折算 +${ovCores} 晶核）` : '';
+                        this.callbacks.onShowToast(`已领取 ${parts.join(' · ') || `${res.claimedCount} 项奖励`}${ovTxt}`, 2.6);
                         this.rebuild();
                     }).catch((err: any) => {
                         this.callbacks.onShowToast(err instanceof ApiError ? err.message : '领取失败');
@@ -308,14 +310,16 @@ export class MissionPageView {
                     () => {
                         if (this.busy) return;
                         this.busy = true;
-                        void ApiClient.claimDailyBonus().then(async (res) => {
+                        void ApiClient.claimDailyBonus().then(async (res: any) => {
                             await gs.refreshFromServer();
                             this.callbacks.onStateChanged();
                             const parts = [`+${res.coresReward} 晶核`];
                             for (const it of res.itemsGranted || []) {
                                 parts.push(`${getItemDisplayName(it.itemType, it.itemId)}×${it.quantity}`);
                             }
-                            this.callbacks.onShowToast(`宝箱奖励：${parts.join(' · ')}`, 2.6);
+                            const ovCores = Number(res?.overflowConvertedCores) || 0;
+                            const ovTxt = ovCores > 0 ? `（满仓折算 +${ovCores} 晶核）` : '';
+                            this.callbacks.onShowToast(`宝箱奖励：${parts.join(' · ')}${ovTxt}`, 2.6);
                             this.rebuild();
                         }).catch((err: any) => {
                             this.callbacks.onShowToast(err instanceof ApiError ? err.message : '领取失败');
@@ -445,14 +449,16 @@ export class MissionPageView {
                     () => {
                         if (this.busy) return;
                         this.busy = true;
-                        void ApiClient.claimMission(m.missionId, m.periodKey).then(async (res) => {
+                        void ApiClient.claimMission(m.missionId, m.periodKey).then(async (res: any) => {
                             await gs.refreshFromServer();
                             this.callbacks.onStateChanged();
                             const parts = [`+${res.coresReward} 晶核`];
                             for (const it of res.itemsGranted || []) {
                                 parts.push(`${getItemDisplayName(it.itemType, it.itemId)}×${it.quantity}`);
                             }
-                            this.callbacks.onShowToast(`已领取 ${parts.join(' · ')}`, 2.4);
+                            const ovCores = Number(res?.overflowConvertedCores) || 0;
+                            const ovTxt = ovCores > 0 ? `（满仓折算 +${ovCores} 晶核）` : '';
+                            this.callbacks.onShowToast(`已领取 ${parts.join(' · ')}${ovTxt}`, 2.4);
                             this.rebuild();
                         }).catch((err: any) => {
                             this.callbacks.onShowToast(err instanceof ApiError ? err.message : '领取失败');

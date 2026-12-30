@@ -84,76 +84,70 @@ describe('xhqb-api cloud function engine', () => {
       );
     }
 
-    // 4. Level 4 costs 3 stamina, fail refunds 0 (remains 27), 18m regen restores to 30
+    // 4. Level 4 costs 5 stamina, fail refunds 0 (remains 25), 40m regen restores to 30
     const s4f = await dispatch('battle/start', { mode: 'campaign', levelOrWave: 4, requestId: 's4_fail' }, ctx());
-    assert.equal(s4f.data.staminaCost, 3);
-    assert.equal(s4f.data.remainingStamina, 27);
+    assert.equal(s4f.data.staminaCost, 5);
+    assert.equal(s4f.data.remainingStamina, 25);
     const f4f = await dispatch('battle/finish', { sessionId: s4f.data.sessionId, result: 'failed' }, ctx());
     assert.equal(f4f.data.result, 'failed');
     assert.equal(f4f.data.staminaRefunded, 0);
-    assert.equal(f4f.data.currentStamina, 27);
-    currentNow = new Date(currentNow.getTime() + 18 * 60 * 1000);
+    assert.equal(f4f.data.currentStamina, 25);
+    currentNow = new Date(currentNow.getTime() + 40 * 60 * 1000);
     const stRegen = await dispatch('player/state', {}, ctx());
     assert.equal(stRegen.data.state.account.stamina, 30);
 
     // 4b. Abandoned exit also refunds 0 stamina
     const s4a = await dispatch('battle/start', { mode: 'campaign', levelOrWave: 4, requestId: 's4_abandon' }, ctx());
-    assert.equal(s4a.data.staminaCost, 3);
-    assert.equal(s4a.data.remainingStamina, 27);
+    assert.equal(s4a.data.staminaCost, 5);
+    assert.equal(s4a.data.remainingStamina, 25);
     const f4a = await dispatch('battle/finish', { sessionId: s4a.data.sessionId, result: 'abandoned' }, ctx());
     assert.equal(f4a.data.result, 'abandoned');
     assert.equal(f4a.data.staminaRefunded, 0);
-    assert.equal(f4a.data.currentStamina, 27);
-    currentNow = new Date(currentNow.getTime() + 18 * 60 * 1000);
+    assert.equal(f4a.data.currentStamina, 25);
+    currentNow = new Date(currentNow.getTime() + 40 * 60 * 1000);
     await dispatch('player/state', {}, ctx());
 
-    // 5. Repeat clear on cleared level 1 costs 3 stamina, increments seedOffset, and gives 0 firstClearBonus
+    // 5. Repeat clear on cleared level 1 costs 5 stamina, increments seedOffset, and gives 0 firstClearBonus
     const rep = await dispatch('battle/start', { mode: 'campaign', levelOrWave: 1, requestId: 'lv1_rep' }, ctx());
-    assert.equal(rep.data.staminaCost, 3);
-    assert.equal(rep.data.remainingStamina, 27);
+    assert.equal(rep.data.staminaCost, 5);
+    assert.equal(rep.data.remainingStamina, 25);
     assert.equal(rep.data.seedOffset, 1);
     const repF = await dispatch('battle/finish', { sessionId: rep.data.sessionId, result: 'won', stars: 2 }, ctx());
     assert.equal(repF.data.isFirstClear, false);
     assert.equal(repF.data.firstClearBonus, 0);
 
-    // 6. Global PRD progressive pity on level 5 (pool_common: [0.55, 0.85, 1.0] + mat_mech_uncommon: [0.35, 0.6, 0.85, 1.0])
+    // 6. V2.2 capped 90% progressive drop chance (never hits 1.0 even after misses!)
     const s4w = await dispatch('battle/start', { mode: 'campaign', levelOrWave: 4, requestId: 's4_win' }, ctx());
     await dispatch('battle/finish', { sessionId: s4w.data.sessionId, result: 'won', stars: 3 }, ctx());
 
-    nextRoll = 0.99;
+    nextRoll = 0.95; // Above 90% cap -> MUST still miss even at top pity tier
     const s5a = await dispatch('battle/start', { mode: 'campaign', levelOrWave: 5, requestId: 's5a_req' }, ctx());
     const f5a = await dispatch('battle/finish', { sessionId: s5a.data.sessionId, result: 'won', stars: 3 }, ctx());
     assert.equal(f5a.data.materialsDropped.length, 0);
     const poolA = f5a.data.pityUpdates.find((u) => u.materialId === 'pool_common');
     const mechA = f5a.data.pityUpdates.find((u) => u.materialId === 'mat_mech_uncommon');
     assert.equal(poolA.missCount, 1);
-    assert.equal(poolA.nextChance, 0.85);
+    assert.equal(poolA.nextChance, 0.72);
     assert.equal(mechA.missCount, 1);
-    assert.equal(mechA.nextChance, 0.6);
+    assert.equal(mechA.nextChance, 0.55);
 
     const s5b = await dispatch('battle/start', { mode: 'campaign', levelOrWave: 5, requestId: 's5b_req' }, ctx());
     const f5b = await dispatch('battle/finish', { sessionId: s5b.data.sessionId, result: 'won', stars: 3 }, ctx());
-    const poolB = f5b.data.pityUpdates.find((u) => u.materialId === 'pool_common');
-    const mechB = f5b.data.pityUpdates.find((u) => u.materialId === 'mat_mech_uncommon');
-    assert.equal(poolB.missCount, 2);
-    assert.equal(poolB.nextChance, 1.0);
-    assert.equal(mechB.missCount, 2);
-    assert.equal(mechB.nextChance, 0.85);
+    assert.equal(f5b.data.pityUpdates.find((u) => u.materialId === 'pool_common').nextChance, 0.9);
+    assert.equal(f5b.data.pityUpdates.find((u) => u.materialId === 'mat_mech_uncommon').nextChance, 0.75);
 
-    nextRoll = 0.9999;
     const s5c = await dispatch('battle/start', { mode: 'campaign', levelOrWave: 5, requestId: 's5c_req' }, ctx());
     const f5c = await dispatch('battle/finish', { sessionId: s5c.data.sessionId, result: 'won', stars: 3 }, ctx());
-    assert.equal(f5c.data.materialsDropped.length, 1);
-    assert.equal(f5c.data.pityUpdates.find((u) => u.materialId === 'pool_common').missCount, 0);
-    assert.equal(f5c.data.pityUpdates.find((u) => u.materialId === 'mat_mech_uncommon').missCount, 3);
-    assert.equal(f5c.data.pityUpdates.find((u) => u.materialId === 'mat_mech_uncommon').nextChance, 1.0);
+    assert.equal(f5c.data.materialsDropped.length, 0, '0.95 roll must still miss at 90% cap');
+    assert.equal(f5c.data.pityUpdates.find((u) => u.materialId === 'mat_mech_uncommon').nextChance, 0.9);
 
+    nextRoll = 0.89; // Below 90% cap -> hits!
     const s5d = await dispatch('battle/start', { mode: 'campaign', levelOrWave: 5, requestId: 's5d_req' }, ctx());
     const f5d = await dispatch('battle/finish', { sessionId: s5d.data.sessionId, result: 'won', stars: 3 }, ctx());
-    assert.equal(f5d.data.materialsDropped[0].materialId, 'mat_mech_uncommon');
+    assert.ok(f5d.data.materialsDropped.some((d) => d.materialId === 'mat_mech_uncommon'));
     assert.equal(f5d.data.pityUpdates.find((u) => u.materialId === 'mat_mech_uncommon').missCount, 0);
 
-    // 7. Building upgrade + 20h offline yield cap (12h -> 180 cores, 2 stamina_pack_small) + use pack
+    // 7. Building upgrade + 20h offline yield cap (Lv.1 energy_core: 180 cores, 0 packs!) + Lv.3 slow pack regen
     const pUp = store._players.get('wx_test_openid_1');
     pUp.inventory['material:mat_crystal_common'] = Math.max(pUp.inventory['material:mat_crystal_common'] || 0, 2);
     const upg = await dispatch('base/building/upgrade', { buildingId: 'research_lab', requestId: 'upg_lab1' }, ctx());
@@ -162,11 +156,12 @@ describe('xhqb-api cloud function engine', () => {
     const claim = await dispatch('base/building/claim', { buildingId: 'energy_core', requestId: 'claim_core1' }, ctx());
     assert.equal(claim.data.wasCapped, true);
     assert.equal(claim.data.claimedCores, 180);
-    assert.equal(claim.data.claimedStaminaPacks, 2);
+    assert.equal(claim.data.claimedStaminaPacks, 0);
 
+    store._players.get('wx_test_openid_1').inventory['stamina_pack:stamina_pack_small'] = 1;
     const usePack = await dispatch('item/use', { itemId: 'stamina_pack_small', quantity: 1, requestId: 'use_p1' }, ctx());
     assert.equal(usePack.data.staminaGained, 10);
-    assert.equal(usePack.data.remainingQuantity, 1);
+    assert.equal(usePack.data.remainingQuantity, 0);
 
     // 8. Crafting + workshop daily limit (V2.1 craft_prop_undo requires mat_mech_common + mat_circuit_common, dailyLimit = 3)
     const pDoc = store._players.get('wx_test_openid_1');
@@ -347,7 +342,7 @@ describe('xhqb-api cloud function engine', () => {
     // Clear node 0 and verify duplicate entry guard
     const node0 = grp1.stages[0];
     const s0 = await dispatch('battle/start', { mode: 'endless', levelOrWave: 1, endlessNodeId: node0.nodeId, requestId: 'ce_s0' }, ctx());
-    assert.equal(s0.data.staminaCost, 3);
+    assert.equal(s0.data.staminaCost, 5);
     const f0 = await dispatch('battle/finish', { sessionId: s0.data.sessionId, result: 'won' }, ctx());
     assert.ok(f0.data.materialsDropped.length >= 1);
     assert.equal(store._players.get('wx_endless_user').account.endlessBestWave, 1);

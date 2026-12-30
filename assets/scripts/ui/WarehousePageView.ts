@@ -14,8 +14,12 @@ import { GameState, InventoryPropKey } from '../core/GameState';
 import { getSceneById, SceneId } from '../data/GameTypes';
 import {
     COMMON_POOL_PITY_CURVE,
+    getAdRule,
+    getDropSignalHint,
+    getItemInventoryCap,
     getQualityColor,
     getQualityLabel,
+    MAX_DROP_CHANCE,
     normalizeQuality,
     V2_BOOSTERS,
     V2_MATERIALS,
@@ -293,8 +297,8 @@ export class WarehousePageView {
         const missCount = isCommonPool ? gs.getCommonPoolPity() : gs.getMaterialPity(mat.id);
         const activeCurve = isCommonPool ? COMMON_POOL_PITY_CURVE : mat.pityCurve;
         const curveIdx = Math.min(activeCurve.length - 1, missCount);
-        const nextChancePct = Math.round((activeCurve[curveIdx] ?? 1) * 100);
-        const guaranteedIn = Math.max(1, activeCurve.length - missCount);
+        const effChance = Math.min(MAX_DROP_CHANCE, activeCurve[curveIdx] ?? 0.35);
+        const signal = getDropSignalHint(effChance);
         const qCol = getQualityColor(mat.quality);
 
         const detail = createUINode('WhMatDetail', this.root, 668, detailH);
@@ -324,16 +328,14 @@ export class WarehousePageView {
         dSrc.node.setPosition(-80, -32);
 
         const pityText = isEndlessMat
-            ? `裂隙全局保底：连空 ${missCount} 次 · 至少 ${nextChancePct}%（${guaranteedIn} 次内必出）`
-            : isCommonPool
-                ? `普通底池全局保底：连空 ${missCount} 次 · 下把 ${nextChancePct}%（${guaranteedIn} 把内必出）`
-                : `材料全局保底：连空 ${missCount} 次 · 下把 ${nextChancePct}%（${guaranteedIn} 把内必出）`;
+            ? `裂隙探测：${signal.hintText}`
+            : `探测状态：${signal.hintText}`;
         const dPity = createLabel(
             'DetailPity',
             detail,
             pityText,
             15,
-            '#6EE7B7',
+            signal.colorHex,
             true,
             464,
             42,
@@ -427,11 +429,13 @@ export class WarehousePageView {
         for (const pid of packIds) {
             const def = V2_STAMINA_PACKS[pid];
             const cnt = gs.getStaminaPackCount(pid);
+            const cap = getItemInventoryCap('stamina_pack', pid);
+            const capTxt = cap !== null ? `${cnt}/${cap}${cnt >= cap ? ' · 已满' : ''}` : `${cnt}`;
             const card = createUINode(`WhPack_${pid}`, content, cardW, 130);
             card.setPosition(0, yCursor - 65);
             drawRoundRect(card, cardW, 130, 16, '#101E42F0', cnt > 0 ? '#34D399' : Colors.cardBorder, 1.8);
 
-            const tLbl = createLabel(`PT_${pid}`, card, `${def.name}（持有 ${cnt}）`, 22, Colors.textMain, true, 434, 32);
+            const tLbl = createLabel(`PT_${pid}`, card, `${def.name}（持有 ${capTxt}）`, 22, Colors.textMain, true, 434, 32);
             tLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
             tLbl.node.setPosition(-96, 24);
             const dLbl = createLabel(`PD_${pid}`, card, def.description, 18, Colors.textSub, false, 436, 44, true);
@@ -469,21 +473,22 @@ export class WarehousePageView {
             yCursor -= 126;
         }
 
-        // 3) 激励视频恢复 +15 能量
+        // 3) 激励视频恢复能量（动态读取配置）
         const quota = gs.checkAdQuota('stamina_refill');
+        const adStamAmt = getAdRule('stamina_refill')?.staminaAmount ?? 10;
         const adCard = createUINode('WhAdStamina', content, cardW, 130);
         adCard.setPosition(0, yCursor - 65);
         drawRoundRect(adCard, cardW, 130, 16, '#1B2550F2', '#F59E0B', 2);
         const at = createLabel('AdStamT', adCard, `紧急能量补给（今日余 ${quota.remaining}/${quota.dailyLimit}）`, 22, '#FDE047', true, 434, 32);
         at.horizontalAlign = Label.HorizontalAlign.LEFT;
         at.node.setPosition(-96, 24);
-        const ad = createLabel('AdStamD', adCard, '完整观看激励视频后立即恢复 15 点能量。', 18, Colors.textSub, false, 436, 44, true);
+        const ad = createLabel('AdStamD', adCard, `完整观看激励视频后立即恢复 ${adStamAmt} 点能量。`, 18, Colors.textSub, false, 436, 44, true);
         ad.horizontalAlign = Label.HorizontalAlign.LEFT;
         ad.node.setPosition(-94, -20);
         createButton(
             'WhAdStamBtn',
             adCard,
-            `${AdService.getActionTag()} +15`,
+            `${AdService.getActionTag()} +${adStamAmt}`,
             156,
             60,
             Colors.primary,
@@ -504,7 +509,7 @@ export class WarehousePageView {
                         }).then(async (res) => {
                             await gs.refreshFromServer();
                             this.callbacks.onStateChanged();
-                            this.callbacks.onShowToast(`能量已恢复 +${res.grant?.staminaGained ?? 15}`);
+                            this.callbacks.onShowToast(`能量已恢复 +${res.grant?.staminaGained ?? adStamAmt}`);
                             this.rebuild();
                         }).catch((err: any) => {
                             this.callbacks.onShowToast(err instanceof ApiError ? err.message : '领取失败');
@@ -525,10 +530,12 @@ export class WarehousePageView {
         for (const bid of boosterIds) {
             const def = V2_BOOSTERS[bid];
             const cnt = gs.getBoosterCount(bid);
+            const cap = getItemInventoryCap('booster', bid);
+            const capTxt = cap !== null ? `${cnt}/${cap}${cnt >= cap ? ' · 已满' : ''}` : `${cnt}`;
             const card = createUINode(`WhBooster_${bid}`, content, cardW, 118);
             card.setPosition(0, yCursor - 59);
             drawRoundRect(card, cardW, 118, 16, '#0E1C3DED', '#38BDF8', 1.4);
-            const bt = createLabel(`BT_${bid}`, card, `${def.name}（持有 ${cnt}）`, 22, '#7DD3FC', true, 600, 30);
+            const bt = createLabel(`BT_${bid}`, card, `${def.name}（持有 ${capTxt}）`, 22, '#7DD3FC', true, 600, 30);
             bt.horizontalAlign = Label.HorizontalAlign.LEFT;
             bt.node.setPosition(-10, 22);
             const bd = createLabel(`BD_${bid}`, card, def.description, 17, Colors.textSub, false, 610, 48, true);
@@ -579,12 +586,15 @@ export class WarehousePageView {
         let yCursor = -12;
         for (const d of propDefs) {
             const cnt = gs.getPropCount(d.key);
+            const cap = getItemInventoryCap('prop', d.key);
+            const isFull = cap !== null && cnt >= cap;
+            const capTxt = cap !== null ? `${cnt}/${cap}${isFull ? '已满' : ''}` : `${cnt}`;
             const quota = gs.checkAdQuota(d.adScene);
             const card = createUINode(`WhProp_${d.key}`, content, cardW, 134);
             card.setPosition(0, yCursor - 67);
             drawRoundRect(card, cardW, 134, 16, '#101E42F0', d.color, 1.8);
 
-            const pt = createLabel(`PTitle_${d.key}`, card, `${d.title}（持有 ${cnt} · 余 ${quota.remaining}/${quota.dailyLimit}）`, 21, d.color, true, 444, 30);
+            const pt = createLabel(`PTitle_${d.key}`, card, `${d.title}（${capTxt} · 余 ${quota.remaining}/${quota.dailyLimit}）`, 20, d.color, true, 444, 30);
             pt.horizontalAlign = Label.HorizontalAlign.LEFT;
             pt.node.setPosition(-92, 24);
 
@@ -595,13 +605,17 @@ export class WarehousePageView {
             createButton(
                 `WhClaim_${d.key}`,
                 card,
-                `${AdService.getActionTag()} +1`,
+                isFull ? '库存已满' : `${AdService.getActionTag()} +1`,
                 152,
                 60,
-                Colors.primary,
-                Colors.textMain,
-                21,
+                isFull ? Colors.slotEmpty : Colors.primary,
+                isFull ? Colors.textSub : Colors.textMain,
+                20,
                 () => {
+                    if (isFull) {
+                        this.callbacks.onShowToast(`【${d.title}】已达持有上限（${cap}），请先使用`);
+                        return;
+                    }
                     const q = gs.checkAdQuota(d.adScene);
                     if (!q.ok) {
                         this.callbacks.onShowToast(q.message || '今日领取次数已用完');
@@ -629,8 +643,8 @@ export class WarehousePageView {
                         }
                     );
                 },
-                '#FFD08A',
-                'btn_primary'
+                isFull ? Colors.cardBorder : '#FFD08A',
+                isFull ? 'btn_disabled' : 'btn_primary'
             ).node.setPosition(232, 0);
 
             yCursor -= 146;
@@ -640,6 +654,9 @@ export class WarehousePageView {
         {
             const ocDef = V2_BOOSTERS.booster_overclock;
             const ocCnt = gs.getBoosterCount('booster_overclock');
+            const ocCap = getItemInventoryCap('booster', 'booster_overclock');
+            const ocFull = ocCap !== null && ocCnt >= ocCap;
+            const ocCapTxt = ocCap !== null ? `${ocCnt}/${ocCap}${ocFull ? '已满' : ''}` : `${ocCnt}`;
             const ocQuota = gs.checkAdQuota('booster_overclock');
             const ocCard = createUINode('WhProp_booster_overclock', content, cardW, 134);
             ocCard.setPosition(0, yCursor - 67);
@@ -648,8 +665,8 @@ export class WarehousePageView {
             const ot = createLabel(
                 'PTitle_booster_overclock',
                 ocCard,
-                `${ocDef.name}（持有 ${ocCnt} · 余 ${ocQuota.remaining}/${ocQuota.dailyLimit}）`,
-                21,
+                `${ocDef.name}（${ocCapTxt} · 余 ${ocQuota.remaining}/${ocQuota.dailyLimit}）`,
+                20,
                 '#FDE047',
                 true,
                 444,
@@ -675,13 +692,17 @@ export class WarehousePageView {
             createButton(
                 'WhClaim_booster_overclock',
                 ocCard,
-                `${AdService.getActionTag()} +1`,
+                ocFull ? '库存已满' : `${AdService.getActionTag()} +1`,
                 152,
                 60,
-                Colors.primary,
-                Colors.textMain,
-                21,
+                ocFull ? Colors.slotEmpty : Colors.primary,
+                ocFull ? Colors.textSub : Colors.textMain,
+                20,
                 () => {
+                    if (ocFull) {
+                        this.callbacks.onShowToast(`【${ocDef.name}】已达持有上限（${ocCap}），请先使用`);
+                        return;
+                    }
                     const q = gs.checkAdQuota('booster_overclock');
                     if (!q.ok) {
                         this.callbacks.onShowToast(q.message || '今日领取次数已用完');
@@ -709,8 +730,8 @@ export class WarehousePageView {
                         }
                     );
                 },
-                '#FFD08A',
-                'btn_primary'
+                ocFull ? Colors.cardBorder : '#FFD08A',
+                ocFull ? 'btn_disabled' : 'btn_primary'
             ).node.setPosition(232, 0);
 
             yCursor -= 146;

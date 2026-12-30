@@ -38,8 +38,11 @@ import { ApiClient, ApiError } from '../net/ApiClient';
 import { ServerClock } from '../net/ServerClock';
 import {
     applyRemoteConfigSummary,
+    getAdRule,
     getBuildingDef,
+    getDropSignalHint,
     getItemDisplayName,
+    getItemInventoryCap,
     getLevelDropMaterials,
     getMaterialDef,
     getQualityColor,
@@ -2216,12 +2219,13 @@ export class GameController extends Component {
         if (stage.iceRatio > 0) mechParts.push(`冰封 ${Math.round(stage.iceRatio * 100)}%`);
         if (stage.linkedPairs > 0) mechParts.push(`连体 ${stage.linkedPairs} 对`);
 
+        const lowSlotDanger = stage.initialSlots <= 3;
         const specLb = createLabel(
             'EndlessSpecTxt',
             panel,
-            `棋盘规格：${stage.gridSize}×${stage.gridSize} · 初始 ${stage.initialSlots} 槽\n机关词缀：${mechParts.join(' / ') || '无'}\n通关奖励：+${stage.rewardCores} 晶核（无复活+15）`,
+            `棋盘规格：${stage.gridSize}×${stage.gridSize} · 初始 ${stage.initialSlots} 槽${lowSlotDanger ? '（大幅面低槽高危）' : ''}\n机关词缀：${mechParts.join(' / ') || '无'}\n通关奖励：+${stage.rewardCores} 晶核（无复活+15）`,
             18,
-            '#E2E8F0',
+            lowSlotDanger ? '#FDA4AF' : '#E2E8F0',
             false,
             344,
             106,
@@ -2233,7 +2237,7 @@ export class GameController extends Component {
 
         // 掉落列表标题
         const listTopY = panelH / 2 - 228;
-        const dtLb = createLabel('EndlessDropTitle', panel, '可能掉落（含实时保底概率）', 20, '#FDE047', true, 520, 30);
+        const dtLb = createLabel('EndlessDropTitle', panel, '可能掉落（裂隙探测信号）', 20, '#FDE047', true, 520, 30);
         dtLb.horizontalAlign = Label.HorizontalAlign.LEFT;
         dtLb.node.setPosition(0, listTopY);
 
@@ -2269,19 +2273,19 @@ export class GameController extends Component {
                 createLabel('DTxt', tb, '任务', 13, '#FEF08A', true, 50, 20);
             }
 
-            const chancePct = Math.round(d.effectiveChance * 100);
+            const sig = getDropSignalHint(d.effectiveChance);
             const pl = createLabel(
                 'DProb',
                 card,
-                `${chancePct}%（${d.guaranteedIn}次必出）`,
+                sig.levelLabel,
                 15,
-                '#6EE7B7',
+                sig.colorHex,
                 true,
-                148,
+                128,
                 28
             );
             pl.horizontalAlign = Label.HorizontalAlign.RIGHT;
-            pl.node.setPosition(174, 0);
+            pl.node.setPosition(180, 0);
             rowY -= 66;
         }
 
@@ -2304,7 +2308,7 @@ export class GameController extends Component {
             createButton(
                 'EndlessStartBtn',
                 panel,
-                '开始挑战（消耗 3 能量）',
+                `开始挑战（消耗 ${V2_STAMINA_RULES.levelCost} 能量）`,
                 360,
                 68,
                 Colors.primary,
@@ -4374,6 +4378,8 @@ export class GameController extends Component {
 
         const smallCnt = gs.getStaminaPackCount('stamina_pack_small');
         const medCnt = gs.getStaminaPackCount('stamina_pack_medium');
+        const smallCap = getItemInventoryCap('stamina_pack', 'stamina_pack_small');
+        const medCap = getItemInventoryCap('stamina_pack', 'stamina_pack_medium');
 
         const usePack = (itemId: StaminaPackId, label: string) => {
             void ApiClient.useItem(itemId, 1).then(async (res) => {
@@ -4389,7 +4395,7 @@ export class GameController extends Component {
         createButton(
             'UseSmallPackBtn',
             panel,
-            `小型能量包 +10（库存 ${smallCnt}）`,
+            `小型能量包 +10（库存 ${smallCnt}${smallCap !== null ? `/${smallCap}` : ''}）`,
             390,
             62,
             smallCnt > 0 ? Colors.success : Colors.slotEmpty,
@@ -4397,7 +4403,7 @@ export class GameController extends Component {
             20,
             () => {
                 if (smallCnt <= 0) {
-                    this.showToast('暂无库存，可通过中央能源核心离线产出领取');
+                    this.showToast('暂无库存，可通过每日全清宝箱或 3 级能源核心获取');
                     return;
                 }
                 usePack('stamina_pack_small', '小型能量包');
@@ -4409,7 +4415,7 @@ export class GameController extends Component {
         createButton(
             'UseMedPackBtn',
             panel,
-            `中型能量包 +20（库存 ${medCnt}）`,
+            `中型能量包 +20（库存 ${medCnt}${medCap !== null ? `/${medCap}` : ''}）`,
             390,
             62,
             medCnt > 0 ? Colors.secondary : Colors.slotEmpty,
@@ -4417,7 +4423,7 @@ export class GameController extends Component {
             20,
             () => {
                 if (medCnt <= 0) {
-                    this.showToast('暂无库存，可通过任务委托领取');
+                    this.showToast('暂无库存，可通过高阶每日宝箱或能源核心满级里程碑获取');
                     return;
                 }
                 usePack('stamina_pack_medium', '中型能量包');
@@ -4427,10 +4433,11 @@ export class GameController extends Component {
         ).node.setPosition(0, -18);
 
         const stamQuota = gs.checkAdQuota('stamina_refill');
+        const adStamAmt = getAdRule('stamina_refill')?.staminaAmount ?? 10;
         createButton(
             'AdRefillStaminaBtn',
             panel,
-            `${AdService.getActionTag()}恢复 +15 能量（余 ${stamQuota.remaining}/${stamQuota.dailyLimit}）`,
+            `${AdService.getActionTag()}恢复 +${adStamAmt} 能量（余 ${stamQuota.remaining}/${stamQuota.dailyLimit}）`,
             390,
             68,
             Colors.primary,
@@ -4451,7 +4458,7 @@ export class GameController extends Component {
                         }).then(async (res) => {
                             await gs.refreshFromServer();
                             this.refreshHomeHUD();
-                            this.showToast(`能量已恢复 +${res.grant?.staminaGained ?? 15}`);
+                            this.showToast(`能量已恢复 +${res.grant?.staminaGained ?? adStamAmt}`);
                             this.showStaminaRefillModal();
                         }).catch((err: any) => {
                             this.showToast(err instanceof ApiError ? err.message : '领取失败');
@@ -5507,7 +5514,8 @@ export class GameController extends Component {
             lines.push(`掉落材料：${drops.map((d) => `${d.name}×${d.quantity}`).join('、')}`);
         } else if (pityUpdates.length > 0) {
             const p = pityUpdates.find((it) => it.materialId && it.materialId !== 'pool_common') || pityUpdates[0];
-            lines.push(`探测度提升：${p.name} 下次掉率 ${Math.round(p.nextChance * 100)}%（再探 ${p.guaranteedIn} 次必得）`);
+            const sig = getDropSignalHint(p.nextChance);
+            lines.push(`探测进度：${p.name} · ${sig.hintText}`);
         }
         if (!prevEndlessUnlocked && gs.isEndlessUnlocked()) {
             lines.push('已解锁【无尽裂隙】高难模式！');

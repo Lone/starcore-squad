@@ -74,10 +74,10 @@ describe('LocalGameEngine standalone lifecycle', () => {
         assert.equal(l1Win.data.materialsDropped.length, 0);
         assert.equal(l1Win.data.pityUpdates[0].missCount, 1);
 
-        // Replay level 1 costs 3 stamina, idempotent requestId returns same session
+        // Replay level 1 costs 5 stamina (V2.2), idempotent requestId returns same session
         const l1Replay = await engine.dispatch('battle/start', { mode: 'campaign', levelOrWave: 1, requestId: 'req_l1_r1' });
-        assert.equal(l1Replay.data.staminaCost, 3);
-        assert.equal(l1Replay.data.remainingStamina, 27);
+        assert.equal(l1Replay.data.staminaCost, 5);
+        assert.equal(l1Replay.data.remainingStamina, 25);
         const l1ReplayDup = await engine.dispatch('battle/start', { mode: 'campaign', levelOrWave: 1, requestId: 'req_l1_r1' });
         assert.equal(l1ReplayDup.data.replayed, true);
         assert.equal(l1ReplayDup.data.sessionId, l1Replay.data.sessionId);
@@ -102,20 +102,21 @@ describe('LocalGameEngine standalone lifecycle', () => {
         assert.equal(claimCon3.data.coresReward, 120);
         assert.equal(claimCon3.data.itemsGranted[0].itemId, 'mat_crystal_common');
 
-        // 4. Advance clock 24h -> test 12h offline yield cap & stamina natural regen
+        // 4. Advance clock 24h -> Lv.1 energy_core produces 180 cores capped at 12h and 0 stamina packs (Lv.3 unlocks slow pack regen)
         nowMs += 24 * 3600 * 1000;
         const claimProd = await engine.dispatch('base/building/claim', { buildingId: 'energy_core', requestId: 'clm_prod_1' });
         assert.equal(claimProd.ok, true);
         assert.equal(claimProd.data.wasCapped, true);
         assert.equal(claimProd.data.claimedCores, 180);
-        assert.equal(claimProd.data.claimedStaminaPacks, 2);
+        assert.equal(claimProd.data.claimedStaminaPacks, 0);
 
         // Nothing to claim immediately afterwards
         const claimProdAgain = await engine.dispatch('base/building/claim', { buildingId: 'energy_core', requestId: 'clm_prod_2' });
         assert.equal(claimProdAgain.ok, false);
         assert.equal(claimProdAgain.code, 'NOTHING_TO_CLAIM');
 
-        // Use stamina pack
+        // Use stamina pack granted by upgrading/mission later: seed 1 small pack to verify item/use
+        engine.doc.inventory['stamina_pack:stamina_pack_small'] = 1;
         const usePack = await engine.dispatch('item/use', { itemId: 'stamina_pack_small', quantity: 1, requestId: 'use_p1' });
         assert.equal(usePack.ok, true);
         assert.equal(usePack.data.staminaGained, 10);
@@ -244,7 +245,7 @@ describe('LocalGameEngine standalone lifecycle', () => {
         const node0 = grp1.stages[0];
         const s0 = await engine.dispatch('battle/start', { mode: 'endless', levelOrWave: 1, endlessNodeId: node0.nodeId, requestId: 'e_s0' });
         assert.equal(s0.ok, true);
-        assert.equal(s0.data.staminaCost, 3);
+        assert.equal(s0.data.staminaCost, 5);
         const f0 = await engine.dispatch('battle/finish', { sessionId: s0.data.sessionId, result: 'won' });
         assert.equal(f0.ok, true);
         assert.ok(f0.data.materialsDropped.length >= 1);

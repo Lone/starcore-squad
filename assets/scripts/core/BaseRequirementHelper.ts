@@ -3,6 +3,7 @@ import type { SceneId } from '../data/GameTypes';
 import {
     getBuildingDef,
     getItemDisplayName,
+    getItemInventoryCap,
     getMaterialDef,
     V2_CRAFT_RECIPES,
 } from '../data/V2Config';
@@ -47,6 +48,8 @@ export interface BaseRequirementSnapshot {
     pendingEnergyCores: number;
     claimableMissionCount: number;
     getMaterialCount: (materialId: string) => number;
+    getItemCount?: (itemType: 'material' | 'prop' | 'booster' | 'stamina_pack', itemId: string) => number;
+    getQueuedItemCount?: (itemType: 'material' | 'prop' | 'booster' | 'stamina_pack', itemId: string) => number;
     isSceneUnlocked: (sceneId: SceneId) => boolean;
     isLevelUnlocked: (level: number) => boolean;
     getBuildingLevel: (buildingId: string) => number;
@@ -339,6 +342,22 @@ export function evaluateCraftStart(
                         : undefined,
                 });
             }
+        }
+    }
+
+    const outCap = getItemInventoryCap(recipe.output.itemType, recipe.output.itemId);
+    if (outCap !== null && snapshot.getItemCount) {
+        const ownedOut = snapshot.getItemCount(recipe.output.itemType, recipe.output.itemId);
+        const queuedOut = snapshot.getQueuedItemCount?.(recipe.output.itemType, recipe.output.itemId) ?? 0;
+        if (ownedOut + queuedOut + recipe.output.quantity > outCap) {
+            items.push({
+                key: 'item_cap',
+                title: '库存上限',
+                detail: queuedOut > 0
+                    ? `持有 ${ownedOut} + 队列 ${queuedOut} / 上限 ${outCap}，请先使用后再制造`
+                    : `已达持有上限（${ownedOut}/${outCap}），请先在关卡中使用后再制造`,
+                met: false,
+            });
         }
     }
 

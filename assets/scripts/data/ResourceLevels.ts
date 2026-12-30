@@ -115,7 +115,7 @@ function getCampaignTune(levelNumber: number): StageTune {
     const wave = lv === 1 ? -0.05 : waveTable[pos];
     const isBoss = pos === 10;
 
-    const gridSize = lv <= 25 ? 12 : lv <= 75 ? 14 : lv <= 140 ? 16 : 18;
+    const gridSize = lv <= 5 ? 12 : lv <= 12 ? 14 : lv <= 45 ? 16 : 18;
     const initialSlots = gridSize < 16 ? 3 : gridSize === 16 ? 4 : 5;
 
     const baseMinCap = Math.round(5 + 2 * t + (isBoss ? -1 : 0));
@@ -127,10 +127,10 @@ function getCampaignTune(levelNumber: number): StageTune {
     const iceRatio = lv <= 5 ? 0 : Number(clampNum(0.05 + 0.15 * t + wave * 0.35, 0.04, 0.22).toFixed(2));
 
     let linkedPairs = 0;
-    if (lv >= 26) {
-        if (lv <= 90) {
-            linkedPairs = isBoss && lv >= 50 ? 2 : 1;
-        } else if (lv <= 160) {
+    if (lv >= 15) {
+        if (lv <= 45) {
+            linkedPairs = isBoss && lv >= 30 ? 2 : 1;
+        } else if (lv <= 110) {
             linkedPairs = 2;
         } else {
             linkedPairs = 3;
@@ -152,14 +152,14 @@ function getCampaignTune(levelNumber: number): StageTune {
 
     const tier =
         lv <= 20
-            ? '入门'
-            : lv <= 50
-                ? '矿场进阶'
-                : lv <= 100
-                    ? '赛博挑战'
-                    : lv <= 150
-                        ? '量子精英'
-                        : '要塞终局';
+            ? '星矿'
+            : lv <= 40
+                ? '星环'
+                : lv <= 80
+                    ? '深空要塞'
+                    : lv <= 140
+                        ? '星海远征'
+                        : '奇点终局';
     const difficultyLabel = isBoss ? `${tier} ${gridSize}×${gridSize} · 守关` : `${tier} ${gridSize}×${gridSize}`;
 
     return {
@@ -179,10 +179,10 @@ function getCampaignTune(levelNumber: number): StageTune {
 }
 
 function getEndlessTune(wave: number): StageTune {
-    const high = wave >= 4;
+    const high = wave >= 3;
     return {
         gridSize: high ? 18 : 16,
-        initialSlots: 5,
+        initialSlots: high ? 4 : 4,
         minCap: 6,
         maxCap: 24,
         bgZones: 2,
@@ -1215,9 +1215,13 @@ export function generateEndlessNodeStage(cfg: EndlessNodeStageConfig): Generated
     const clampedLv = Math.max(1, Math.min(200, Math.floor(cfg.patternLevel || 1)));
     const pattern = getCampaignLevel(clampedLv);
     const tierName = cfg.tier === 'nightmare' ? '深渊裂隙' : cfg.tier === 'hard' ? '困难裂隙' : '普通裂隙';
+    const safeGridSize = Math.max(16, cfg.gridSize || 16);
+    const safeSlots = Math.max(3, Math.min(MAX_DOCK_SLOTS, cfg.initialSlots || 4));
+    // 低槽位（<= 3 槽）强制关闭连体双机，防止开局即占满 2/3 槽位锁死
+    const safeLinkedPairs = safeSlots <= 3 ? 0 : cfg.linkedPairs;
     const tune: StageTune = {
-        gridSize: cfg.gridSize,
-        initialSlots: cfg.initialSlots,
+        gridSize: safeGridSize,
+        initialSlots: safeSlots,
         minCap: 6,
         maxCap: cfg.tier === 'normal' ? 20 : 24,
         bgZones: 3,
@@ -1226,8 +1230,8 @@ export function generateEndlessNodeStage(cfg: EndlessNodeStageConfig): Generated
         targetRandomWinMax: 0.05,
         mysteryRatio: cfg.mysteryRatio,
         iceRatio: cfg.iceRatio,
-        linkedPairs: cfg.linkedPairs,
-        difficultyLabel: `${tierName} ${cfg.gridSize}×${cfg.gridSize}`,
+        linkedPairs: safeLinkedPairs,
+        difficultyLabel: safeSlots <= 3 ? `${tierName} ${safeGridSize}×${safeGridSize} · 高危${safeSlots}槽` : `${tierName} ${safeGridSize}×${safeGridSize}`,
     };
     const seedOffset = Math.abs(Math.floor(cfg.seed || 0)) % 9973;
     return buildStage('endless', pattern.sceneId, cfg.slotIndex + 1, pattern, tune, seedOffset);
