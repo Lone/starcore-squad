@@ -1,7 +1,55 @@
 import { Label, Layers, Node, Sprite, SpriteFrame, TTFFont, UITransform } from 'cc';
 import { BundleLoader } from '../core/BundleLoader';
+import type { UIIconType } from './UIIcons';
 
 export type UIFontKey = 'oxanium_bold' | 'oxanium_semibold' | 'rajdhani_bold';
+
+export const ALL_UI_ICON_KEYS: string[] = [
+    // 6 retained cohesive 3D icons
+    'icon_rank',
+    'icon_settings',
+    'icon_planet',
+    'icon_supply',
+    'icon_codex',
+    'icon_core',
+    // 16 newly unified 3D icons (incl. replaced icon_lock & icon_star)
+    'icon_play',
+    'icon_replay',
+    'icon_revive',
+    'icon_share',
+    'icon_home',
+    'icon_close',
+    'icon_infinity',
+    'icon_alert',
+    'icon_shield',
+    'icon_lock',
+    'icon_star',
+    'icon_energy',
+    'icon_music',
+    'icon_sound_on',
+    'icon_sound_off',
+    'icon_vibrate',
+];
+
+export const UI_ICON_TO_ASSET_KEY: Partial<Record<UIIconType, string>> = {
+    home: 'icon_home',
+    close: 'icon_close',
+    play: 'icon_play',
+    planet: 'icon_planet',
+    infinity: 'icon_infinity',
+    lock: 'icon_lock',
+    replay: 'icon_replay',
+    revive: 'icon_revive',
+    speaker_on: 'icon_sound_on',
+    speaker_off: 'icon_sound_off',
+    settings: 'icon_settings',
+    music: 'icon_music',
+    vibrate: 'icon_vibrate',
+    book: 'icon_codex',
+    share: 'icon_share',
+    bag: 'icon_supply',
+    trophy: 'icon_rank',
+};
 
 export type UISkinKey =
     | 'btn_primary'
@@ -25,12 +73,12 @@ export type UISkinKey =
     | 'region_nameplate';
 
 const SKIN_INSETS: Record<UISkinKey, [number, number, number, number]> = {
-    btn_primary: [23, 23, 21, 21],
-    btn_secondary: [23, 23, 21, 21],
-    btn_success: [23, 23, 21, 21],
-    btn_purple: [23, 23, 21, 21],
-    btn_disabled: [23, 23, 21, 21],
-    panel_modal: [28, 28, 28, 28],
+    btn_primary: [26, 26, 15, 16],
+    btn_secondary: [26, 26, 15, 16],
+    btn_success: [26, 26, 15, 16],
+    btn_purple: [26, 26, 15, 16],
+    btn_disabled: [26, 26, 15, 16],
+    panel_modal: [52, 52, 52, 52],
     pill_hud: [28, 28, 15, 15],
     home_btn_round: [0, 0, 0, 0],
     home_nav_bar: [0, 0, 0, 0],
@@ -146,6 +194,24 @@ class UIKitImpl {
         return this.iconFrames.get(key) || null;
     }
 
+    public resolveIconAssetKey(icon: UIIconType): string | null {
+        return UI_ICON_TO_ASSET_KEY[icon] ?? null;
+    }
+
+    public async preloadIcons(keys: string[] = ALL_UI_ICON_KEYS): Promise<void> {
+        const missing = keys.filter((k) => !this.iconFrames.has(k));
+        if (missing.length === 0) return;
+        await Promise.all(
+            missing.map(async (key) => {
+                const sf = await BundleLoader.loadSpriteFrame('lobby', `ui/icons/${key}`).catch(() => null);
+                if (sf) {
+                    this.iconFrames.set(key, sf);
+                }
+            })
+        );
+        this.refreshIconTargets();
+    }
+
     public async loadIcon(key: string): Promise<SpriteFrame | null> {
         const cached = this.iconFrames.get(key);
         if (cached) return cached;
@@ -166,6 +232,16 @@ class UIKitImpl {
         iconSize: number,
         fallbackDraw: (fallbackNode: Node) => void
     ): Node {
+        return this.bindIconControlled(parent, name, iconKey, iconSize, fallbackDraw).node;
+    }
+
+    public bindIconControlled(
+        parent: Node,
+        name: string,
+        iconKey: string,
+        iconSize: number,
+        fallbackDraw: (fallbackNode: Node) => void
+    ): { node: Node; setKey: (nextKey: string, nextFallbackDraw?: (fallbackNode: Node) => void) => void } {
         const holder = new Node(name);
         holder.layer = Layers.Enum.UI_2D;
         holder.addComponent(UITransform).setContentSize(iconSize + 4, iconSize + 4);
@@ -193,7 +269,19 @@ class UIKitImpl {
         if (!this.iconFrames.has(iconKey)) {
             void this.loadIcon(iconKey);
         }
-        return holder;
+        return {
+            node: holder,
+            setKey: (nextKey: string, nextFallbackDraw?: (fallbackNode: Node) => void) => {
+                target.key = nextKey;
+                if (nextFallbackDraw && fallback.isValid) {
+                    nextFallbackDraw(fallback);
+                }
+                this.applyIconTarget(target);
+                if (!this.iconFrames.has(nextKey)) {
+                    void this.loadIcon(nextKey);
+                }
+            },
+        };
     }
 
     /**

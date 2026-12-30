@@ -97,7 +97,7 @@ import { BasePageView, BaseSubTab } from '../ui/BasePageView';
 import { MissionPageView, MissionSubTab } from '../ui/MissionPageView';
 import { WarehousePageView, WarehouseSubTab } from '../ui/WarehousePageView';
 import { drawUIIcon, UIIconType } from '../ui/UIIcons';
-import { UIKit, UISkinKey } from '../ui/UIKit';
+import { ALL_UI_ICON_KEYS, UIKit, UISkinKey } from '../ui/UIKit';
 import { GameplayVisualView, type RightPropBtnHandle } from './GameplayVisualView';
 import { TransportBoard } from './TransportBoard';
 
@@ -288,7 +288,7 @@ export class GameController extends Component {
     private homeEventAlertNode: Node | null = null;
     private homeEventPulseGfx: Graphics | null = null;
     private homeEventLabel: Label | null = null;
-    private homeEventIconGfx: Graphics | null = null;
+    private homeEventIconCtrl: { node: Node; setKey: (nextKey: string, nextFallbackDraw?: (fb: Node) => void) => void } | null = null;
     private autoShownEventIds = new Set<string>();
     private activeModalPanel: Node | null = null;
     private activeModalMask: Node | null = null;
@@ -512,26 +512,29 @@ export class GameController extends Component {
     }
 
     private showNetworkRetryModal(message: string): void {
-        const panel = this.clearAndShowModal(540, 340, '网络连接失败', Colors.danger, () => {
+        const panel = this.clearAndShowModal(540, 356, '网络连接失败', Colors.danger, () => {
             this.closeModal();
             void this.bootstrapAndLoadAssets();
         });
+        const box = createUINode('NetRetryBox', panel, 468, 114);
+        box.setPosition(0, 26);
+        drawRoundRect(box, 468, 114, 16, '#071024E8', '#334155', 1.6);
         createLabel(
             'NetRetryDesc',
-            panel,
+            box,
             `${message || '无法连接游戏服务器'}\n请确认网络畅通后重试。`,
-            21,
+            20,
             Colors.textSub,
             false,
-            460,
-            100,
+            428,
+            88,
             true
-        ).node.setPosition(0, 26);
+        );
         createButton(
             'NetRetryBtn',
             panel,
             '重试连接',
-            260,
+            280,
             68,
             Colors.primary,
             Colors.textMain,
@@ -543,7 +546,7 @@ export class GameController extends Component {
             '#FFD08A',
             'btn_primary',
             'replay'
-        ).node.setPosition(0, -88);
+        ).node.setPosition(0, -98);
     }
 
     private async bootstrapAndLoadAssets(): Promise<void> {
@@ -582,28 +585,20 @@ export class GameController extends Component {
             'icon_supply',
             'icon_rank',
         ];
-        const homeSkinKeys: UISkinKey[] = needsTutorial
-            ? [
-                'home_btn_round',
-                'home_progress_pill',
-                'home_btn_start',
-                'home_btn_endless',
-                'home_nav_bar',
-                'btn_primary',
-                'btn_secondary',
-                'btn_purple',
-                'btn_success',
-                'btn_disabled',
-                'panel_modal',
-                'pill_hud',
-            ]
-            : [
-                'home_btn_round',
-                'home_progress_pill',
-                'home_btn_start',
-                'home_btn_endless',
-                'home_nav_bar',
-            ];
+        const homeSkinKeys: UISkinKey[] = [
+            'home_btn_round',
+            'home_progress_pill',
+            'home_btn_start',
+            'home_btn_endless',
+            'home_nav_bar',
+            'btn_primary',
+            'btn_secondary',
+            'btn_purple',
+            'btn_success',
+            'btn_disabled',
+            'panel_modal',
+            'pill_hud',
+        ];
 
         // 阶段一：仅加载首页必需资源（带 4 秒兜底超时，防止弱网/异常阻塞启动）
         const phase1 = (async () => {
@@ -693,6 +688,7 @@ export class GameController extends Component {
             this.commonBgSf ? Promise.resolve(this.commonBgSf) : BundleLoader.loadSpriteFrame('lobby', 'bg_common'),
             ...planetKeys.map((k) => BundleLoader.loadSpriteFrame('lobby', `starmap/${k}`)),
             UIKit.loadAll(),
+            UIKit.preloadIcons(ALL_UI_ICON_KEYS),
             this.gameplayView ? this.gameplayView.loadAssets() : Promise.resolve(false),
         ]);
 
@@ -1062,8 +1058,24 @@ export class GameController extends Component {
             fg.circle(0, 0, 32.5);
             fg.stroke();
         });
-        const alertIconNode = createUINode('HomeEventIconGfx', alertCircle, 42, 42);
-        this.homeEventIconGfx = alertIconNode.addComponent(Graphics);
+        this.homeEventIconCtrl = UIKit.bindIconControlled(alertCircle, 'HomeEventIcon', 'icon_alert', 42, (fb) => {
+            const ig = fb.getComponent(Graphics) || fb.addComponent(Graphics);
+            ig.clear();
+            ig.fillColor = new Color().fromHEX('#FB7185');
+            ig.strokeColor = new Color().fromHEX('#FFE4E6');
+            ig.lineWidth = 2.2;
+            ig.moveTo(0, 14);
+            ig.lineTo(14, -12);
+            ig.lineTo(-14, -12);
+            ig.close();
+            ig.fill();
+            ig.stroke();
+            ig.fillColor = new Color(255, 255, 255, 255);
+            ig.roundRect(-2, -3, 4, 9, 2);
+            ig.fill();
+            ig.circle(0, -7, 2.2);
+            ig.fill();
+        });
         this.homeEventLabel = createLabel('HomeEventLbl', alertWrap, '警报', 18, '#FFE4E6', true, 78, 24);
         this.homeEventLabel.enableShadow = true;
         this.homeEventLabel.shadowColor = new Color(6, 14, 34, 235);
@@ -1795,14 +1807,15 @@ export class GameController extends Component {
             'BaseReqCloseBtn',
             panel,
             '我知道了',
-            190,
-            54,
+            220,
+            58,
             '#1E3A8A',
             Colors.textMain,
             21,
             () => this.closeModal(),
-            '#38BDF8'
-        ).node.setPosition(0, -panelH / 2 + 46);
+            '#38BDF8',
+            'btn_secondary'
+        ).node.setPosition(0, -panelH / 2 + 48);
     }
 
     private resolveDefaultMissionTab(): MissionSubTab {
@@ -2109,40 +2122,41 @@ export class GameController extends Component {
                     this.homeEventLabel.string = isShield ? '捷报' : '警报';
                     this.homeEventLabel.color = new Color().fromHEX(isShield ? '#FEF08A' : '#FFE4E6');
                 }
-                if (this.homeEventIconGfx && this.homeEventIconGfx.isValid) {
-                    const ig = this.homeEventIconGfx;
-                    ig.clear();
-                    if (isShield) {
-                        // 青金护盾图标
-                        ig.fillColor = new Color().fromHEX('#38BDF8');
-                        ig.strokeColor = new Color().fromHEX('#FEF08A');
-                        ig.lineWidth = 2.4;
-                        ig.moveTo(0, 15);
-                        ig.lineTo(13, 8);
-                        ig.lineTo(11, -6);
-                        ig.lineTo(0, -16);
-                        ig.lineTo(-11, -6);
-                        ig.lineTo(-13, 8);
-                        ig.close();
-                        ig.fill();
-                        ig.stroke();
-                    } else {
-                        // 红橙三角感叹号警戒图标
-                        ig.fillColor = new Color().fromHEX('#FB7185');
-                        ig.strokeColor = new Color().fromHEX('#FFE4E6');
-                        ig.lineWidth = 2.2;
-                        ig.moveTo(0, 15);
-                        ig.lineTo(15, -12);
-                        ig.lineTo(-15, -12);
-                        ig.close();
-                        ig.fill();
-                        ig.stroke();
-                        ig.fillColor = new Color(255, 255, 255, 255);
-                        ig.roundRect(-2.2, -3, 4.4, 10, 2);
-                        ig.fill();
-                        ig.circle(0, -7.5, 2.3);
-                        ig.fill();
-                    }
+                if (this.homeEventIconCtrl && this.homeEventIconCtrl.node.isValid) {
+                    const iconKey = isShield ? 'icon_shield' : 'icon_alert';
+                    this.homeEventIconCtrl.setKey(iconKey, (fb) => {
+                        const ig = fb.getComponent(Graphics) || fb.addComponent(Graphics);
+                        ig.clear();
+                        if (isShield) {
+                            ig.fillColor = new Color().fromHEX('#38BDF8');
+                            ig.strokeColor = new Color().fromHEX('#FEF08A');
+                            ig.lineWidth = 2.4;
+                            ig.moveTo(0, 15);
+                            ig.lineTo(13, 8);
+                            ig.lineTo(11, -6);
+                            ig.lineTo(0, -16);
+                            ig.lineTo(-11, -6);
+                            ig.lineTo(-13, 8);
+                            ig.close();
+                            ig.fill();
+                            ig.stroke();
+                        } else {
+                            ig.fillColor = new Color().fromHEX('#FB7185');
+                            ig.strokeColor = new Color().fromHEX('#FFE4E6');
+                            ig.lineWidth = 2.2;
+                            ig.moveTo(0, 15);
+                            ig.lineTo(15, -12);
+                            ig.lineTo(-15, -12);
+                            ig.close();
+                            ig.fill();
+                            ig.stroke();
+                            ig.fillColor = new Color(255, 255, 255, 255);
+                            ig.roundRect(-2.2, -3, 4.4, 10, 2);
+                            ig.fill();
+                            ig.circle(0, -7.5, 2.3);
+                            ig.fill();
+                        }
+                    });
                 }
             }
         }
@@ -4645,18 +4659,41 @@ export class GameController extends Component {
 
     private showQuitBattleConfirmModal(onConfirm: () => void): void {
         const cost = this.session?.staminaCost ?? 0;
-        const panel = this.clearAndShowModal(520, 340, '退出本关', Colors.warning, () => this.closeModal());
+        const panel = this.clearAndShowModal(540, 356, '退出本关', Colors.warning, () => this.closeModal());
+        const descBox = createUINode('QuitConfirmBox', panel, 468, 114);
+        descBox.setPosition(0, 22);
+        drawRoundRect(descBox, 468, 114, 16, '#071024E8', '#334155', 1.6);
+
         const desc = cost > 0
             ? `中途退出不会退回已消耗的 ${cost} 点能量，\n当前关卡进度不会保存，确认离开吗？`
             : '确认退出当前关卡吗？\n当前关卡进度不会保存。';
-        createLabel('QuitConfirmDesc', panel, desc, 21, Colors.textSub, false, 456, 92, true).node.setPosition(0, 26);
+        const dLbl = createLabel('QuitConfirmDesc', descBox, desc, 20, Colors.textSub, false, 428, 88, true);
+        dLbl.lineHeight = 30;
+
+        // 左弱次要 + 右大主操作，强化主次层级
+        createButton(
+            'QuitConfirmBtn',
+            panel,
+            '确认退出',
+            188,
+            56,
+            Colors.slotEmpty,
+            Colors.textMain,
+            19,
+            () => {
+                this.closeModal();
+                onConfirm();
+            },
+            Colors.cardBorder,
+            'btn_disabled'
+        ).node.setPosition(-138, -100);
 
         createButton(
             'QuitCancelBtn',
             panel,
             '继续挑战',
-            204,
-            64,
+            260,
+            66,
             Colors.primary,
             Colors.textMain,
             22,
@@ -4664,24 +4701,7 @@ export class GameController extends Component {
             '#FFD08A',
             'btn_primary',
             'play'
-        ).node.setPosition(-116, -92);
-
-        createButton(
-            'QuitConfirmBtn',
-            panel,
-            '确认退出',
-            204,
-            64,
-            Colors.slotEmpty,
-            Colors.textMain,
-            22,
-            () => {
-                this.closeModal();
-                onConfirm();
-            },
-            Colors.cardBorder,
-            'btn_disabled'
-        ).node.setPosition(116, -92);
+        ).node.setPosition(104, -100);
     }
 
     private showStaminaRefillModal(): void {
@@ -4690,12 +4710,20 @@ export class GameController extends Component {
         const live = gs.getLiveStamina();
         const max = gs.staminaMax;
         const regenSec = gs.getNextStaminaRegenSec();
-        const panel = this.clearAndShowModal(540, 468, '能量补给', '#FDE047');
+        const panel = this.clearAndShowModal(560, 492, '能量补给', '#FDE047');
 
+        // 顶部状态胶囊（统一 icon_energy 图片图标）
+        const statusPill = createUINode('StaminaStatusPill', panel, 476, 52);
+        statusPill.setPosition(0, 146);
+        drawRoundRect(statusPill, 476, 52, 26, '#071024F0', '#FDE047', 1.8);
+        UIKit.bindIcon(statusPill, 'StaminaPillIcon', 'icon_energy', 32, (fb) => {
+            const fg = fb.addComponent(Graphics);
+            drawUIIcon(fg, 'revive', 24, '#FDE047');
+        }).setPosition(-198, 0);
         const statusTxt = regenSec > 0
-            ? `当前能量：${live} / ${max}（+1 恢复倒计时 ${ServerClock.formatCountdown(regenSec)}）`
-            : `当前能量：${live} / ${max}（已满）`;
-        createLabel('StaminaModalInfo', panel, statusTxt, 20, '#BAE6FD', true, 480, 38).node.setPosition(0, 146);
+            ? `当前能量 ${live} / ${max}  ·  +1 倒计时 ${ServerClock.formatCountdown(regenSec)}`
+            : `当前能量 ${live} / ${max}  ·  已蓄满`;
+        createLabel('StaminaModalInfo', statusPill, statusTxt, 19, '#FEF08A', true, 396, 34).node.setPosition(16, 0);
 
         const smallCnt = gs.getStaminaPackCount('stamina_pack_small');
         const medCnt = gs.getStaminaPackCount('stamina_pack_medium');
@@ -4713,45 +4741,78 @@ export class GameController extends Component {
             });
         };
 
-        createButton(
-            'UseSmallPackBtn',
-            panel,
-            `小型能量包 +10（库存 ${smallCnt}${smallCap !== null ? `/${smallCap}` : ''}）`,
-            390,
-            62,
-            smallCnt > 0 ? Colors.success : Colors.slotEmpty,
-            Colors.textMain,
-            20,
+        // 双列紧凑能量包卡片
+        const buildPackCard = (
+            cardName: string,
+            x: number,
+            title: string,
+            gainText: string,
+            cnt: number,
+            cap: number | null,
+            accentHex: string,
+            btnSkin: UISkinKey,
+            btnBg: string,
+            onUse: () => void
+        ) => {
+            const card = createUINode(cardName, panel, 228, 134);
+            card.setPosition(x, 32);
+            drawRoundRect(card, 228, 134, 16, '#0B1838F0', cnt > 0 ? accentHex : '#334155', cnt > 0 ? 2 : 1.4);
+            createLabel(`${cardName}_Title`, card, title, 18, Colors.textMain, true, 200, 26).node.setPosition(0, 42);
+            createLabel(`${cardName}_Gain`, card, gainText, 24, cnt > 0 ? accentHex : '#64748B', true, 200, 30).node.setPosition(0, 12);
+            const capTxt = `库存 ${cnt}${cap !== null ? `/${cap}` : ''}`;
+            createLabel(`${cardName}_Stock`, card, capTxt, 14, Colors.textSub, false, 200, 20).node.setPosition(0, -14);
+            createButton(
+                `${cardName}_UseBtn`,
+                card,
+                cnt > 0 ? '使用' : '暂无库存',
+                172,
+                46,
+                cnt > 0 ? btnBg : Colors.slotEmpty,
+                Colors.textMain,
+                18,
+                onUse,
+                cnt > 0 ? accentHex : Colors.cardBorder,
+                cnt > 0 ? btnSkin : 'btn_disabled'
+            ).node.setPosition(0, -44);
+        };
+
+        buildPackCard(
+            'SmallPackCard',
+            -124,
+            '小型能量包',
+            '+10 能量',
+            smallCnt,
+            smallCap,
+            '#6EE7B7',
+            'btn_success',
+            Colors.success,
             () => {
                 if (smallCnt <= 0) {
                     this.showToast('暂无库存，可通过每日全清宝箱或 3 级能源核心获取');
                     return;
                 }
                 usePack('stamina_pack_small', '小型能量包');
-            },
-            smallCnt > 0 ? '#6EE7B7' : Colors.cardBorder,
-            smallCnt > 0 ? 'btn_success' : 'btn_disabled'
-        ).node.setPosition(0, 62);
+            }
+        );
 
-        createButton(
-            'UseMedPackBtn',
-            panel,
-            `中型能量包 +20（库存 ${medCnt}${medCap !== null ? `/${medCap}` : ''}）`,
-            390,
-            62,
-            medCnt > 0 ? Colors.secondary : Colors.slotEmpty,
-            Colors.textMain,
-            20,
+        buildPackCard(
+            'MedPackCard',
+            124,
+            '中型能量包',
+            '+20 能量',
+            medCnt,
+            medCap,
+            '#7DD3FC',
+            'btn_secondary',
+            Colors.secondary,
             () => {
                 if (medCnt <= 0) {
                     this.showToast('暂无库存，可通过高阶每日宝箱或能源核心满级里程碑获取');
                     return;
                 }
                 usePack('stamina_pack_medium', '中型能量包');
-            },
-            medCnt > 0 ? '#7DD3FC' : Colors.cardBorder,
-            medCnt > 0 ? 'btn_secondary' : 'btn_disabled'
-        ).node.setPosition(0, -18);
+            }
+        );
 
         const stamQuota = gs.checkAdQuota('stamina_refill');
         const adStamAmt = getAdRule('stamina_refill')?.staminaAmount ?? 10;
@@ -4759,11 +4820,11 @@ export class GameController extends Component {
             'AdRefillStaminaBtn',
             panel,
             `${AdService.getActionTag()}恢复 +${adStamAmt} 能量（余 ${stamQuota.remaining}/${stamQuota.dailyLimit}）`,
-            390,
-            68,
+            468,
+            72,
             Colors.primary,
             Colors.textMain,
-            20,
+            21,
             () => {
                 const q = gs.checkAdQuota('stamina_refill');
                 if (!q.ok) {
@@ -4793,7 +4854,7 @@ export class GameController extends Component {
             '#FFD08A',
             'btn_primary',
             'play'
-        ).node.setPosition(0, -112);
+        ).node.setPosition(0, -108);
 
         createLabel(
             'StaminaRuleHint',
@@ -4804,7 +4865,7 @@ export class GameController extends Component {
             false,
             492,
             32
-        ).node.setPosition(0, -182);
+        ).node.setPosition(0, -184);
     }
 
     private showUnlockSceneAdModal(sceneId: SceneId): void {
@@ -4813,25 +4874,28 @@ export class GameController extends Component {
         const scene = getSceneById(sceneId);
         const prog = gs.getSceneUnlockProgress(sceneId);
         const quota = gs.checkAdQuota('unlock_scene');
-        const panel = this.clearAndShowModal(540, 390, `解锁星域 · ${scene.name}`, Colors.secondary);
+        const panel = this.clearAndShowModal(540, 404, `解锁星域 · ${scene.name}`, Colors.secondary);
 
+        const descBox = createUINode('UnlockSceneBox', panel, 468, 140);
+        descBox.setPosition(0, 42);
+        drawRoundRect(descBox, 468, 140, 16, '#071024E8', '#334155', 1.6);
         createLabel(
             'UnlockSceneDesc',
-            panel,
+            descBox,
             `常规条件：通关${prog.prevSceneName} ${prog.required} 关\n当前进度：${prog.cleared} / ${prog.required}\n\n亦可观看激励视频提前永久解锁该星域\n（今日剩余 ${quota.remaining}/${quota.dailyLimit} 次）`,
-            19,
+            18,
             Colors.textSub,
             false,
-            460,
-            126,
+            428,
+            118,
             true
-        ).node.setPosition(0, 42);
+        );
 
         createButton(
             'UnlockSceneAdBtn',
             panel,
             `${AdService.getActionTag()}永久解锁`,
-            340,
+            380,
             68,
             Colors.primary,
             Colors.textMain,
@@ -4866,7 +4930,7 @@ export class GameController extends Component {
             '#FFD08A',
             'btn_primary',
             'play'
-        ).node.setPosition(0, -86);
+        ).node.setPosition(0, -88);
 
         createButton(
             'UnlockSceneCancelBtn',
@@ -4880,26 +4944,29 @@ export class GameController extends Component {
             () => this.closeModal(),
             Colors.cardBorder,
             'btn_disabled'
-        ).node.setPosition(0, -154);
+        ).node.setPosition(0, -158);
     }
 
     private showUnlockLevelAdModal(level: number): void {
         void AdService.preloadScene('unlock_level');
         const gs = GameState.instance;
         const quota = gs.checkAdQuota('unlock_level');
-        const panel = this.clearAndShowModal(540, 380, `解锁第 ${level} 关`, Colors.secondary);
+        const panel = this.clearAndShowModal(540, 396, `解锁第 ${level} 关`, Colors.secondary);
 
+        const descBox = createUINode('UnlockLevelBox', panel, 468, 132);
+        descBox.setPosition(0, 44);
+        drawRoundRect(descBox, 468, 132, 16, '#071024E8', '#334155', 1.6);
         createLabel(
             'UnlockLevelDesc',
-            panel,
+            descBox,
             `常规条件：先通关第 ${Math.max(1, level - 1)} 关\n\n观看激励视频可提前永久解锁第 ${level} 关\n（今日剩余 ${quota.remaining}/${quota.dailyLimit} 次）`,
-            19,
+            18,
             Colors.textSub,
             false,
-            460,
-            116,
+            428,
+            108,
             true
-        ).node.setPosition(0, 44);
+        );
 
         createButton(
             'UnlockLevelAdBtn',
@@ -5874,26 +5941,30 @@ export class GameController extends Component {
             const dropText = hasDrops
                 ? `\n掉落材料：${drops.map((d) => `${d.name}×${d.quantity}`).join('、')}`
                 : '';
+            const descBox = createUINode('WinEndlessDescBox', panel, 496, hasDrops ? 142 : 122);
+            descBox.setPosition(0, hasDrops ? 12 : 102);
+            drawRoundRect(descBox, 496, hasDrops ? 142 : 122, 16, '#071024E0', '#334155', 1.6);
+
             const descLb = createLabel(
                 'WinEndlessDesc',
-                panel,
+                descBox,
                 settlePending
                     ? `成功回收「${ses.patternName}」\n奖励结算中…`
                     : `成功回收「${ses.patternName}」\n奖励：+${coresAwarded} 晶核${settle?.overclockApplied ? ' · 超频掉率+20%' : ''}${dropText}\n累计征服：${gs.save.endlessBestWave} 裂隙`,
-                21,
+                20,
                 Colors.textMain,
                 false,
-                480,
-                hasDrops ? 148 : 118,
+                464,
+                hasDrops ? 126 : 106,
                 true
             );
-            descLb.node.setPosition(0, hasDrops ? 12 : 104);
+            descLb.lineHeight = 29;
 
             const nextBtnY = hasDrops ? -102 : -14;
             const actionRowY = hasDrops ? -184 : -98;
             const clubY = hasDrops ? -248 : -168;
 
-            createButton('NextWaveBtn', panel, '返回无尽裂隙', 340, 72, Colors.primary, Colors.textMain, 25, () => {
+            createButton('NextWaveBtn', panel, '返回无尽裂隙', 392, 74, Colors.primary, Colors.textMain, 25, () => {
                 if (this.router.previous()?.page === 'endless') {
                     this.navigateBack();
                 } else {
@@ -5902,15 +5973,15 @@ export class GameController extends Component {
             }, '#FFD08A', 'btn_primary', 'infinity').node.setPosition(0, nextBtnY);
 
             if (Platform.caps.share) {
-                createButton('WinEndlessShareBtn', panel, '分享战绩', 204, 60, Colors.success, Colors.textMain, 22, () => {
+                createButton('WinEndlessShareBtn', panel, '分享战绩', 210, 54, Colors.success, Colors.textMain, 20, () => {
                     this.onShareClick('win');
-                }, '#6EE7B7', 'btn_success', 'share').node.setPosition(-112, actionRowY);
+                }, '#6EE7B7', 'btn_success', 'share').node.setPosition(-116, actionRowY);
 
-                createButton('BackHomeBtn', panel, '返回首页', 204, 60, Colors.slotEmpty, Colors.textMain, 22, () => {
+                createButton('BackHomeBtn', panel, '返回首页', 210, 54, Colors.slotEmpty, Colors.textMain, 20, () => {
                     this.showHome();
-                }, Colors.cardBorder, 'btn_disabled', 'home').node.setPosition(112, actionRowY);
+                }, Colors.cardBorder, 'btn_disabled', 'home').node.setPosition(116, actionRowY);
             } else {
-                createButton('BackHomeBtn', panel, '返回首页', 240, 60, Colors.slotEmpty, Colors.textMain, 22, () => {
+                createButton('BackHomeBtn', panel, '返回首页', 260, 54, Colors.slotEmpty, Colors.textMain, 20, () => {
                     this.showHome();
                 }, Colors.cardBorder, 'btn_disabled', 'home').node.setPosition(0, actionRowY);
             }
@@ -5954,34 +6025,38 @@ export class GameController extends Component {
                     34
                 ).node.setPosition(0, 12);
 
+                const detailBox = createUINode('WinDetailBox', panel, 504, 90);
+                detailBox.setPosition(0, -48);
+                drawRoundRect(detailBox, 504, 90, 14, '#071024E0', '#334155', 1.4);
                 const detailLb = createLabel(
                     'WinDetail',
-                    panel,
+                    detailBox,
                     rewardLines.join('\n'),
                     17,
                     Colors.textSub,
                     false,
-                    504,
-                    92,
+                    476,
+                    78,
                     true
                 );
-                detailLb.lineHeight = 27;
-                detailLb.node.setPosition(0, -48);
+                detailLb.lineHeight = 25;
             } else {
                 createLabel('WinStars', panel, starStr, 46, Colors.warning, true, 400, 56).node.setPosition(0, 158);
+                const detailBox = createUINode('WinDetailBox', panel, 496, 110);
+                detailBox.setPosition(0, 62);
+                drawRoundRect(detailBox, 496, 110, 16, '#071024E0', '#334155', 1.6);
                 const detailLb = createLabel(
                     'WinDetail',
-                    panel,
+                    detailBox,
                     rewardLines.join('\n'),
                     18,
                     Colors.textSub,
                     false,
-                    504,
-                    104,
+                    464,
+                    94,
                     true
                 );
-                detailLb.lineHeight = 29;
-                detailLb.node.setPosition(0, 62);
+                detailLb.lineHeight = 28;
             }
 
             const nextBtnY = hasDrops ? -144 : -42;
@@ -5990,25 +6065,25 @@ export class GameController extends Component {
 
             const hasNext = ses.levelOrWave < TOTAL_CAMPAIGN_LEVELS;
             if (hasNext) {
-                createButton('NextLvBtn', panel, `第 ${ses.levelOrWave + 1} 关`, 340, 72, Colors.primary, Colors.textMain, 26, () => {
+                createButton('NextLvBtn', panel, `第 ${ses.levelOrWave + 1} 关`, 392, 74, Colors.primary, Colors.textMain, 26, () => {
                     this.startCampaignLevel(ses.levelOrWave + 1);
                 }, '#FFD08A', 'btn_primary', 'play').node.setPosition(0, nextBtnY);
             } else {
-                createButton('AllClearBtn', panel, '进入无尽裂隙', 340, 72, Colors.purple, Colors.textMain, 26, () => {
+                createButton('AllClearBtn', panel, '进入无尽裂隙', 392, 74, Colors.purple, Colors.textMain, 26, () => {
                     this.onEndlessEntryClick();
                 }, '#E9D5FF', 'btn_purple', 'infinity').node.setPosition(0, nextBtnY);
             }
 
             if (Platform.caps.share) {
-                createButton('WinShareBtn', panel, '分享战绩', 204, 58, Colors.success, Colors.textMain, 21, () => {
+                createButton('WinShareBtn', panel, '分享战绩', 210, 54, Colors.success, Colors.textMain, 20, () => {
                     this.onShareClick('win');
-                }, '#6EE7B7', 'btn_success', 'share').node.setPosition(-112, actionRowY);
+                }, '#6EE7B7', 'btn_success', 'share').node.setPosition(-116, actionRowY);
 
-                createButton('WinHomeBtn', panel, '返回首页', 204, 58, Colors.slotEmpty, Colors.textMain, 21, () => {
+                createButton('WinHomeBtn', panel, '返回首页', 210, 54, Colors.slotEmpty, Colors.textMain, 20, () => {
                     this.showHome();
-                }, Colors.cardBorder, 'btn_disabled', 'home').node.setPosition(112, actionRowY);
+                }, Colors.cardBorder, 'btn_disabled', 'home').node.setPosition(116, actionRowY);
             } else {
-                createButton('WinHomeBtn', panel, '返回首页', 240, 58, Colors.slotEmpty, Colors.textMain, 21, () => {
+                createButton('WinHomeBtn', panel, '返回首页', 260, 54, Colors.slotEmpty, Colors.textMain, 20, () => {
                     this.showHome();
                 }, Colors.cardBorder, 'btn_disabled', 'home').node.setPosition(0, actionRowY);
             }
@@ -6238,25 +6313,29 @@ export class GameController extends Component {
         this.session.stuckShown = true;
         AudioManager.playFail();
 
-        const panel = this.clearAndShowModal(560, 462, '调度槽已满！', Colors.danger);
-        createLabel(
+        const panel = this.clearAndShowModal(560, 476, '调度槽已满！', Colors.danger);
+        const stuckBox = createUINode('StuckDescBox', panel, 488, 108);
+        stuckBox.setPosition(0, 88);
+        drawRoundRect(stuckBox, 488, 108, 16, '#071024E8', '#334155', 1.6);
+        const sLbl = createLabel(
             'StuckDesc',
-            panel,
+            stuckBox,
             '槽位已满，暂无可搬运晶核。\n复活可自动回溯一个槽位继续。',
-            22,
+            21,
             Colors.textSub,
             false,
-            490,
-            88,
+            448,
+            82,
             true
-        ).node.setPosition(0, 86);
+        );
+        sLbl.lineHeight = 30;
 
         createButton(
             'ReviveBtn',
             panel,
             '复活',
-            340,
-            76,
+            392,
+            74,
             Colors.primary,
             Colors.textMain,
             26,
@@ -6295,13 +6374,13 @@ export class GameController extends Component {
             '#FFD08A',
             'btn_primary',
             'revive'
-        ).node.setPosition(0, -8);
+        ).node.setPosition(0, -14);
 
         const restartCost = this.session
             ? this.getStageStaminaCost(this.session.mode, this.session.levelOrWave, Boolean(this.session.isTutorial))
             : 0;
         const restartBtnText = restartCost > 0 ? `重开本关(-${restartCost}能量)` : '重开本关';
-        const restartBtnFont = restartCost > 0 ? 16 : 20;
+        const restartBtnFont = restartCost > 0 ? 15 : 19;
         const onRestartClick = (): void => {
             if (!this.session) return;
             const mode = this.session.mode;
@@ -6324,13 +6403,13 @@ export class GameController extends Component {
         };
 
         if (Platform.caps.share) {
-            createButton('FailShareBtn', panel, '分享求助', 204, 60, '#18305E', Colors.textMain, 20, () => {
+            createButton('FailShareBtn', panel, '分享求助', 210, 54, '#18305E', Colors.textMain, 19, () => {
                 this.onShareClick('fail');
-            }, Colors.secondary, 'btn_secondary', 'share').node.setPosition(-112, -108);
+            }, Colors.secondary, 'btn_secondary', 'share').node.setPosition(-116, -110);
 
-            createButton('GiveUpBtn', panel, restartBtnText, 204, 60, Colors.slotEmpty, Colors.textMain, restartBtnFont, onRestartClick, Colors.cardBorder, 'btn_disabled', 'replay').node.setPosition(112, -108);
+            createButton('GiveUpBtn', panel, restartBtnText, 210, 54, Colors.slotEmpty, Colors.textMain, restartBtnFont, onRestartClick, Colors.cardBorder, 'btn_disabled', 'replay').node.setPosition(116, -110);
         } else {
-            createButton('GiveUpBtn', panel, restartBtnText, 260, 60, Colors.slotEmpty, Colors.textMain, restartBtnFont, onRestartClick, Colors.cardBorder, 'btn_disabled', 'replay').node.setPosition(0, -108);
+            createButton('GiveUpBtn', panel, restartBtnText, 268, 54, Colors.slotEmpty, Colors.textMain, restartBtnFont, onRestartClick, Colors.cardBorder, 'btn_disabled', 'replay').node.setPosition(0, -110);
         }
 
         if (Platform.caps.communityPost) {
@@ -6361,7 +6440,7 @@ export class GameController extends Component {
 
         const mask = createUINode('ModalMask', this.modalLayer, this.fullWidth, this.fullHeight);
         const mg = mask.addComponent(Graphics);
-        mg.fillColor = new Color(8, 12, 28, 195);
+        mg.fillColor = new Color(6, 10, 24, 212);
         mg.rect(-this.fullWidth / 2, -this.fullHeight / 2, this.fullWidth, this.fullHeight);
         mg.fill();
         const maskOp = mask.addComponent(UIOpacity);
@@ -6383,17 +6462,52 @@ export class GameController extends Component {
             if (e && typeof e.propagationStopped === 'boolean') e.propagationStopped = true;
         });
 
-        createLabel('ModalTitle', panel, title, 32, Colors.textMain, true, width - 88, 50).node.setPosition(0, height / 2 - 48);
+        // 统一顶部标题装饰带与发光分割线
+        const headerBandW = Math.max(200, width - 52);
+        const headerBand = createUINode('ModalHeaderBand', panel, headerBandW, 56);
+        headerBand.setPosition(0, height / 2 - 48);
+        const hbg = headerBand.addComponent(Graphics);
+        hbg.fillColor = new Color(16, 36, 76, 175);
+        hbg.roundRect(-headerBandW / 2, -26, headerBandW, 52, 14);
+        hbg.fill();
+        // 发光底部分割线
+        const accentCol = new Color().fromHEX(borderHex);
+        hbg.strokeColor = new Color(accentCol.r, accentCol.g, accentCol.b, 215);
+        hbg.lineWidth = 2.4;
+        hbg.moveTo(-headerBandW * 0.42, -28);
+        hbg.lineTo(headerBandW * 0.42, -28);
+        hbg.stroke();
+        // 左侧微光菱形点缀
+        hbg.fillColor = new Color(accentCol.r, accentCol.g, accentCol.b, 235);
+        hbg.moveTo(-headerBandW * 0.44, -28);
+        hbg.lineTo(-headerBandW * 0.42, -24);
+        hbg.lineTo(-headerBandW * 0.40, -28);
+        hbg.lineTo(-headerBandW * 0.42, -32);
+        hbg.close();
+        hbg.fill();
+        hbg.moveTo(headerBandW * 0.40, -28);
+        hbg.lineTo(headerBandW * 0.42, -24);
+        hbg.lineTo(headerBandW * 0.44, -28);
+        hbg.lineTo(headerBandW * 0.42, -32);
+        hbg.close();
+        hbg.fill();
+
+        const titleLbl = createLabel('ModalTitle', panel, title, 30, Colors.textMain, true, width - 126, 48);
+        titleLbl.enableShadow = true;
+        titleLbl.shadowColor = new Color(4, 10, 26, 240);
+        titleLbl.shadowOffset = new Vec2(0, -2);
+        titleLbl.shadowBlur = 4;
+        titleLbl.node.setPosition(0, height / 2 - 48);
 
         createIconButton(
             'ModalClose',
             panel,
-            48,
-            48,
+            52,
+            52,
             Colors.slotEmpty,
             'close',
             Colors.textMain,
-            22,
+            24,
             () => {
                 if (onClose) {
                     onClose();
@@ -6401,9 +6515,9 @@ export class GameController extends Component {
                     this.closeModal();
                 }
             },
-            Colors.cardBorder,
-            'pill_hud'
-        ).node.setPosition(width / 2 - 42, height / 2 - 44);
+            Colors.secondary,
+            'home_btn_round'
+        ).node.setPosition(width / 2 - 44, height / 2 - 46);
 
         // 全局统一 Q 弹跳动弹出动效（总时长 0.30s）
         const panelOp = panel.addComponent(UIOpacity);
@@ -6590,10 +6704,10 @@ export class GameController extends Component {
             'EventResolveBtn',
             panel,
             allMet || isShield ? ctaLabel : '材料或晶核不足',
-            320,
-            66,
-            allMet || isShield ? (isShield ? Colors.warning : Colors.primary) : Colors.slotEmpty,
-            isShield ? '#1E1B18' : Colors.textMain,
+            360,
+            68,
+            allMet || isShield ? Colors.primary : Colors.slotEmpty,
+            Colors.textMain,
             22,
             () => {
                 if (!allMet && !isShield) {
@@ -6620,7 +6734,8 @@ export class GameController extends Component {
                     });
             },
             allMet || isShield ? '#FEF08A' : Colors.cardBorder,
-            allMet || isShield ? 'btn_primary' : 'btn_disabled'
+            allMet || isShield ? 'btn_primary' : 'btn_disabled',
+            allMet || isShield ? 'play' : undefined
         ).node.setPosition(0, -panelH / 2 + 58);
     }
 
@@ -6702,6 +6817,8 @@ export class GameController extends Component {
 
         const items: Array<{
             key: string;
+            iconKey: string;
+            fallbackIcon: UIIconType;
             title: string;
             sub: string;
             accent: string;
@@ -6713,7 +6830,9 @@ export class GameController extends Component {
         if (ev) {
             items.push({
                 key: 'event',
-                title: ev.shieldIntercepted ? '🛡 护盾拦截捷报' : `⚠ ${ev.title}`,
+                iconKey: ev.shieldIntercepted ? 'icon_shield' : 'icon_alert',
+                fallbackIcon: ev.shieldIntercepted ? 'trophy' : 'settings',
+                title: ev.shieldIntercepted ? '护盾拦截捷报' : ev.title,
                 sub: ev.shieldIntercepted ? '可直接领取残骸战利品' : ev.effectText,
                 accent: ev.shieldIntercepted ? '#FDE047' : '#FB7185',
                 btnLabel: ev.shieldIntercepted ? '领捷报' : '去处理',
@@ -6728,7 +6847,9 @@ export class GameController extends Component {
             const packTxt = pendingPacks > 0 ? ` + ${pendingPacks} 能量包` : '';
             items.push({
                 key: 'energy_yield',
-                title: '🔋 能源核心待领取',
+                iconKey: 'icon_core',
+                fallbackIcon: 'revive',
+                title: '能源核心待领取',
                 sub: `可领 ${pendingCores} 晶核${packTxt}`,
                 accent: '#34D399',
                 btnLabel: '直接领取',
@@ -6756,7 +6877,9 @@ export class GameController extends Component {
         if (readyCraft > 0) {
             items.push({
                 key: 'craft',
-                title: '🔧 研究与工坊成品就绪',
+                iconKey: 'icon_settings',
+                fallbackIcon: 'settings',
+                title: '研究与工坊成品就绪',
                 sub: `有 ${readyCraft} 件成品等待收取`,
                 accent: '#38BDF8',
                 btnLabel: '前往收取',
@@ -6771,7 +6894,9 @@ export class GameController extends Component {
         if (claimableMissions > 0) {
             items.push({
                 key: 'missions',
-                title: '🎁 委托奖励待领取',
+                iconKey: 'icon_supply',
+                fallbackIcon: 'bag',
+                title: '委托奖励待领取',
                 sub: `有 ${claimableMissions} 项奖励可一键领取`,
                 accent: '#FACC15',
                 btnLabel: '一键全领',
@@ -6796,7 +6921,9 @@ export class GameController extends Component {
         if (gs.getLiveStamina() >= gs.staminaMax) {
             items.push({
                 key: 'stamina_full',
-                title: '⚡ 今日能量已蓄满',
+                iconKey: 'icon_energy',
+                fallbackIcon: 'revive',
+                title: '今日能量已蓄满',
                 sub: `当前 ${gs.getLiveStamina()}/${gs.staminaMax} · 今日材料掉落位置已刷新`,
                 accent: '#7DD3FC',
                 btnLabel: '去闯关',
@@ -6815,28 +6942,32 @@ export class GameController extends Component {
         const rowW = 520;
         const rowH = 74;
         const gap = 10;
-        const panelH = 190 + shown.length * rowH + Math.max(0, shown.length - 1) * gap;
+        const panelH = 198 + shown.length * rowH + Math.max(0, shown.length - 1) * gap;
         const panel = this.clearAndShowModal(panelW, panelH, '星河领航简报', '#38BDF8', undefined, { closeOnMaskTap: true });
 
         let ry = panelH / 2 - 102 - rowH / 2;
         for (const it of shown) {
             const card = createUINode(`Brief_${it.key}`, panel, rowW, rowH);
             card.setPosition(0, ry);
-            drawRoundRect(card, rowW, rowH, 14, '#102046F2', it.accent, 1.8);
-            const tl = createLabel('BTitle', card, it.title, 20, it.accent, true, 330, 28);
+            drawRoundRect(card, rowW, rowH, 14, '#0B1836F2', it.accent, 1.8);
+            UIKit.bindIcon(card, `BIcon_${it.key}`, it.iconKey, 40, (fb) => {
+                const fg = fb.addComponent(Graphics);
+                drawUIIcon(fg, it.fallbackIcon, 28, it.accent);
+            }).setPosition(-rowW / 2 + 34, 0);
+            const tl = createLabel('BTitle', card, it.title, 19, it.accent, true, 280, 28);
             tl.horizontalAlign = Label.HorizontalAlign.LEFT;
-            tl.node.setPosition(-74, 15);
-            const sl = createLabel('BSub', card, it.sub, 15, '#CBD5E1', false, 330, 24);
+            tl.node.setPosition(-58, 15);
+            const sl = createLabel('BSub', card, it.sub, 15, '#CBD5E1', false, 280, 24);
             sl.horizontalAlign = Label.HorizontalAlign.LEFT;
-            sl.node.setPosition(-74, -15);
+            sl.node.setPosition(-58, -15);
 
             let acted = false;
             const b = createButton(
                 `BAct_${it.key}`,
                 card,
                 it.btnLabel,
-                132,
-                46,
+                146,
+                50,
                 Colors.primary,
                 Colors.textMain,
                 17,
@@ -6848,7 +6979,7 @@ export class GameController extends Component {
                 '#FFD08A',
                 'btn_primary'
             );
-            b.node.setPosition(rowW / 2 - 80, 0);
+            b.node.setPosition(rowW / 2 - 86, 0);
             ry -= rowH + gap;
         }
 
@@ -6856,14 +6987,16 @@ export class GameController extends Component {
             'BriefCloseBtn',
             panel,
             '开始今日航程',
-            260,
-            56,
+            288,
+            60,
             '#1E3A8A',
             Colors.textMain,
             21,
             () => this.closeModal(),
-            '#38BDF8'
-        ).node.setPosition(0, -panelH / 2 + 46);
+            '#38BDF8',
+            'btn_secondary',
+            'play'
+        ).node.setPosition(0, -panelH / 2 + 48);
         return true;
     }
 
@@ -6894,36 +7027,43 @@ export class GameController extends Component {
     // ==================== 系统设置弹窗 & 拯救母星背景故事弹窗 ====================
 
     private showSettingsModal(): void {
-        const panel = this.clearAndShowModal(560, 480, '系统设置', Colors.secondary);
+        const inBattle = GameState.instance.phase === 'playing' && Boolean(this.session);
+        const panelH = inBattle ? 548 : 480;
+        const panel = this.clearAndShowModal(560, panelH, '系统设置', Colors.secondary);
+        const rowShiftY = inBattle ? 34 : 0;
 
         const rows: Array<{
             name: string;
             y: number;
             icon: UIIconType;
+            iconKey: string;
             title: string;
             getOn: () => boolean;
             toggle: () => boolean;
         }> = [
             {
                 name: 'Bgm',
-                y: 96,
+                y: 96 + rowShiftY,
                 icon: 'music',
+                iconKey: 'icon_music',
                 title: '背景音乐',
                 getOn: () => AudioManager.isBgmEnabled(),
                 toggle: () => AudioManager.toggleBgm(),
             },
             {
                 name: 'Sfx',
-                y: 12,
+                y: 12 + rowShiftY,
                 icon: 'speaker_on',
+                iconKey: 'icon_sound_on',
                 title: '游戏音效',
                 getOn: () => AudioManager.isSfxEnabled(),
                 toggle: () => AudioManager.toggleSfx(),
             },
             {
                 name: 'Vibrate',
-                y: -72,
+                y: -72 + rowShiftY,
                 icon: 'vibrate',
+                iconKey: 'icon_vibrate',
                 title: '触感震动',
                 getOn: () => AudioManager.isVibrateEnabled(),
                 toggle: () => AudioManager.toggleVibrate(),
@@ -6937,55 +7077,118 @@ export class GameController extends Component {
                 drawRoundRect(fb, 476, 68, 20, '#0D1736F0', Colors.cardBorder, 2);
             });
 
-            const iconNode = createUINode(`SettingIcon_${row.name}`, card, 34, 34);
-            iconNode.setPosition(-192, 0);
-            const ig = iconNode.addComponent(Graphics);
-            const renderRowIcon = (on: boolean) => {
-                const ic: UIIconType = row.name === 'Sfx' ? (on ? 'speaker_on' : 'speaker_off') : row.icon;
-                drawUIIcon(ig, ic, 26, on ? Colors.secondary : '#64748B');
-            };
-            renderRowIcon(row.getOn());
+            const initialOn = row.getOn();
+            const initIconKey = row.name === 'Sfx' ? (initialOn ? 'icon_sound_on' : 'icon_sound_off') : row.iconKey;
+            const iconCtrl = UIKit.bindIconControlled(card, `SettingIcon_${row.name}`, initIconKey, 36, (fb) => {
+                const ig = fb.getComponent(Graphics) || fb.addComponent(Graphics);
+                const ic: UIIconType = row.name === 'Sfx' ? (initialOn ? 'speaker_on' : 'speaker_off') : row.icon;
+                drawUIIcon(ig, ic, 26, initialOn ? Colors.secondary : '#64748B');
+            });
+            iconCtrl.node.setPosition(-192, 0);
 
             createLabel(`SettingLabel_${row.name}`, card, row.title, 24, Colors.textMain, true, 220, 36).node.setPosition(-54, 0);
 
-            const initialOn = row.getOn();
             const tBtn = createButton(
                 `SettingToggle_${row.name}`,
                 card,
                 initialOn ? '已开启' : '已关闭',
-                136,
-                46,
+                140,
+                48,
                 initialOn ? Colors.success : '#1E2540',
                 Colors.textMain,
-                20,
+                19,
                 () => {
                     const nextOn = row.toggle();
-                    renderRowIcon(nextOn);
+                    const nextKey = row.name === 'Sfx' ? (nextOn ? 'icon_sound_on' : 'icon_sound_off') : row.iconKey;
+                    const nextVec: UIIconType = row.name === 'Sfx' ? (nextOn ? 'speaker_on' : 'speaker_off') : row.icon;
+                    iconCtrl.setKey(nextKey, (fb) => {
+                        const ig = fb.getComponent(Graphics) || fb.addComponent(Graphics);
+                        drawUIIcon(ig, nextVec, 26, nextOn ? Colors.secondary : '#64748B');
+                    });
                     tBtn.label.string = nextOn ? '已开启' : '已关闭';
                     tBtn.setSkin?.(nextOn ? 'btn_success' : 'btn_disabled');
                 },
                 initialOn ? '#6EE7B7' : '#475569',
                 initialOn ? 'btn_success' : 'btn_disabled'
             );
-            tBtn.node.setPosition(146, 0);
+            tBtn.node.setPosition(144, 0);
         }
 
-        if (GameState.instance.phase === 'playing' && this.session) {
+        if (inBattle && this.session) {
             const showQuickHome = !this.session.isTutorial && this.router.needsQuickHome();
-            const btnW = showQuickHome ? 152 : 210;
-            const btnFont = showQuickHome ? 20 : 22;
-            const btnH = showQuickHome ? 62 : 64;
+
+            // 主操作独占一行，次级操作下沉并列，层次分明
+            createButton(
+                'SettingsResumeBtn',
+                panel,
+                '继续游戏',
+                420,
+                68,
+                Colors.primary,
+                Colors.textMain,
+                24,
+                () => this.closeModal(),
+                '#FFD08A',
+                'btn_primary',
+                'play'
+            ).node.setPosition(0, -138);
+
+            const restartCost = this.getStageStaminaCost(
+                this.session.mode,
+                this.session.levelOrWave,
+                Boolean(this.session.isTutorial)
+            );
+            const restartLabel = restartCost > 0
+                ? `重开本关(-${restartCost}能量)`
+                : '重开本关';
+            const restartFont = restartCost > 0 ? 15 : 19;
+
+            const onRestart = () => {
+                if (!this.session) return;
+                const mode = this.session.mode;
+                const lv = this.session.levelOrWave;
+                if (restartCost > 0 && GameState.instance.getLiveStamina() < restartCost) {
+                    this.showStaminaRefillModal();
+                    return;
+                }
+                const settle = this.settleBattleExitIfNeeded('abandoned');
+                if (mode === 'endless') {
+                    if (this.session.endlessNodeConfig) {
+                        this.startEndlessNode(this.session.endlessNodeConfig);
+                    } else {
+                        this.startEndlessWave(lv);
+                    }
+                } else {
+                    this.startCampaignLevel(lv);
+                }
+                void settle;
+            };
 
             if (showQuickHome) {
+                createButton(
+                    'SettingsRestartBtn',
+                    panel,
+                    restartLabel,
+                    220,
+                    54,
+                    '#18305E',
+                    Colors.textMain,
+                    restartFont,
+                    onRestart,
+                    Colors.secondary,
+                    'btn_secondary',
+                    'replay'
+                ).node.setPosition(-120, -214);
+
                 createButton(
                     'SettingsHomeBtn',
                     panel,
                     '返回首页',
-                    btnW,
-                    btnH,
+                    220,
+                    54,
                     '#0D1736E6',
                     Colors.textMain,
-                    btnFont,
+                    19,
                     () => {
                         this.closeModal();
                         if (!this.session || this.session.finished || this.session.isTutorial) {
@@ -6998,84 +7201,40 @@ export class GameController extends Component {
                             void settle;
                         });
                     },
+                    Colors.cardBorder,
+                    'btn_disabled',
+                    'home'
+                ).node.setPosition(120, -214);
+            } else {
+                createButton(
+                    'SettingsRestartBtn',
+                    panel,
+                    restartLabel,
+                    280,
+                    54,
+                    '#18305E',
+                    Colors.textMain,
+                    restartFont,
+                    onRestart,
                     Colors.secondary,
                     'btn_secondary',
-                    'home'
-                ).node.setPosition(-168, -172);
+                    'replay'
+                ).node.setPosition(0, -214);
             }
-
-            const restartCost = this.getStageStaminaCost(
-                this.session.mode,
-                this.session.levelOrWave,
-                Boolean(this.session.isTutorial)
-            );
-            const restartLabel = restartCost > 0
-                ? (btnW >= 200 ? `重开本关(-${restartCost}能量)` : `重开(-${restartCost}能量)`)
-                : '重开本关';
-            const restartFont = restartCost > 0 ? (btnW >= 200 ? 17 : 15) : btnFont;
-
-            createButton(
-                'SettingsRestartBtn',
-                panel,
-                restartLabel,
-                btnW,
-                btnH,
-                '#18305E',
-                Colors.textMain,
-                restartFont,
-                () => {
-                    if (!this.session) return;
-                    const mode = this.session.mode;
-                    const lv = this.session.levelOrWave;
-                    if (restartCost > 0 && GameState.instance.getLiveStamina() < restartCost) {
-                        this.showStaminaRefillModal();
-                        return;
-                    }
-                    const settle = this.settleBattleExitIfNeeded('abandoned');
-                    if (mode === 'endless') {
-                        if (this.session.endlessNodeConfig) {
-                            this.startEndlessNode(this.session.endlessNodeConfig);
-                        } else {
-                            this.startEndlessWave(lv);
-                        }
-                    } else {
-                        this.startCampaignLevel(lv);
-                    }
-                    void settle;
-                },
-                Colors.secondary,
-                'btn_secondary',
-                'replay'
-            ).node.setPosition(showQuickHome ? 0 : -120, -172);
-
-            createButton(
-                'SettingsResumeBtn',
-                panel,
-                '继续游戏',
-                btnW,
-                btnH,
-                Colors.primary,
-                Colors.textMain,
-                btnFont,
-                () => this.closeModal(),
-                '#FFD08A',
-                'btn_primary',
-                'play'
-            ).node.setPosition(showQuickHome ? 168 : 120, -172);
         } else {
             createButton(
                 'SettingsDoneBtn',
                 panel,
                 '完成',
-                260,
-                64,
+                288,
+                66,
                 Colors.primary,
                 Colors.textMain,
                 24,
                 () => this.closeModal(),
                 '#FFD08A',
                 'btn_primary'
-            ).node.setPosition(0, -172);
+            ).node.setPosition(0, -174);
         }
     }
 

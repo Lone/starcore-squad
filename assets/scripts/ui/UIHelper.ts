@@ -145,10 +145,22 @@ export function createIconButton(
         drawRoundRect(node, width, height, Math.min(24, height / 2), bgHex, strokeHex, 2.5);
     }
 
-    const iconNode = createUINode(`${name}_Icon`, node, iconSize + 8, iconSize + 8);
-    const iconGfx = iconNode.addComponent(Graphics);
+    const iconAssetKey = UIKit.resolveIconAssetKey(icon);
+    let iconGfx: Graphics;
+    let iconCtrl: { node: Node; setKey: (nextKey: string, nextFallbackDraw?: (fallbackNode: Node) => void) => void } | null = null;
     let currentColor = iconColorHex;
-    drawUIIcon(iconGfx, icon, iconSize, currentColor);
+
+    if (iconAssetKey) {
+        iconCtrl = UIKit.bindIconControlled(node, `${name}_Icon`, iconAssetKey, iconSize + 4, (fb) => {
+            const fg = fb.getComponent(Graphics) || fb.addComponent(Graphics);
+            drawUIIcon(fg, icon, iconSize * 0.9, currentColor);
+        });
+        iconGfx = iconCtrl.node.getChildByName(`${name}_Icon_Fallback`)!.getComponent(Graphics)!;
+    } else {
+        const iconNode = createUINode(`${name}_Icon`, node, iconSize + 8, iconSize + 8);
+        iconGfx = iconNode.addComponent(Graphics);
+        drawUIIcon(iconGfx, icon, iconSize, currentColor);
+    }
 
     const btn = node.addComponent(Button);
     btn.transition = Button.Transition.SCALE;
@@ -163,7 +175,15 @@ export function createIconButton(
         iconGfx,
         setIcon: (next: UIIconType, nextColor?: string) => {
             if (nextColor) currentColor = nextColor;
-            drawUIIcon(iconGfx, next, iconSize, currentColor);
+            const nextKey = UIKit.resolveIconAssetKey(next);
+            if (iconCtrl && nextKey) {
+                iconCtrl.setKey(nextKey, (fb) => {
+                    const fg = fb.getComponent(Graphics) || fb.addComponent(Graphics);
+                    drawUIIcon(fg, next, iconSize * 0.9, currentColor);
+                });
+            } else {
+                drawUIIcon(iconGfx, next, iconSize, currentColor);
+            }
         },
     };
 }
@@ -239,6 +259,38 @@ export function createRoundActionButton(
     return { node: btnWrap, circleNode, button };
 }
 
+function inferButtonSkin(bgHex: string): UISkinKey {
+    const clean = (bgHex || '').replace('#', '').slice(0, 6);
+    if (clean.length !== 6) return 'btn_secondary';
+    const r = parseInt(clean.slice(0, 2), 16) / 255;
+    const g = parseInt(clean.slice(2, 4), 16) / 255;
+    const b = parseInt(clean.slice(4, 6), 16) / 255;
+    if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return 'btn_secondary';
+
+    const maxc = Math.max(r, g, b);
+    const minc = Math.min(r, g, b);
+    const d = maxc - minc;
+    const s = maxc > 0.001 ? d / maxc : 0;
+    const v = maxc;
+
+    // 低饱和度或极暗灰蓝视为禁用/次要弱化按钮
+    if (v < 0.28 || (s < 0.32 && b >= r * 0.95)) {
+        return 'btn_disabled';
+    }
+
+    let hue = 0;
+    if (d > 0.001) {
+        if (maxc === r) hue = ((g - b) / d + (g < b ? 6 : 0)) * 60;
+        else if (maxc === g) hue = ((b - r) / d + 2) * 60;
+        else hue = ((r - g) / d + 4) * 60;
+    }
+
+    if (hue >= 18 && hue <= 62) return 'btn_primary';
+    if (hue >= 115 && hue <= 178) return 'btn_success';
+    if (hue >= 248 && hue <= 325) return 'btn_purple';
+    return 'btn_secondary';
+}
+
 export function createButton(
     name: string,
     parent: Node,
@@ -255,33 +307,27 @@ export function createButton(
     iconColorHex?: string
 ): { node: Node; label: Label; graphics: Graphics; setSkin?: (next: UISkinKey) => void; iconGfx?: Graphics } {
     const node = createUINode(name, parent, width, height);
-    let graphics: Graphics;
-    let setSkin: ((next: UISkinKey) => void) | undefined;
-
-    if (skin) {
-        const attached = UIKit.attachSkin(node, skin, width, height, (fb) => {
-            drawRoundRect(fb, width, height, Math.min(24, height / 2), bgHex, strokeHex, 3);
-        });
-        graphics = attached.fallbackNode.getComponent(Graphics)!;
-        setSkin = attached.setSkin;
-    } else {
-        graphics = drawRoundRect(node, width, height, Math.min(24, height / 2), bgHex, strokeHex, 3);
-    }
+    const effectiveSkin: UISkinKey = skin ?? inferButtonSkin(bgHex);
+    const attached = UIKit.attachSkin(node, effectiveSkin, width, height, (fb) => {
+        drawRoundRect(fb, width, height, Math.min(24, height / 2), bgHex, strokeHex, 3);
+    });
+    const graphics = attached.fallbackNode.getComponent(Graphics)!;
+    const setSkin = attached.setSkin;
 
     let iconGfx: Graphics | undefined;
-    let labelWidth = width - 20;
+    let labelWidth = width - (width < 160 ? 32 : 40);
     let labelOffsetX = 0;
     let labelAlign = Label.HorizontalAlign.CENTER;
 
     if (icon) {
         const isMultiLine = text.includes('\n');
         const iconSize = isMultiLine
-            ? Math.max(24, Math.min(36, Math.round(fontSize * 1.38)))
-            : Math.max(20, Math.min(32, Math.round(fontSize * 1.12)));
-        const gap = width < 140 ? 7 : width < 220 ? 9 : 12;
-        const sidePad = width < 140 ? 12 : 16;
+            ? Math.max(24, Math.min(38, Math.round(fontSize * 1.4)))
+            : Math.max(22, Math.min(34, Math.round(fontSize * 1.24)));
+        const gap = width < 140 ? 6 : width < 220 ? 8 : 10;
+        const sidePad = width < 140 ? 18 : width < 220 ? 22 : 26;
 
-        // 估算最长行文字宽度，让 [图标 + 间距 + 文字] 整体居中谐调
+        // 估算最长行文字宽度，让 [图标 + 间距 + 文字] 整体居中谐调并避开两侧斜切倒角
         const lines = text.split('\n');
         let estLineW = 0;
         for (const ln of lines) {
@@ -296,10 +342,20 @@ export function createButton(
         const groupW = iconSize + gap + clampedEstW;
 
         const iconX = Math.max(-width / 2 + sidePad + iconSize / 2, -groupW / 2 + iconSize / 2);
-        const iconNode = createUINode(`${name}_Icon`, node, iconSize + 8, iconSize + 8);
-        iconNode.setPosition(iconX, 0);
-        iconGfx = iconNode.addComponent(Graphics);
-        drawUIIcon(iconGfx, icon, iconSize, iconColorHex || textHex);
+        const iconAssetKey = UIKit.resolveIconAssetKey(icon);
+        if (iconAssetKey) {
+            const ctrl = UIKit.bindIconControlled(node, `${name}_Icon`, iconAssetKey, iconSize + 4, (fb) => {
+                const fg = fb.getComponent(Graphics) || fb.addComponent(Graphics);
+                drawUIIcon(fg, icon, iconSize * 0.88, iconColorHex || textHex);
+            });
+            ctrl.node.setPosition(iconX, 2);
+            iconGfx = ctrl.node.getChildByName(`${name}_Icon_Fallback`)?.getComponent(Graphics) ?? undefined;
+        } else {
+            const iconNode = createUINode(`${name}_Icon`, node, iconSize + 8, iconSize + 8);
+            iconNode.setPosition(iconX, 2);
+            iconGfx = iconNode.addComponent(Graphics);
+            drawUIIcon(iconGfx, icon, iconSize, iconColorHex || textHex);
+        }
 
         const labelLeft = iconX + iconSize / 2 + gap;
         labelWidth = Math.max(40, width / 2 - sidePad - labelLeft);
@@ -309,9 +365,22 @@ export function createButton(
 
     const label = createLabel(`${name}_Label`, node, text, fontSize, textHex, true, labelWidth, height);
     label.horizontalAlign = labelAlign;
-    if (labelOffsetX !== 0) {
-        label.node.setPosition(labelOffsetX, 0);
+    const isLightText = (() => {
+        const clean = (textHex || '#FFFFFF').replace('#', '').slice(0, 6);
+        if (clean.length !== 6) return true;
+        const lum =
+            0.299 * parseInt(clean.slice(0, 2), 16) +
+            0.587 * parseInt(clean.slice(2, 4), 16) +
+            0.114 * parseInt(clean.slice(4, 6), 16);
+        return lum > 110;
+    })();
+    if (isLightText) {
+        label.enableShadow = true;
+        label.shadowColor = new Color(6, 12, 28, 225);
+        label.shadowOffset = new Vec2(0, -2);
+        label.shadowBlur = 3;
     }
+    label.node.setPosition(labelOffsetX, 2);
 
     const btn = node.addComponent(Button);
     btn.transition = Button.Transition.SCALE;

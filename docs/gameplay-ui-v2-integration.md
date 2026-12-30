@@ -144,7 +144,13 @@
   - 默认搬运速度为 `1×`；棋盘上方 5 个道具按钮角标放大至 **`36×36`**（字号 `22` 加粗 + 深暖棕描边 `#7C2D12`），`> 0` 显示库存数，**`0` 库存（含「回溯」）统一显示白色向右播放小三角图标**（`扩槽` 已满 6 槽显示 `满`、`磁铁` 选槽态显示 `×`）。
   - **回溯补齐 0 库存视频广告**：`onUseUndo()` 先校验 `this.board.canUndo()` 再依次消耗本局免费次数 / 背包 `undo` 库存 / 拉起 `prop_undo` 激励视频直回溯并上报 `ad/reward`。
   - **超频三态图标（`icon_prop_speed_1x/2x/3x.png`）与自由调速**：未激活显示冰蓝单箭头 `1×`；消耗 `booster_overclock` 库存或看 `booster_overclock` 视频激活后亮起金环并切至金黄双箭头 **`2×`**，本局内再次点击**不重复扣道具**，按 **`2× → 3×（炽热三箭头）→ 1× → 2×`** 自由切换（超频增益持续生效：派空即释槽 + 结算晶核/掉率 `+20%`）。**右上角角标不再显示 `3×`**，始终统一只表示库存数 / 0 库存播放三角。
-  - **锁定槽位角标化**：移除锁定槽位底部的 `解锁 / 广告解锁` 文字，锁头居中，右上角挂载 `30×30` 橙色角标（非教学关：有 `extra_slot` 库存显示数量，0 库存显示播放小三角）。
+  - **短宽屏 `fullHeight` 与三档紧凑队列适配（`resolveQueueLayoutTier`）**：
+  - `GameController.ts` `onLoad()` 将 `fullHeight` 下限由 `DESIGN_HEIGHT (1280)` 改为 `Math.max(960, Math.floor(vis.height))`，避免短宽屏（如 `HUAWEI VOL-AL00` `440×744` → `720×1217`）被虚增高度导致顶部偏移、底部队列裁切。
+  - 队列与槽位改为三档紧凑规格（略微压低队列高度、适度增加 4 层机器人纵向叠加度，`+N` 胶囊统一读取 `depthPillH` 完整落在跑道内）：
+    - 短屏档（`< 1260`）：`queueH=200` / `slotsH=108` / 机器人 `[74,54,42,32]` / 纵坐标 `[58,8,-28,-57]` / 胶囊 `-85`（高 `24`）；
+    - 标准档（`1260~1379`）：`queueH=216` / `slotsH=112` / 机器人 `[78,56,44,34]` / 纵坐标 `[64,10,-29,-61]` / 胶囊 `-92`（高 `24`）；
+    - 长屏档（`>= 1380`）：`queueH=238` / `slotsH=122` / 机器人 `[84,60,46,36]` / 纵坐标 `[72,12,-31,-66]` / 胶囊 `-101`（高 `26`）。
+- **锁定槽位角标化**：移除锁定槽位底部的 `解锁 / 广告解锁` 文字，锁头居中，右上角挂载 `30×30` 橙色角标（非教学关：有 `extra_slot` 库存显示数量，0 库存显示播放小三角）。
   - **派空即释槽防死档**：连体双机需双方均 `dispatchLeft <= 0` 后同步释放；`TransportBoard.pushSnapshot()` 自动将已释槽但在途 `to_cell` 机器人的工作量折算进快照，确保开启超频后使用回溯不丢失容量、不死档。
   - **零库存广告直开 & 仓库领取**：新增 `AdScene = 'booster_overclock'`（复用道具广告位 `adunit-88b3fcbc93021185`，每日 `5` 次 / 冷却 `30s`），局内 0 库存点击可看广告直开并绑定本局 `sessionId`；仓库「道具与图鉴」页同步新增「超频模块」`看广告 +1` 领取卡（并移除「能量与加速」Tab 中的重复静态卡）。
 - **任务系统 P0 + P1 升级（云函数 `xhqb-api` 与单机同构引擎 `LocalGameEngine.ts` 同步）**：
@@ -153,3 +159,35 @@
   - 通讯塔倍率**仅加成 `daily` 每日委托**，任务卡片实时展示加成后晶核，领奖 Toast 展示完整晶核与物品；
   - 新增 **每日全清活跃宝箱**（按解锁最高星域动态定档，含晶核 + 能量包 + 道具/超频/对应品质材料）与 **「一键领取」**（`mission/claim_all`）；
   - 精准化 `jumpTarget`（`BasePageView` 高亮并滚动至 `highlightBuildingId`，`WorldMapView` 聚焦至 `initialFocusLevel`）及智能默认 Tab。
+
+---
+
+## 9. 弹窗 UI 美化、质感 3D 按钮与全站统一图标体系（2026-12-30）
+
+### 9.1 全站 22 枚统一风格 3D 图标（`assets/bundles/lobby/ui/icons/`）
+- 统一采用 **冰青白高光 + 晴空/钴蓝切面 + 柔和靛紫/蓝紫轮廓与内阴影** 的光泽 3D 卡通科幻风格（`96×96 RGBA`，主体居中适应 `78×78` 安全框，绿幕 `#00FF00` 抠图去溢色）：
+  - **保留 6 枚原有一致图标**：`icon_rank`、`icon_settings`、`icon_planet`、`icon_supply`、`icon_codex`、`icon_core`；
+  - **替换 2 枚风格不一致图标**：`icon_lock`（原冷灰扁平挂锁）、`icon_star`（原粉晕五角星）；
+  - **新增 14 枚通用 UI 图标**：`icon_play`、`icon_replay`、`icon_revive`、`icon_share`、`icon_home`、`icon_close`、`icon_infinity`、`icon_alert`、`icon_shield`、`icon_energy`、`icon_music`、`icon_sound_on`、`icon_sound_off`、`icon_vibrate`。
+- 均已通过 Cocos Creator 资产库注册为 `sprite-frame`（`hasSubFrame: true`），由 `UIKit.ts` 的 `ALL_UI_ICON_KEYS` 与 `UI_ICON_TO_ASSET_KEY` 集中管理与预加载。
+
+### 9.2 升级 9-Slice 金属质感按钮与装甲弹窗框架（`assets/bundles/lobby/ui/`）
+- **5 款 3D 斜切金属质感按钮底板（`180×68 RGBA`，`SKIN_INSETS: [26, 26, 15, 16]`）**：
+  - `btn_primary.png`（琥珀金主操作）、`btn_secondary.png`（蓝钢青次操作）、`btn_success.png`（翡翠绿正向/开启）、`btn_purple.png`（皇家紫无尽/特殊）、`btn_disabled.png`（冷钢灰弱化/禁用/退出）。
+- **装甲科幻弹窗框架（`panel_modal.png`，`320×220 RGBA`，`SKIN_INSETS: [52, 52, 52, 52]`）**：
+  - 钢蓝倒角边框 + 冰青发光四角护甲 + 均匀深午夜蓝 `#0B1836` 内屏，支持短/高弹窗无畸变九宫格拉伸。
+
+### 9.3 通用组件与弹窗主次层级规范（`UIKit.ts` / `UIHelper.ts` / `GameController.ts`）
+- **`UIKit.ts`**：新增 `ALL_UI_ICON_KEYS`、`UI_ICON_TO_ASSET_KEY`、`resolveIconAssetKey()`、`preloadIcons()` 与 `bindIconControlled()`（支持 `sound_on ↔ sound_off`、`alert ↔ shield` 等动态切换且严格隔离 `Sprite` 与兜底 `Graphics`）。
+- **`UIHelper.ts`**：
+  - `createButton()` 增加 `inferButtonSkin(bgHex)` 自动皮肤推断（省略 `skin` 时也会自动挂载质感 3D 按钮）；避开两侧斜切倒角的加大安全内边距；已映射图标自动通过 `UIKit.bindIconControlled` 渲染 3D 图片图标（矢量兜底）；亮色按钮文字自动开启深色投影增强对比。
+  - `createIconButton()` 同样支持自动绑定已映射的 3D 图片图标。
+- **`GameController.ts` 弹窗规范**：
+  - **统一弹窗框架（`clearAndShowModal`）**：深色遮罩（`alpha=212`）+ 顶部装饰标题带 + 强调色发光分割线与菱形端饰 + `30px` 带投影标题 + 右上角 `52×52` `home_btn_round` 圆形关闭按钮（`icon_close.png`）。
+  - **首页危机警报按钮（`HomeEventAlertBtn`）**：切至 `bindIconControlled`（`icon_alert` / `icon_shield`）。
+  - **多按钮主次层级**：
+    - `showQuitBattleConfirmModal`：内嵌文案底框；左弱次要「确认退出」（`188×56` `btn_disabled`）+ 右大主操作「继续挑战」（`260×66` `btn_primary` + `icon_play`）。
+    - `showSettingsModal`：三行设置改用 `icon_music` / `icon_sound_on` / `icon_sound_off` / `icon_vibrate` 图片图标；局内双层排版（顶部全宽主操作「继续游戏」`420×68` `btn_primary` + 底部并列次级「重开本关」`220×54` `btn_secondary` 与「返回首页」`220×54` `btn_disabled`）。
+    - `showStaminaRefillModal`：顶部状态胶囊配 `icon_energy` + 双列能量包卡片（`228×134`）+ 底部全宽主按钮（`468×72` `btn_primary`）。
+    - `showVictoryModal`（主线/无尽）与 `handlePlayStuck`：说明文案置入深色内嵌底框；主 CTA 加宽至 `392×74`，次级操作行下沉并收窄至 `210×54`。
+    - `showSpaceEventModal`、`tryShowDailyBriefingModal`、`showNetworkRetryModal`、`showUnlockSceneAdModal`、`showUnlockLevelAdModal`：统一内嵌底框、白字投影主按钮，简报弹窗去除 Emoji 前缀改用统一 3D 图片图标。
