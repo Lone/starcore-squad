@@ -354,7 +354,7 @@ describe('xhqb-api cloud function engine', () => {
     // Clear node 0 and verify duplicate entry guard
     const node0 = grp1.stages[0];
     const s0 = await dispatch('battle/start', { mode: 'endless', levelOrWave: 1, endlessNodeId: node0.nodeId, requestId: 'ce_s0' }, ctx());
-    assert.equal(s0.data.staminaCost, 5);
+    assert.equal(s0.data.staminaCost, 12);
     const f0 = await dispatch('battle/finish', { sessionId: s0.data.sessionId, result: 'won' }, ctx());
     assert.ok(f0.data.materialsDropped.length >= 1);
     assert.equal(store._players.get('wx_endless_user').account.endlessBestWave, 1);
@@ -394,6 +394,7 @@ describe('xhqb-api cloud function engine', () => {
 
     // Clear remaining 4 nodes -> cannot ad-refresh when all cleared -> free next_round preserves freeRefreshUsed
     for (const st of stRef.data.state.endlessGroup.stages.slice(1)) {
+      currentNow = new Date(currentNow.getTime() + 480 * 1000 * 15);
       const bs = await dispatch('battle/start', { mode: 'endless', levelOrWave: st.slotIndex + 1, endlessNodeId: st.nodeId, requestId: `ce_${st.slotIndex}` }, ctx());
       await dispatch('battle/finish', { sessionId: bs.data.sessionId, result: 'won' }, ctx());
     }
@@ -616,6 +617,6 @@ describe('xhqb-api cloud function engine', () => {
     const bs = await dispatch('battle/start', { mode: 'campaign', levelOrWave: 20, requestId: 'cmm_bs' }, ctx());
     const bf = await dispatch('battle/finish', { sessionId: bs.data.sessionId, result: 'won', stars: 3, usedRevive: true }, ctx());
     assert.equal(bf.data.materialsDropped.length, 0);
-    assert.equal(bf.data.coresAwarded, Math.round(28 * 1.15));
+    assert.equal(bf.data.coresAwarded, Math.round(140 * 1.15));
   });
 });

@@ -71,6 +71,7 @@ const ENDLESS_TIER_CONFIGS: Record<
         iceRatio: number;
         linkedPairs: number;
         rewardCores: number;
+        staminaCost: number;
         normalPool: 'uncommon' | 'uncommon_or_rare' | 'rare';
         normalChance: number;
         specialChance: number;
@@ -79,16 +80,17 @@ const ENDLESS_TIER_CONFIGS: Record<
     normal: {
         tier: 'normal',
         label: '普通裂隙',
-        gridSize: 16,
-        initialSlots: 4,
+        gridSize: 28,
+        initialSlots: 5,
         variants: [
-            { gridSize: 16, initialSlots: 4, weight: 65 },
-            { gridSize: 16, initialSlots: 5, weight: 35 },
+            { gridSize: 28, initialSlots: 5, weight: 70 },
+            { gridSize: 28, initialSlots: 4, weight: 30 },
         ],
-        mysteryRatio: 0.22,
-        iceRatio: 0.12,
+        mysteryRatio: 0.15,
+        iceRatio: 0.10,
         linkedPairs: 1,
-        rewardCores: 85,
+        rewardCores: 140,
+        staminaCost: 8,
         normalPool: 'uncommon',
         normalChance: 0.45,
         specialChance: 0.25,
@@ -96,17 +98,17 @@ const ENDLESS_TIER_CONFIGS: Record<
     hard: {
         tier: 'hard',
         label: '困难裂隙',
-        gridSize: 16,
+        gridSize: 32,
         initialSlots: 4,
         variants: [
-            { gridSize: 16, initialSlots: 4, weight: 30 },
-            { gridSize: 18, initialSlots: 4, weight: 30 },
-            { gridSize: 16, initialSlots: 3, weight: 40 },
+            { gridSize: 32, initialSlots: 4, weight: 60 },
+            { gridSize: 32, initialSlots: 5, weight: 40 },
         ],
-        mysteryRatio: 0.3,
-        iceRatio: 0.16,
+        mysteryRatio: 0.22,
+        iceRatio: 0.15,
         linkedPairs: 2,
-        rewardCores: 125,
+        rewardCores: 200,
+        staminaCost: 10,
         normalPool: 'uncommon_or_rare',
         normalChance: 0.4,
         specialChance: 0.4,
@@ -114,16 +116,17 @@ const ENDLESS_TIER_CONFIGS: Record<
     nightmare: {
         tier: 'nightmare',
         label: '深渊裂隙',
-        gridSize: 18,
+        gridSize: 36,
         initialSlots: 4,
         variants: [
-            { gridSize: 18, initialSlots: 4, weight: 50 },
-            { gridSize: 18, initialSlots: 3, weight: 50 },
+            { gridSize: 36, initialSlots: 4, weight: 80 },
+            { gridSize: 36, initialSlots: 5, weight: 20 },
         ],
-        mysteryRatio: 0.35,
-        iceRatio: 0.2,
+        mysteryRatio: 0.30,
+        iceRatio: 0.20,
         linkedPairs: 3,
-        rewardCores: 180,
+        rewardCores: 280,
+        staminaCost: 12,
         normalPool: 'rare',
         normalChance: 0.4,
         specialChance: 0.55,
@@ -291,11 +294,23 @@ function getRecipeDef(recipeId: string) {
     return V2_CRAFT_RECIPES.find((r) => r.id === recipeId);
 }
 
-function getSceneRewards(sceneId: string): { baseClearCores: number; firstClearBonusCores: number } {
+function getSceneRewards(
+    sceneId: string,
+    levelNumber?: number
+): { baseClearCores: number; firstClearBonusCores: number } {
     const idx = Math.max(0, SCENES.findIndex((s) => s.id === sceneId));
+    const base = 28 + idx * 10;
+    const first = 45 + idx * 15;
+    if (levelNumber && levelNumber > 0 && levelNumber % 10 === 0) {
+        const mult = levelNumber % 20 === 0 ? 5 : 3;
+        return {
+            baseClearCores: base * mult,
+            firstClearBonusCores: first * 2,
+        };
+    }
     return {
-        baseClearCores: 28 + idx * 10,
-        firstClearBonusCores: 45 + idx * 15,
+        baseClearCores: base,
+        firstClearBonusCores: first,
     };
 }
 
@@ -1642,7 +1657,14 @@ export class LocalGameEngine {
                     }
                     clearCount = doc.levels[String(levelOrWave)]?.clearCount || 0;
                     const isFreeFirstClear = levelOrWave <= FREE_STAMINA_MAX_LEVEL && clearCount === 0;
-                    staminaCost = isFreeFirstClear ? 0 : LEVEL_STAMINA_COST;
+                    staminaCost =
+                        levelOrWave % 10 === 0
+                            ? levelOrWave % 20 === 0
+                                ? 15
+                                : 10
+                            : isFreeFirstClear
+                                ? 0
+                                : LEVEL_STAMINA_COST;
                 }
             } else {
                 if (levelOrWave < 1) throw new LocalEngineError('INVALID_WAVE', '无尽波次必须 >= 1');
@@ -1664,7 +1686,10 @@ export class LocalGameEngine {
                 }
                 endlessNodeId = targetStage.nodeId;
                 endlessSlotIndex = targetStage.slotIndex;
-                staminaCost = LEVEL_STAMINA_COST;
+                const tierCfg =
+                    ENDLESS_TIER_CONFIGS[targetStage.tier as 'normal' | 'hard' | 'nightmare'] ||
+                    ENDLESS_TIER_CONFIGS.normal;
+                staminaCost = tierCfg.staminaCost || LEVEL_STAMINA_COST;
             }
 
             this.syncStamina(doc, now);
@@ -1815,7 +1840,7 @@ export class LocalGameEngine {
                 }
 
                 const sc = getSceneForLevel(session.levelOrWave);
-                const rewards = getSceneRewards(sc.id);
+                const rewards = getSceneRewards(sc.id, session.levelOrWave);
                 const lvKey = String(session.levelOrWave);
                 const rec = doc.levels[lvKey] || { bestStars: 0, clearCount: 0, firstClearedAt: null, adUnlocked: false };
                 isFirstClear = !rec.firstClearedAt;

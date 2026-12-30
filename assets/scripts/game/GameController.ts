@@ -51,8 +51,10 @@ import {
     COMMON_POOL_PITY_CURVE,
     getAdRule,
     getBuildingDef,
+    getCampaignStaminaCost,
     getCommonMaterials,
     getDropSignalHint,
+    getEndlessStaminaCost,
     getItemDisplayName,
     getItemInventoryCap,
     getLevelDropMaterials,
@@ -87,7 +89,19 @@ import {
     TOTAL_CAMPAIGN_LEVELS,
 } from '../data/GameTypes';
 import { getCampaignLevel, PixelArtLevelDef } from '../data/PixelArtLibrary';
-import { generateCampaignStage, generateEndlessNodeStage, generateEndlessStage, generateTutorialStage, getCampaignLevelSpec, prewarmCampaignStage, prewarmEndlessNodeStage } from '../data/ResourceLevels';
+import {
+    createCampaignStageStepper,
+    createEndlessNodeStageStepper,
+    generateCampaignStage,
+    generateEndlessNodeStage,
+    generateEndlessStage,
+    generateTutorialStage,
+    getCampaignLevelSpec,
+    prewarmCampaignStage,
+    prewarmEndlessNodeStage,
+    type GeneratedStage,
+    type StagedGenerationHandle,
+} from '../data/ResourceLevels';
 import { getStarMapNode, STAR_MAP_NODES } from '../data/StarMapConfig';
 import { Platform } from '../platform/Platform';
 import { DEFAULT_COMMUNITY_CONTENT, SHARE_IMAGES } from '../platform/PlatformConfig';
@@ -201,6 +215,7 @@ export class GameController extends Component {
     private battleRequestPending = false;
     private settleGate = new BattleSettleGate();
     private crystalPoolPrewarmed = false;
+    private crystalPoolTarget = 324;
     private prewarmTimerId: ReturnType<typeof setTimeout> | null = null;
     private activeWinPanel: Node | null = null;
     private winSettleToken = 0;
@@ -338,7 +353,25 @@ export class GameController extends Component {
     private gameplayView: GameplayVisualView | null = null;
     private boardGraphics!: Graphics;
     private dockQueueGraphics!: Graphics;
-    private playTitleLabel!: Label;
+    private playLoadingOverlay: Node | null = null;
+    private playLoadingOpacity: UIOpacity | null = null;
+    private playLoadingRingNode: Node | null = null;
+    private playLoadingSubLabel: Label | null = null;
+    private playLoadingTimeoutBox: Node | null = null;
+    private playLoadingFadingOut = false;
+    private pendingStageGen: {
+        mode: PlayMode;
+        levelOrWave: number;
+        isTutorial: boolean;
+        boosterId?: 'booster_overclock';
+        endlessStage?: ServerEndlessNodeStage;
+        expectedCost: number;
+        expectedSeedOffset: number;
+        stepHandle: StagedGenerationHandle;
+        elapsed: number;
+        timedOut: boolean;
+        recreate: () => StagedGenerationHandle;
+    } | null = null;
     private playSubLabel!: Label;
     private playHintLabel!: Label;
     private playHintTimer = 0;
@@ -2495,7 +2528,7 @@ export class GameController extends Component {
             createButton(
                 'EndlessStartBtn',
                 panel,
-                `开始挑战（消耗 ${V2_STAMINA_RULES.levelCost} 能量）`,
+                `开始挑战（消耗 ${getEndlessStaminaCost(stage.tier)} 能量）`,
                 360,
                 68,
                 Colors.primary,
@@ -2517,7 +2550,7 @@ export class GameController extends Component {
         const scene = getSceneForLevel(level);
         const spec = getCampaignLevelSpec(level);
         const pattern = getCampaignLevel(level);
-        const rewards = getSceneClearRewards(scene.id);
+        const rewards = getSceneClearRewards(scene.id, level);
         const unlocked = gs.isLevelUnlocked(level);
         const stars = gs.getLevelStars(level);
         const cleared = stars > 0;
@@ -2667,9 +2700,10 @@ export class GameController extends Component {
 
         const btnY = -panelH / 2 + 60;
         if (unlocked) {
+            const levelCost = getCampaignStaminaCost(level, clearCount);
             const btnLabel = isFreeFirstClear
                 ? '开始挑战（免费首通）'
-                : `开始挑战（消耗 ${V2_STAMINA_RULES.levelCost} 能量）`;
+                : `开始挑战（消耗 ${levelCost} 能量）`;
             createButton(
                 'CampaignStartBtn',
                 panel,
@@ -4816,6 +4850,11 @@ export class GameController extends Component {
 
         // 顶部左侧（与胶囊对齐）：仅保留「返回」与「设置」，尺寸统一与全局返回按钮一致（64×64）
         createGlobalBackButton('PlayBackBtn', this.playLayer, () => {
+            if (this.pendingStageGen) {
+                this.cancelPendingStageGen();
+                this.navigateBack();
+                return;
+            }
             if (!this.session || this.session.finished || this.session.isTutorial) {
                 this.navigateBack();
                 return;
@@ -5001,6 +5040,8 @@ export class GameController extends Component {
         const plb = createLabel('TutorialPointerText', this.tutorialPointerNode, '点我出击', 16, '#0F172A', true, 90, 26);
         plb.node.setPosition(0, 23);
         this.tutorialPointerNode.active = false;
+
+        this.buildPlayLoadingOverlay();
 
         // 异步预载 V2 局内贴图（首次就绪后立即刷新）
         void this.gameplayView.loadAssets().then((ok) => {
@@ -5464,8 +5505,7 @@ export class GameController extends Component {
                         return;
                     }
                     expectedSeedOffset = gs.getLevelClearCount(levelOrWave);
-                    const isFreeFirstClear = levelOrWave <= V2_STAMINA_RULES.freeMaxLevel && expectedSeedOffset === 0;
-                    expectedCost = isFreeFirstClear ? 0 : V2_STAMINA_RULES.levelCost;
+                    expectedCost = getCampaignStaminaCost(levelOrWave, expectedSeedOffset);
                     if (expectedCost > 0 && gs.getLiveStamina() < expectedCost) {
                         this.showStaminaRefillModal();
                         return;
@@ -5479,7 +5519,7 @@ export class GameController extends Component {
                         this.showToast('本轮已征服该裂隙，请选择其他节点');
                         return;
                     }
-                    expectedCost = V2_STAMINA_RULES.levelCost;
+                    expectedCost = getEndlessStaminaCost(endlessStage?.tier);
                     if (gs.getLiveStamina() < expectedCost) {
                         this.showStaminaRefillModal();
                         return;
@@ -5487,63 +5527,215 @@ export class GameController extends Component {
                 }
             }
 
-            // 乐观秒进：立即构造/命中缓存棋盘并切入对局页，后台串行同步权威 sessionId
-            const stage = isTutorial
-                ? generateTutorialStage()
-                : mode === 'endless'
-                    ? (endlessStage ? generateEndlessNodeStage(endlessStage) : generateEndlessStage(levelOrWave))
-                    : generateCampaignStage(levelOrWave, expectedSeedOffset);
+            const makeHandle = (): StagedGenerationHandle | null => {
+                if (isTutorial) return null;
+                if (mode === 'endless') {
+                    return endlessStage ? createEndlessNodeStageStepper(endlessStage) : null;
+                }
+                return createCampaignStageStepper(levelOrWave, expectedSeedOffset);
+            };
 
-            if (expectedCost > 0) {
-                gs.applyOptimisticStaminaSpend(expectedCost);
-            }
-
-            const prevSettleWait = this.settleGate.waitPending();
-            this.enterPlayStage(stage, isTutorial, {
-                sessionId: undefined,
-                staminaCost: expectedCost,
-                overclockActive: boosterId === 'booster_overclock',
-                seedOffset: expectedSeedOffset,
-                endlessNodeId: endlessStage?.nodeId,
-                endlessNodeConfig: endlessStage,
-            });
-            const currentSes = this.session!;
-
-            const startPromise: Promise<string | undefined> = (async () => {
-                await prevSettleWait;
-                const res = await ApiClient.startBattle({
+            const handle = makeHandle();
+            if (!handle || handle.cached) {
+                const stage = isTutorial
+                    ? generateTutorialStage()
+                    : handle?.cached
+                        ? handle.cached
+                        : generateEndlessStage(levelOrWave);
+                this.commitGeneratedStageAndStartBattle(
+                    stage,
                     mode,
                     levelOrWave,
-                    endlessNodeId: endlessStage?.nodeId,
+                    isTutorial,
                     boosterId,
-                    requestId: ApiClient.genRequestId('bstart'),
-                });
-                if (typeof res.remainingStamina === 'number') {
-                    gs.applyLocalStaminaSnapshot(res.remainingStamina, res.nextRegenInSeconds);
-                }
-                currentSes.sessionId = res.sessionId;
-                currentSes.staminaCost = res.staminaCost;
-                return res.sessionId;
-            })();
-            currentSes.sessionReadyPromise = startPromise;
+                    endlessStage,
+                    expectedCost,
+                    expectedSeedOffset
+                );
+                return;
+            }
 
-            void startPromise.catch((err: any) => {
-                void gs.refreshFromServer().catch(() => {});
-                if (this.session !== currentSes || currentSes.finished || GameState.instance.phase !== 'playing') {
-                    return;
-                }
-                currentSes.finished = true;
-                this.navigateBack();
-                if (err instanceof ApiError && err.code === 'INSUFFICIENT_STAMINA') {
-                    this.showStaminaRefillModal();
-                } else if (err instanceof ApiError && err.code === 'SCENE_EVENT_BLOCKED') {
-                    this.showSpaceEventModal();
-                } else {
-                    this.showToast(err instanceof ApiError ? err.message : '无法进入关卡，请检查网络', 2.4);
-                }
-            });
+            // 冷生成路径：先切入对局页并显示「探索中…」遮罩，分帧生成完成后再扣体力开局
+            this.cancelPendingStageGen();
+            const playRoute: RouteEntry = {
+                page: 'play',
+                mode,
+                levelOrWave,
+                endlessNodeId: endlessStage?.nodeId,
+                isTutorial,
+            };
+            if (GameState.instance.phase === 'playing') {
+                this.router.replace(playRoute);
+            } else {
+                this.router.push(playRoute);
+            }
+            GameState.instance.phase = 'playing';
+            this.hideAllLayers();
+            this.playLayer.active = true;
+            this.applyGameplayUnifiedBg();
+
+            const sceneName =
+                mode === 'endless'
+                    ? '无尽裂隙 · 正在测绘深空星图'
+                    : `${getSceneForLevel(levelOrWave).name} · 正在测绘星域坐标`;
+            this.showPlayLoadingOverlay(sceneName);
+
+            this.pendingStageGen = {
+                mode,
+                levelOrWave,
+                isTutorial,
+                boosterId,
+                endlessStage,
+                expectedCost,
+                expectedSeedOffset,
+                stepHandle: handle,
+                elapsed: 0,
+                timedOut: false,
+                recreate: () => makeHandle()!,
+            };
         } finally {
             this.battleRequestPending = false;
+        }
+    }
+
+    private commitGeneratedStageAndStartBattle(
+        stage: GeneratedStage,
+        mode: PlayMode,
+        levelOrWave: number,
+        isTutorial: boolean,
+        boosterId: 'booster_overclock' | undefined,
+        endlessStage: ServerEndlessNodeStage | undefined,
+        expectedCost: number,
+        expectedSeedOffset: number
+    ): void {
+        const gs = GameState.instance;
+        const neededPool = stage.rows * stage.cols;
+        if (neededPool > this.crystalPoolTarget) {
+            this.crystalPoolTarget = neededPool;
+            this.crystalPoolPrewarmed = false;
+        }
+        if (expectedCost > 0) {
+            gs.applyOptimisticStaminaSpend(expectedCost);
+        }
+
+        const prevSettleWait = this.settleGate.waitPending();
+        this.enterPlayStage(stage, isTutorial, {
+            sessionId: undefined,
+            staminaCost: expectedCost,
+            overclockActive: boosterId === 'booster_overclock',
+            seedOffset: expectedSeedOffset,
+            endlessNodeId: endlessStage?.nodeId,
+            endlessNodeConfig: endlessStage,
+        });
+        const currentSes = this.session!;
+
+        const startPromise: Promise<string | undefined> = (async () => {
+            await prevSettleWait;
+            const res = await ApiClient.startBattle({
+                mode,
+                levelOrWave,
+                endlessNodeId: endlessStage?.nodeId,
+                boosterId,
+                requestId: ApiClient.genRequestId('bstart'),
+            });
+            if (typeof res.remainingStamina === 'number') {
+                gs.applyLocalStaminaSnapshot(res.remainingStamina, res.nextRegenInSeconds);
+            }
+            currentSes.sessionId = res.sessionId;
+            currentSes.staminaCost = res.staminaCost;
+            return res.sessionId;
+        })();
+        currentSes.sessionReadyPromise = startPromise;
+
+        void startPromise.catch((err: any) => {
+            void gs.refreshFromServer().catch(() => {});
+            if (this.session !== currentSes || currentSes.finished || GameState.instance.phase !== 'playing') {
+                return;
+            }
+            currentSes.finished = true;
+            this.navigateBack();
+            if (err instanceof ApiError && err.code === 'INSUFFICIENT_STAMINA') {
+                this.showStaminaRefillModal();
+            } else if (err instanceof ApiError && err.code === 'SCENE_EVENT_BLOCKED') {
+                this.showSpaceEventModal();
+            } else {
+                this.showToast(err instanceof ApiError ? err.message : '无法进入关卡，请检查网络', 2.4);
+            }
+        });
+    }
+
+    private buildPlayLoadingOverlay(): void {
+        const overlay = createUINode('PlayLoadingOverlay', this.playLayer, this.fullWidth, this.fullHeight);
+        this.playLoadingOverlay = overlay;
+        const op = overlay.addComponent(UIOpacity);
+        op.opacity = 255;
+        this.playLoadingOpacity = op;
+
+        const bg = overlay.addComponent(Graphics);
+        bg.fillColor = new Color(8, 13, 30, 238);
+        bg.rect(-this.fullWidth / 2, -this.fullHeight / 2, this.fullWidth, this.fullHeight);
+        bg.fill();
+
+        const ring = createUINode('PlayLoadingRing', overlay, 120, 120);
+        ring.setPosition(0, 72);
+        this.playLoadingRingNode = ring;
+        const rg = ring.addComponent(Graphics);
+        rg.strokeColor = new Color(56, 189, 248, 220);
+        rg.lineWidth = 4;
+        rg.arc(0, 0, 44, 0.25, Math.PI * 1.45, false);
+        rg.stroke();
+        rg.strokeColor = new Color(250, 204, 21, 190);
+        rg.lineWidth = 3;
+        rg.arc(0, 0, 32, Math.PI * 0.6, Math.PI * 1.85, false);
+        rg.stroke();
+
+        createLabel('PlayLoadingTitle', overlay, '探索中…', 30, '#F8FAFC', true, 360, 42).node.setPosition(0, -18);
+        this.playLoadingSubLabel = createLabel(
+            'PlayLoadingSub',
+            overlay,
+            '正在测绘星域坐标',
+            18,
+            '#94A3B8',
+            false,
+            520,
+            32
+        );
+        this.playLoadingSubLabel.node.setPosition(0, -56);
+
+        const timeoutBox = createUINode('PlayLoadingTimeoutBox', overlay, 420, 120);
+        timeoutBox.setPosition(0, -148);
+        this.playLoadingTimeoutBox = timeoutBox;
+        createLabel('PlayLoadingTimeoutHint', timeoutBox, '星图生成耗时较长，请重试或返回', 18, '#FDE047', false, 400, 28).node.setPosition(0, 36);
+        createButton('PlayLoadingRetryBtn', timeoutBox, '重试', 160, 54, Colors.primary, Colors.textMain, 20, () => {
+            if (!this.pendingStageGen) return;
+            this.pendingStageGen.elapsed = 0;
+            this.pendingStageGen.timedOut = false;
+            this.pendingStageGen.stepHandle = this.pendingStageGen.recreate();
+            if (this.playLoadingTimeoutBox) this.playLoadingTimeoutBox.active = false;
+        }).node.setPosition(-96, -18);
+        createButton('PlayLoadingBackBtn', timeoutBox, '返回', 160, 54, Colors.slotEmpty, Colors.textMain, 20, () => {
+            this.cancelPendingStageGen();
+            this.navigateBack();
+        }).node.setPosition(96, -18);
+        timeoutBox.active = false;
+
+        overlay.active = false;
+    }
+
+    private showPlayLoadingOverlay(subText: string): void {
+        if (!this.playLoadingOverlay || !this.playLoadingOverlay.isValid) return;
+        this.playLoadingFadingOut = false;
+        if (this.playLoadingOpacity) this.playLoadingOpacity.opacity = 255;
+        if (this.playLoadingSubLabel) this.playLoadingSubLabel.string = subText;
+        if (this.playLoadingTimeoutBox) this.playLoadingTimeoutBox.active = false;
+        this.playLoadingOverlay.active = true;
+    }
+
+    private cancelPendingStageGen(): void {
+        this.pendingStageGen = null;
+        this.playLoadingFadingOut = false;
+        if (this.playLoadingOverlay && this.playLoadingOverlay.isValid) {
+            this.playLoadingOverlay.active = false;
         }
     }
 
@@ -8508,9 +8700,52 @@ export class GameController extends Component {
             }
         }
 
-        // 非对局期间分帧预热晶核/小车对象池，消除首次进 16×16/18×18 大关的节点创建尖峰
+        // 非对局期间分帧预热晶核/小车对象池，消除首次进大关的节点创建尖峰
         if (GameState.instance.phase !== 'playing' && !this.crystalPoolPrewarmed && this.gameplayView?.isReady()) {
-            this.crystalPoolPrewarmed = this.gameplayView.prewarmPoolsStep(324, 36);
+            this.crystalPoolPrewarmed = this.gameplayView.prewarmPoolsStep(Math.max(324, this.crystalPoolTarget), 36);
+        }
+
+        // 局内「探索中…」冷生成分帧推进与 200ms 淡出
+        if (this.pendingStageGen) {
+            if (this.playLoadingRingNode && this.playLoadingRingNode.isValid) {
+                this.playLoadingRingNode.angle -= dt * 110;
+            }
+            if (!this.pendingStageGen.timedOut) {
+                this.pendingStageGen.elapsed += dt;
+                if (this.pendingStageGen.stepHandle.step(8)) {
+                    const req = this.pendingStageGen;
+                    this.pendingStageGen = null;
+                    const stage = req.stepHandle.finalize();
+                    this.commitGeneratedStageAndStartBattle(
+                        stage,
+                        req.mode,
+                        req.levelOrWave,
+                        req.isTutorial,
+                        req.boosterId,
+                        req.endlessStage,
+                        req.expectedCost,
+                        req.expectedSeedOffset
+                    );
+                    this.playLoadingFadingOut = true;
+                } else if (this.pendingStageGen.elapsed >= 8.0) {
+                    this.pendingStageGen.timedOut = true;
+                    if (this.playLoadingTimeoutBox) this.playLoadingTimeoutBox.active = true;
+                }
+            }
+        } else if (this.playLoadingFadingOut && this.playLoadingOverlay && this.playLoadingOverlay.isValid) {
+            if (this.playLoadingOpacity && this.playLoadingOpacity.isValid) {
+                const nextOp = this.playLoadingOpacity.opacity - Math.round(dt * 1275);
+                if (nextOp <= 0) {
+                    this.playLoadingOpacity.opacity = 0;
+                    this.playLoadingOverlay.active = false;
+                    this.playLoadingFadingOut = false;
+                } else {
+                    this.playLoadingOpacity.opacity = nextOp;
+                }
+            } else {
+                this.playLoadingOverlay.active = false;
+                this.playLoadingFadingOut = false;
+            }
         }
 
         if (this.bootOverlayNode && this.bootOverlayNode.isValid && this.bootOverlayNode.active) {

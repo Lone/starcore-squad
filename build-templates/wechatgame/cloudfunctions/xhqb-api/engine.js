@@ -1290,7 +1290,14 @@ async function dispatch(action, rawPayload, ctx) {
           }
           clearCount = doc.levels[String(levelOrWave)]?.clearCount || 0;
           const isFreeFirstClear = levelOrWave <= FREE_STAMINA_MAX_LEVEL && clearCount === 0;
-          staminaCost = isFreeFirstClear ? 0 : LEVEL_STAMINA_COST;
+          staminaCost =
+            levelOrWave % 10 === 0
+              ? levelOrWave % 20 === 0
+                ? 15
+                : 10
+              : isFreeFirstClear
+                ? 0
+                : LEVEL_STAMINA_COST;
         }
       } else {
         if (levelOrWave < 1) throw new AppError('INVALID_WAVE', 'Endless wave must be >= 1');
@@ -1311,7 +1318,8 @@ async function dispatch(action, rawPayload, ctx) {
         }
         endlessNodeId = targetStage.nodeId;
         endlessSlotIndex = targetStage.slotIndex;
-        staminaCost = LEVEL_STAMINA_COST;
+        const tierCfg = ENDLESS_TIER_CONFIGS[targetStage.tier] || ENDLESS_TIER_CONFIGS.normal;
+        staminaCost = tierCfg.staminaCost || LEVEL_STAMINA_COST;
       }
 
       syncStamina(doc, now);
@@ -1476,8 +1484,10 @@ async function dispatch(action, rawPayload, ctx) {
         if (isFirstClear) rec.firstClearedAt = now.toISOString();
         doc.levels[lvKey] = rec;
 
-        baseCores = sc.baseClearCores;
-        firstClearBonus = isFirstClear ? sc.firstClearBonusCores : 0;
+        const isBoss = session.levelOrWave > 0 && session.levelOrWave % 10 === 0;
+        const bossMult = session.levelOrWave % 20 === 0 ? 5 : 3;
+        baseCores = isBoss ? sc.baseClearCores * bossMult : sc.baseClearCores;
+        firstClearBonus = isFirstClear ? (isBoss ? sc.firstClearBonusCores * 2 : sc.firstClearBonusCores) : 0;
         perfBonus = (payload.usedRevive ? 0 : 12) + (payload.highEfficiency ? 8 : 0);
 
         doc.account.totalStars += starsDelta;

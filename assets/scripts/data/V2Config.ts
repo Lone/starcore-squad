@@ -848,11 +848,40 @@ export function getLevelDropMaterials(level: number, dayKey?: string): MaterialD
     return mats ? mats.slice() : [];
 }
 
-export function getSceneClearRewards(sceneId: SceneId): { baseClearCores: number; firstClearBonusCores: number } {
+export function getCampaignStaminaCost(levelNumber: number, clearCount = 0): number {
+    const lv = Math.max(0, Math.floor(levelNumber || 0));
+    if (lv === 0) return 0;
+    if (lv % 10 === 0) {
+        return lv % 20 === 0 ? 15 : 10;
+    }
+    const isFreeFirstClear = lv <= V2_STAMINA_RULES.freeMaxLevel && clearCount === 0;
+    return isFreeFirstClear ? 0 : V2_STAMINA_RULES.levelCost;
+}
+
+export function getEndlessStaminaCost(tier?: string): number {
+    if (tier === 'nightmare') return 12;
+    if (tier === 'hard') return 10;
+    if (tier === 'normal') return 8;
+    return V2_STAMINA_RULES.levelCost;
+}
+
+export function getSceneClearRewards(
+    sceneId: SceneId,
+    levelNumber?: number
+): { baseClearCores: number; firstClearBonusCores: number } {
     const idx = Math.max(0, SCENE_ORDER.indexOf(sceneId));
+    const base = 28 + idx * 10;
+    const first = 45 + idx * 15;
+    if (levelNumber && levelNumber > 0 && levelNumber % 10 === 0) {
+        const mult = levelNumber % 20 === 0 ? 5 : 3;
+        return {
+            baseClearCores: base * mult,
+            firstClearBonusCores: first * 2,
+        };
+    }
     return {
-        baseClearCores: 28 + idx * 10,
-        firstClearBonusCores: 45 + idx * 15,
+        baseClearCores: base,
+        firstClearBonusCores: first,
     };
 }
 

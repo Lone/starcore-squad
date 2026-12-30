@@ -249,7 +249,7 @@ describe('LocalGameEngine standalone lifecycle', () => {
         const node0 = grp1.stages[0];
         const s0 = await engine.dispatch('battle/start', { mode: 'endless', levelOrWave: 1, endlessNodeId: node0.nodeId, requestId: 'e_s0' });
         assert.equal(s0.ok, true);
-        assert.equal(s0.data.staminaCost, 5);
+        assert.equal(s0.data.staminaCost, 12);
         const f0 = await engine.dispatch('battle/finish', { sessionId: s0.data.sessionId, result: 'won' });
         assert.equal(f0.ok, true);
         assert.ok(f0.data.materialsDropped.length >= 1);
@@ -293,6 +293,7 @@ describe('LocalGameEngine standalone lifecycle', () => {
 
         // Clear remaining 4 nodes then verify free endless/next_round preserves daily free refresh usage
         for (const st of stRef.data.state.endlessGroup.stages.slice(1)) {
+            nowMs += 480 * 1000 * 15;
             const bs = await engine.dispatch('battle/start', { mode: 'endless', levelOrWave: st.slotIndex + 1, endlessNodeId: st.nodeId, requestId: `e_slot_${st.slotIndex}` });
             assert.equal(bs.ok, true);
             const bf = await engine.dispatch('battle/finish', { sessionId: bs.data.sessionId, result: 'won' });
@@ -589,8 +590,8 @@ describe('LocalGameEngine standalone lifecycle', () => {
         const bf = await engine.dispatch('battle/finish', { sessionId: bs.data.sessionId, result: 'won', stars: 3, usedRevive: true });
         assert.equal(bf.ok, true);
         assert.equal(bf.data.materialsDropped.length, 0);
-        // 第 20 关 baseCores=28，非首通无 perfBonus，×1.15 = Math.round(28 * 1.15) = 32
-        assert.equal(bf.data.coresAwarded, Math.round(28 * 1.15));
+        // 第 20 关为 32×32 攻坚关：baseCores = 28*5 = 140，非首通无 perfBonus，×1.15 = Math.round(140 * 1.15) = 161
+        assert.equal(bf.data.coresAwarded, Math.round(140 * 1.15));
     });
 });
 

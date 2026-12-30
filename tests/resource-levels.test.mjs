@@ -79,12 +79,12 @@ describe('ResourceLevels 图底饱和度分层', () => {
         assert.equal(new Set(innerCells.map((cell) => cell.colorId)).size, 1);
     });
 
-    it('主线第一星域内完成 12→14→16 跃升，46 关起进入 18×18 且全段可解', () => {
+    it('主线第一星域内完成 12→14→16 跃升，46 关起进入 18×18 且攻坚关按 24/32 分层可解', () => {
         const expected = [
             [1, 12, 3], [5, 12, 3],
             [6, 14, 3], [12, 14, 3],
-            [13, 16, 4], [15, 16, 4], [20, 16, 4], [45, 16, 4],
-            [46, 18, 5], [80, 18, 5], [140, 18, 5], [200, 18, 5],
+            [10, 24, 5], [13, 16, 4], [15, 16, 4], [19, 16, 4], [20, 32, 5], [45, 16, 4],
+            [46, 18, 5], [79, 18, 5], [140, 32, 5], [199, 18, 5], [200, 32, 5],
         ];
         for (const [lv, expSize, expSlots] of expected) {
             const stage = generateCampaignStage(lv);
@@ -94,8 +94,9 @@ describe('ResourceLevels 图底饱和度分层', () => {
                 const linkedCount = stage.queues.flat().filter((q) => q.linkId > 0).length;
                 assert.ok(linkedCount >= 2, `第 ${lv} 关应包含连体双机`);
             }
+            const maxSteps = expSize >= 24 ? 260 : 450;
             assert.equal(
-                canSolveStage(stage.rows, stage.cols, stage.cells, stage.queues, stage.initialSlots, 450),
+                canSolveStage(stage.rows, stage.cols, stage.cells, stage.queues, stage.initialSlots, maxSteps),
                 true,
                 `第 ${lv} 关（${stage.initialSlots} 槽）不可解`
             );

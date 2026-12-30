@@ -115,21 +115,31 @@ function getCampaignTune(levelNumber: number): StageTune {
     const wave = lv === 1 ? -0.05 : waveTable[pos];
     const isBoss = pos === 10;
 
-    const gridSize = lv <= 5 ? 12 : lv <= 12 ? 14 : lv <= 45 ? 16 : 18;
-    const initialSlots = gridSize < 16 ? 3 : gridSize === 16 ? 4 : 5;
+    const gridSize = isBoss ? (lv % 20 === 0 ? 32 : 24) : lv <= 5 ? 12 : lv <= 12 ? 14 : lv <= 45 ? 16 : 18;
+    const initialSlots = isBoss ? 5 : gridSize < 16 ? 3 : gridSize === 16 ? 4 : 5;
 
     const baseMinCap = Math.round(5 + 2 * t + (isBoss ? -1 : 0));
     const baseMaxCap = Math.round(12 + 12 * t + (isBoss ? -2 : pos === 1 ? 2 : 0));
     const minCap = clampNum(baseMinCap, 4, 9);
     const maxCap = clampNum(baseMaxCap, minCap + 6, 26);
 
-    const mysteryRatio = lv <= 2 ? 0 : Number(clampNum(0.10 + 0.26 * t + wave * 0.45, 0.08, 0.38).toFixed(2));
-    const iceRatio = lv <= 5 ? 0 : Number(clampNum(0.05 + 0.15 * t + wave * 0.35, 0.04, 0.22).toFixed(2));
+    const mysteryRatio = isBoss
+        ? 0.20
+        : lv <= 2
+            ? 0
+            : Number(clampNum(0.10 + 0.26 * t + wave * 0.45, 0.08, 0.38).toFixed(2));
+    const iceRatio = isBoss
+        ? 0.12
+        : lv <= 5
+            ? 0
+            : Number(clampNum(0.05 + 0.15 * t + wave * 0.35, 0.04, 0.22).toFixed(2));
 
     let linkedPairs = 0;
-    if (lv >= 15) {
+    if (isBoss) {
+        linkedPairs = 2;
+    } else if (lv >= 15) {
         if (lv <= 45) {
-            linkedPairs = isBoss && lv >= 30 ? 2 : 1;
+            linkedPairs = 1;
         } else if (lv <= 110) {
             linkedPairs = 2;
         } else {
@@ -137,18 +147,21 @@ function getCampaignTune(levelNumber: number): StageTune {
         }
     }
 
-    const burialStrength =
-        lv <= 2
+    const burialStrength = isBoss
+        ? 0.90
+        : lv <= 2
             ? 0.58
             : Number(clampNum(0.76 + 0.19 * t + wave * 0.35, 0.68, 0.96).toFixed(2));
-    const crossMergeProb = Number(clampNum(0.32 + 0.38 * t + wave * 0.40, 0.28, 0.74).toFixed(2));
+    const crossMergeProb = isBoss
+        ? 0.60
+        : Number(clampNum(0.32 + 0.38 * t + wave * 0.40, 0.28, 0.74).toFixed(2));
 
     let targetRandomWinMax = 0.05;
-    if (lv <= 2) targetRandomWinMax = 0.55;
+    if (isBoss) targetRandomWinMax = 0.03;
+    else if (lv <= 2) targetRandomWinMax = 0.55;
     else if (lv <= 5) targetRandomWinMax = 0.28;
     else if (lv <= 10) targetRandomWinMax = 0.14;
     else if (pos === 1) targetRandomWinMax = 0.12;
-    else if (isBoss) targetRandomWinMax = 0.02;
 
     const tier =
         lv <= 20
@@ -340,9 +353,79 @@ function computeOuterBgMask(gridColorIds: number[][], size: number, bgCid: numbe
     return mask;
 }
 
+function resolvePatternGridAndStyle(
+    pattern: PixelArtLevelDef,
+    targetSize: number
+): { grid: string[]; style: 'gem' | 'illustration' } {
+    if (targetSize >= 24 && pattern.gridLarge && pattern.gridLarge.length > 0) {
+        return { grid: pattern.gridLarge, style: 'illustration' };
+    }
+    return { grid: pattern.grid, style: 'gem' };
+}
+
+/**
+ * 插画版洗色：保留原画色盘与描边，不做亮度下限提升、不替换宝石色、不注入雾灰；
+ * 仅将色差 < 40 的极近色对由小并大，避免视觉糊成一团。
+ */
+function sanitizeIllustrationPalette(
+    rawHexes: string[],
+    gridColorIds: number[][]
+): { paletteHex: string[]; gridColorIds: number[][] } {
+    const counts = new Array<number>(rawHexes.length).fill(0);
+    for (const row of gridColorIds) {
+        for (const cid of row) {
+            if (cid >= 0 && cid < counts.length) counts[cid] += 1;
+        }
+    }
+
+    const parent = rawHexes.map((_, i) => i);
+    const find = (x: number): number => {
+        while (parent[x] !== x) {
+            parent[x] = parent[parent[x]];
+            x = parent[x];
+        }
+        return x;
+    };
+
+    const rgbs = rawHexes.map(hexToRgb);
+    for (let i = 0; i < rawHexes.length; i++) {
+        for (let j = i + 1; j < rawHexes.length; j++) {
+            const ri = find(i);
+            const rj = find(j);
+            if (ri === rj) continue;
+            if (rgbDist(rgbs[ri], rgbs[rj]) < 40) {
+                if (counts[ri] >= counts[rj]) {
+                    parent[rj] = ri;
+                    counts[ri] += counts[rj];
+                } else {
+                    parent[ri] = rj;
+                    counts[rj] += counts[ri];
+                }
+            }
+        }
+    }
+
+    const rootToCompact = new Map<number, number>();
+    const paletteHex: string[] = [];
+    const outGrid = gridColorIds.map((row) =>
+        row.map((cid) => {
+            const root = find(cid);
+            let mapped = rootToCompact.get(root);
+            if (mapped === undefined) {
+                mapped = paletteHex.length;
+                rootToCompact.set(root, mapped);
+                paletteHex.push(rawHexes[root]);
+            }
+            return mapped;
+        })
+    );
+    return { paletteHex, gridColorIds: outGrid };
+}
+
 /**
  * 收窄版图底饱和度分层：采样至目标行列，洪泛识别外围连通背景并分成 2 档低彩度冷雾色；
  * 图案内部封闭背景（面罩/舷窗/孔洞）独立色号、统一不劈色；前景保持高亮宝石色盘。
+ * 大幅面插画版（>=24 且提供 gridLarge）走 illustration 管线：保留原画全色盘与描边，跳过雾灰注入。
  */
 function samplePatternWithZones(
     pattern: PixelArtLevelDef,
@@ -353,9 +436,11 @@ function samplePatternWithZones(
     cols: number;
     paletteHex: string[];
     gridColorIds: number[][];
+    style: 'gem' | 'illustration';
 } {
-    const srcRows = pattern.grid.length;
-    const srcCols = pattern.grid[0].length;
+    const { grid, style } = resolvePatternGridAndStyle(pattern, targetSize);
+    const srcRows = grid.length;
+    const srcCols = grid[0].length;
     const charToId = new Map<string, number>();
     const paletteHex: string[] = [];
 
@@ -365,7 +450,7 @@ function samplePatternWithZones(
         const rowArr: number[] = [];
         for (let c = 0; c < targetSize; c++) {
             const sc = Math.min(srcCols - 1, Math.floor((c * srcCols) / targetSize));
-            const ch = pattern.grid[sr][sc];
+            const ch = grid[sr][sc];
             let cid = charToId.get(ch);
             if (cid === undefined) {
                 cid = paletteHex.length;
@@ -375,6 +460,17 @@ function samplePatternWithZones(
             rowArr.push(cid);
         }
         gridColorIds.push(rowArr);
+    }
+
+    if (style === 'illustration') {
+        const cleaned = sanitizeIllustrationPalette(paletteHex, gridColorIds);
+        return {
+            rows: targetSize,
+            cols: targetSize,
+            paletteHex: cleaned.paletteHex,
+            gridColorIds: cleaned.gridColorIds,
+            style,
+        };
     }
 
     let finalPalette = sanitizePaletteColors(paletteHex, -1);
@@ -445,7 +541,7 @@ function samplePatternWithZones(
         }
     }
 
-    return { rows: targetSize, cols: targetSize, paletteHex: finalPalette, gridColorIds };
+    return { rows: targetSize, cols: targetSize, paletteHex: finalPalette, gridColorIds, style: 'gem' };
 }
 
 function computeReachableEmptyFlat(hp: Uint8Array, rows: number, cols: number): Uint8Array {
@@ -1093,14 +1189,27 @@ export function estimateRandomWinRate(
     return wins / Math.max(1, trials);
 }
 
-function buildStage(
+export interface StageBuildStepper {
+    step(budgetMs?: number): boolean;
+    isDone(): boolean;
+    getResult(): GeneratedStage;
+}
+
+export interface StagedGenerationHandle {
+    cached: GeneratedStage | null;
+    cacheKey: string;
+    step(budgetMs?: number): boolean;
+    finalize(): GeneratedStage;
+}
+
+function createStageBuildStepper(
     mode: PlayMode,
     sceneId: SceneId,
     levelOrWave: number,
     pattern: PixelArtLevelDef,
     tune: StageTune,
     seedOffset = 0
-): GeneratedStage {
+): StageBuildStepper {
     const baseSeed =
         mode === 'campaign'
             ? seedOffset > 0
@@ -1146,26 +1255,69 @@ function buildStage(
     const batches = buildPeelBatches(rows, cols, gridRef, paletteHex, totalWork, tune, rng);
     const initialExposed = computeInitialExposedCounts(rows, cols, cells);
 
+    const isLarge = rows >= 24 || cols >= 24;
+    const maxSolveSteps = isLarge ? 260 : 450;
+    const schedule: Array<[number, number]> = isLarge
+        ? [
+              [1.0, 12],
+              [0.65, 8],
+          ]
+        : [
+              [1.0, 18],
+              [0.65, 12],
+          ];
+
+    let phaseIdx = 0;
+    let attemptIdx = 0;
     let bestQueues: GeneratedQueueItem[][] | null = null;
     let bestWinRate = 2;
+    let done = false;
+    let resultStage: GeneratedStage | null = null;
 
-    // 阶段 1：高强度反序埋藏；若个别关卡全部超限未过求解器，自动降档到中度埋藏而非退回送分顺排
-    for (const [strengthScale, attempts] of [
-        [1.0, 18],
-        [0.65, 12],
-    ]) {
+    const finishBuild = (): GeneratedStage => {
+        if (!bestQueues) {
+            bestQueues = buildLightFallbackQueues(batches, tune, rng, 4);
+        }
+        return {
+            mode,
+            sceneId,
+            levelOrWave,
+            patternName: pattern.name,
+            difficultyLabel: tune.difficultyLabel,
+            rows,
+            cols,
+            initialSlots: tune.initialSlots,
+            maxSlots: MAX_DOCK_SLOTS,
+            cells,
+            totalWork,
+            queues: bestQueues,
+        };
+    };
+
+    const runOneAttempt = (): void => {
+        if (done) return;
+        while (phaseIdx < schedule.length && attemptIdx >= schedule[phaseIdx][1]) {
+            phaseIdx += 1;
+            attemptIdx = 0;
+        }
+        if (phaseIdx >= schedule.length) {
+            done = true;
+            resultStage = finishBuild();
+            return;
+        }
+
+        const [strengthScale] = schedule[phaseIdx];
         const effTune: StageTune =
             strengthScale === 1.0
                 ? tune
                 : { ...tune, burialStrength: Math.max(0.42, tune.burialStrength * strengthScale) };
-        for (let attempt = 0; attempt < attempts; attempt++) {
-            const attemptRng = createRng(
-                (baseSeed + attempt * 1013904223 + Math.round(strengthScale * 97)) >>> 0
-            );
-            const candQueues = buildBuriedQueues(batches, initialExposed, effTune, attemptRng, 4);
-            if (!canSolveStage(rows, cols, cells, candQueues, tune.initialSlots, 450)) {
-                continue;
-            }
+        const attemptRng = createRng(
+            (baseSeed + attemptIdx * 1013904223 + Math.round(strengthScale * 97)) >>> 0
+        );
+        attemptIdx += 1;
+
+        const candQueues = buildBuriedQueues(batches, initialExposed, effTune, attemptRng, 4);
+        if (canSolveStage(rows, cols, cells, candQueues, tune.initialSlots, maxSolveSteps)) {
             const winRate = estimateRandomWinRate(
                 rows,
                 cols,
@@ -1181,32 +1333,54 @@ function buildStage(
             }
             if (winRate <= tune.targetRandomWinMax) {
                 bestQueues = candQueues;
-                break;
+                done = true;
+                resultStage = finishBuild();
+                return;
             }
         }
-        if (bestQueues && bestWinRate <= tune.targetRandomWinMax) {
-            break;
-        }
-    }
 
-    if (!bestQueues) {
-        bestQueues = buildLightFallbackQueues(batches, tune, rng, 4);
-    }
+        if (attemptIdx >= schedule[phaseIdx][1]) {
+            phaseIdx += 1;
+            attemptIdx = 0;
+            if (phaseIdx >= schedule.length) {
+                done = true;
+                resultStage = finishBuild();
+            }
+        }
+    };
 
     return {
-        mode,
-        sceneId,
-        levelOrWave,
-        patternName: pattern.name,
-        difficultyLabel: tune.difficultyLabel,
-        rows,
-        cols,
-        initialSlots: tune.initialSlots,
-        maxSlots: MAX_DOCK_SLOTS,
-        cells,
-        totalWork,
-        queues: bestQueues,
+        step(budgetMs = 8): boolean {
+            if (done) return true;
+            const start = Date.now();
+            do {
+                runOneAttempt();
+                if (done) return true;
+            } while (Date.now() - start < budgetMs);
+            return done;
+        },
+        isDone(): boolean {
+            return done;
+        },
+        getResult(): GeneratedStage {
+            if (!done) {
+                while (!done) runOneAttempt();
+            }
+            return resultStage!;
+        },
     };
+}
+
+function buildStage(
+    mode: PlayMode,
+    sceneId: SceneId,
+    levelOrWave: number,
+    pattern: PixelArtLevelDef,
+    tune: StageTune,
+    seedOffset = 0
+): GeneratedStage {
+    const stepper = createStageBuildStepper(mode, sceneId, levelOrWave, pattern, tune, seedOffset);
+    return stepper.getResult();
 }
 
 const STAGE_CACHE_MAX = 12;
@@ -1240,8 +1414,20 @@ function setCachedStage(key: string, stage: GeneratedStage): GeneratedStage {
     return cloneGeneratedStage(stage);
 }
 
-function buildEndlessNodeCacheKey(cfg: EndlessNodeStageConfig): string {
-    return `endless:${cfg.nodeId}:${cfg.patternLevel}:${cfg.seed}:${cfg.gridSize}:${cfg.initialSlots}:${cfg.mysteryRatio}:${cfg.iceRatio}:${cfg.linkedPairs}`;
+function buildCampaignCacheKey(
+    levelNumber: number,
+    seedOffset: number,
+    style: 'gem' | 'illustration',
+    gridSize: number
+): string {
+    return `campaign:${levelNumber}:${seedOffset}:${style}:${gridSize}x${gridSize}`;
+}
+
+function buildEndlessNodeCacheKey(
+    cfg: EndlessNodeStageConfig,
+    style: 'gem' | 'illustration'
+): string {
+    return `endless:${cfg.nodeId}:${cfg.patternLevel}:${cfg.seed}:${cfg.gridSize}:${cfg.initialSlots}:${cfg.mysteryRatio}:${cfg.iceRatio}:${cfg.linkedPairs}:${style}`;
 }
 
 export function clearStageCacheForTest(): void {
@@ -1249,24 +1435,56 @@ export function clearStageCacheForTest(): void {
 }
 
 export function prewarmCampaignStage(levelNumber: number, seedOffset = 0): void {
-    const key = `campaign:${levelNumber}:${seedOffset}`;
+    const pattern = getCampaignLevel(levelNumber);
+    const tune = getCampaignTune(levelNumber);
+    const { style } = resolvePatternGridAndStyle(pattern, tune.gridSize);
+    const key = buildCampaignCacheKey(levelNumber, seedOffset, style, tune.gridSize);
     if (stageTemplateCache.has(key)) return;
     generateCampaignStage(levelNumber, seedOffset);
 }
 
 export function prewarmEndlessNodeStage(cfg: EndlessNodeStageConfig): void {
-    const key = buildEndlessNodeCacheKey(cfg);
+    const clampedLv = Math.max(1, Math.min(200, Math.floor(cfg.patternLevel || 1)));
+    const pattern = getCampaignLevel(clampedLv);
+    const safeGridSize = Math.max(16, cfg.gridSize || 16);
+    const { style } = resolvePatternGridAndStyle(pattern, safeGridSize);
+    const key = buildEndlessNodeCacheKey(cfg, style);
     if (stageTemplateCache.has(key)) return;
     generateEndlessNodeStage(cfg);
 }
 
-export function generateCampaignStage(levelNumber: number, seedOffset = 0): GeneratedStage {
-    const key = `campaign:${levelNumber}:${seedOffset}`;
-    const cached = getCachedStage(key);
-    if (cached) return cached;
+export function createCampaignStageStepper(levelNumber: number, seedOffset = 0): StagedGenerationHandle {
     const pattern = getCampaignLevel(levelNumber);
     const scene = getSceneForLevel(levelNumber);
     const tune = getCampaignTune(levelNumber);
+    const { style } = resolvePatternGridAndStyle(pattern, tune.gridSize);
+    const key = buildCampaignCacheKey(levelNumber, seedOffset, style, tune.gridSize);
+    const cached = getCachedStage(key);
+    if (cached) {
+        return {
+            cached,
+            cacheKey: key,
+            step: () => true,
+            finalize: () => cached,
+        };
+    }
+    const stepper = createStageBuildStepper('campaign', scene.id, levelNumber, pattern, tune, seedOffset);
+    return {
+        cached: null,
+        cacheKey: key,
+        step: (budgetMs = 8) => stepper.step(budgetMs),
+        finalize: () => setCachedStage(key, stepper.getResult()),
+    };
+}
+
+export function generateCampaignStage(levelNumber: number, seedOffset = 0): GeneratedStage {
+    const pattern = getCampaignLevel(levelNumber);
+    const scene = getSceneForLevel(levelNumber);
+    const tune = getCampaignTune(levelNumber);
+    const { style } = resolvePatternGridAndStyle(pattern, tune.gridSize);
+    const key = buildCampaignCacheKey(levelNumber, seedOffset, style, tune.gridSize);
+    const cached = getCachedStage(key);
+    if (cached) return cached;
     return setCachedStage(key, buildStage('campaign', scene.id, levelNumber, pattern, tune, seedOffset));
 }
 
@@ -1291,13 +1509,7 @@ export function generateEndlessStage(wave: number): GeneratedStage {
     return buildStage('endless', pattern.sceneId, wave, pattern, tune);
 }
 
-/**
- * 按无尽裂隙 5 关随机组的单个节点规格生成确定性且经求解器校验的关卡
- */
-export function generateEndlessNodeStage(cfg: EndlessNodeStageConfig): GeneratedStage {
-    const key = buildEndlessNodeCacheKey(cfg);
-    const cached = getCachedStage(key);
-    if (cached) return cached;
+function resolveEndlessNodeParams(cfg: EndlessNodeStageConfig) {
     const clampedLv = Math.max(1, Math.min(200, Math.floor(cfg.patternLevel || 1)));
     const pattern = getCampaignLevel(clampedLv);
     const tierName = cfg.tier === 'nightmare' ? '深渊裂隙' : cfg.tier === 'hard' ? '困难裂隙' : '普通裂隙';
@@ -1320,7 +1532,39 @@ export function generateEndlessNodeStage(cfg: EndlessNodeStageConfig): Generated
         difficultyLabel: safeSlots <= 3 ? `${tierName} ${safeGridSize}×${safeGridSize} · 高危${safeSlots}槽` : `${tierName} ${safeGridSize}×${safeGridSize}`,
     };
     const seedOffset = Math.abs(Math.floor(cfg.seed || 0)) % 9973;
-    return setCachedStage(key, buildStage('endless', pattern.sceneId, cfg.slotIndex + 1, pattern, tune, seedOffset));
+    const { style } = resolvePatternGridAndStyle(pattern, safeGridSize);
+    const cacheKey = buildEndlessNodeCacheKey(cfg, style);
+    return { pattern, tune, seedOffset, cacheKey };
+}
+
+export function createEndlessNodeStageStepper(cfg: EndlessNodeStageConfig): StagedGenerationHandle {
+    const { pattern, tune, seedOffset, cacheKey } = resolveEndlessNodeParams(cfg);
+    const cached = getCachedStage(cacheKey);
+    if (cached) {
+        return {
+            cached,
+            cacheKey,
+            step: () => true,
+            finalize: () => cached,
+        };
+    }
+    const stepper = createStageBuildStepper('endless', pattern.sceneId, cfg.slotIndex + 1, pattern, tune, seedOffset);
+    return {
+        cached: null,
+        cacheKey,
+        step: (budgetMs = 8) => stepper.step(budgetMs),
+        finalize: () => setCachedStage(cacheKey, stepper.getResult()),
+    };
+}
+
+/**
+ * 按无尽裂隙 5 关随机组的单个节点规格生成确定性且经求解器校验的关卡
+ */
+export function generateEndlessNodeStage(cfg: EndlessNodeStageConfig): GeneratedStage {
+    const { pattern, tune, seedOffset, cacheKey } = resolveEndlessNodeParams(cfg);
+    const cached = getCachedStage(cacheKey);
+    if (cached) return cached;
+    return setCachedStage(cacheKey, buildStage('endless', pattern.sceneId, cfg.slotIndex + 1, pattern, tune, seedOffset));
 }
 
 /**
