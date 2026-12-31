@@ -42,7 +42,7 @@ const {
     V2_MATERIALS,
     V2_STAMINA_RULES,
 } = await import('../assets/scripts/data/V2Config.ts');
-const { MATERIAL_PIXEL_ARTS, getMaterialPixelArt } = await import('../assets/scripts/data/MaterialPixelArt.ts');
+const { MATERIAL_PIXEL_ARTS, WAREHOUSE_ITEM_PIXEL_ARTS, getMaterialPixelArt, getWarehouseItemPixelArt } = await import('../assets/scripts/data/MaterialPixelArt.ts');
 const { LocalGameEngine } = await import('../assets/scripts/net/LocalGameEngine.ts');
 const { LocalSaveStore } = await import('../assets/scripts/net/LocalSaveStore.ts');
 
@@ -198,6 +198,25 @@ describe('Material System V2.1 parity & pixel art', () => {
             assert.ok(fgCount >= 30, `${m.id} foreground pixels too sparse (${fgCount})`);
         }
         assert.equal(Object.keys(MATERIAL_PIXEL_ARTS).length, 16);
+
+        const whKeys = [
+            'stamina_pack_small', 'stamina_pack_medium', 'stamina_refill', 'booster_build_speedup',
+            'undo', 'shuffle', 'extra_slot', 'magnet', 'booster_overclock', 'codex_entry',
+        ];
+        for (const id of whKeys) {
+            const art = getWarehouseItemPixelArt(id);
+            assert.ok(art, `missing warehouse item pixel art for ${id}`);
+            assert.equal(art.grid.length, 16, `${id} must have 16 rows`);
+            for (const [r, line] of art.grid.entries()) {
+                assert.equal(line.length, 16, `${id} row ${r} must have 16 cols`);
+                for (const ch of line) {
+                    if (ch === '.') continue;
+                    assert.ok(art.palette[ch], `${id} uses undefined palette char '${ch}'`);
+                    assert.match(art.palette[ch], hexRe, `${id} invalid hex ${art.palette[ch]}`);
+                }
+            }
+        }
+        assert.equal(Object.keys(WAREHOUSE_ITEM_PIXEL_ARTS).length, 10);
     });
 
     it('runs global common pool pity, cross-scene rare pity, and 10->1 direct rare crafting', async () => {

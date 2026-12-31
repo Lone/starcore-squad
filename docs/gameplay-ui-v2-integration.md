@@ -214,6 +214,16 @@
 
 ---
 
+## 11. 仓库「能量与加速 / 道具与图鉴」像素画图标与排版修复（2026-12-31）
+
+- **10 枚 16×16 透明底像素画图标（`MaterialPixelArt.ts` `WAREHOUSE_ITEM_PIXEL_ARTS`）**：
+  - 「能量与加速」Tab：`stamina_pack_small`（小型能量包）、`stamina_pack_medium`（中型能量包）、`stamina_refill`（紧急能量补给）、`booster_build_speedup`（工坊加速卡）；
+  - 「道具与图鉴」Tab：`undo`（回溯单元）、`shuffle`（重排信标）、`extra_slot`（扩容坞位）、`magnet`（磁吸核心）、`booster_overclock`（超频模块）、`codex_entry`（探险图鉴）。
+- **`MaterialIconView.ts`**：抽取共享 `drawPixelArtGrid()`，支持 `borderHex` 与物品像素画无缝复用 `createMaterialIconNode()`。
+- **`WarehousePageView.ts` 排版修复**：修复 `buildStaminaTab` 卡片高度 `130` 与步进 `126`/`128` 导致的 2~4px 重叠错位，统一改为 `132px` 高 + `14px` 间距（`146px` 步进），并为「能量与加速」「道具与图鉴」全部卡片统一配置左侧 `80×80` 像素画图标框 + 中间 `360px` 左对齐文案 + 右侧操作按钮。
+
+---
+
 ## 11. 星域全通解锁与引导动画（2026-12-30）
 
 完整方案见 [scene-complete-guide-tech-design.md](./scene-complete-guide-tech-design.md)（V2.4，已实施并实机取证）。与本文档 UI 体系相关的落点：

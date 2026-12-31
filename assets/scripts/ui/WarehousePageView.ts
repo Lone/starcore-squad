@@ -427,23 +427,31 @@ export class WarehousePageView {
         ).node.setPosition(0, -24);
         yCursor -= 132;
 
-        // 2) 能量包
+        // 2) 能量包（统一卡片高度 132 + 间距 14，左像素图标 + 中文字 + 右按钮）
         const packIds: StaminaPackId[] = ['stamina_pack_small', 'stamina_pack_medium'];
         for (const pid of packIds) {
             const def = V2_STAMINA_PACKS[pid];
             const cnt = gs.getStaminaPackCount(pid);
             const cap = getItemInventoryCap('stamina_pack', pid);
             const capTxt = cap !== null ? `${cnt}/${cap}${cnt >= cap ? ' · 已满' : ''}` : `${cnt}`;
-            const card = createUINode(`WhPack_${pid}`, content, cardW, 130);
-            card.setPosition(0, yCursor - 65);
-            drawRoundRect(card, cardW, 130, 16, '#101E42F0', cnt > 0 ? '#34D399' : Colors.cardBorder, 1.8);
+            const accentHex = pid === 'stamina_pack_medium' ? '#38BDF8' : '#34D399';
+            const card = createUINode(`WhPack_${pid}`, content, cardW, 132);
+            card.setPosition(0, yCursor - 66);
+            drawRoundRect(card, cardW, 132, 16, '#101E42F0', cnt > 0 ? accentHex : Colors.cardBorder, 1.8);
 
-            const tLbl = createLabel(`PT_${pid}`, card, `${def.name}（持有 ${capTxt}）`, 22, Colors.textMain, true, 434, 32);
+            createMaterialIconNode(`PackIcon_${pid}`, card, pid, 80, {
+                borderHex: cnt > 0 ? accentHex : '#475569',
+                showGlow: cnt > 0,
+                frameRadius: 14,
+                dimmed: cnt <= 0,
+            }).setPosition(-272, 0);
+
+            const tLbl = createLabel(`PT_${pid}`, card, `${def.name}（持有 ${capTxt}）`, 21, Colors.textMain, true, 360, 30);
             tLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
-            tLbl.node.setPosition(-96, 24);
-            const dLbl = createLabel(`PD_${pid}`, card, def.description, 18, Colors.textSub, false, 436, 44, true);
+            tLbl.node.setPosition(-36, 24);
+            const dLbl = createLabel(`PD_${pid}`, card, def.description, 17, Colors.textSub, false, 360, 46, true);
             dLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
-            dLbl.node.setPosition(-94, -20);
+            dLbl.node.setPosition(-36, -20);
 
             createButton(
                 `UsePack_${pid}`,
@@ -473,21 +481,28 @@ export class WarehousePageView {
                 },
                 cnt > 0 ? '#6EE7B7' : Colors.cardBorder
             ).node.setPosition(230, 0);
-            yCursor -= 126;
+            yCursor -= 146;
         }
 
         // 3) 激励视频恢复能量（动态读取配置）
         const quota = gs.checkAdQuota('stamina_refill');
         const adStamAmt = getAdRule('stamina_refill')?.staminaAmount ?? 10;
-        const adCard = createUINode('WhAdStamina', content, cardW, 130);
-        adCard.setPosition(0, yCursor - 65);
-        drawRoundRect(adCard, cardW, 130, 16, '#1B2550F2', '#F59E0B', 2);
-        const at = createLabel('AdStamT', adCard, `紧急能量补给（今日余 ${quota.remaining}/${quota.dailyLimit}）`, 22, '#FDE047', true, 434, 32);
+        const adCard = createUINode('WhAdStamina', content, cardW, 132);
+        adCard.setPosition(0, yCursor - 66);
+        drawRoundRect(adCard, cardW, 132, 16, '#1B2550F2', '#F59E0B', 2);
+
+        createMaterialIconNode('AdStamIcon', adCard, 'stamina_refill', 80, {
+            borderHex: '#F59E0B',
+            showGlow: true,
+            frameRadius: 14,
+        }).setPosition(-272, 0);
+
+        const at = createLabel('AdStamT', adCard, `紧急能量补给（今日余 ${quota.remaining}/${quota.dailyLimit}）`, 21, '#FDE047', true, 360, 30);
         at.horizontalAlign = Label.HorizontalAlign.LEFT;
-        at.node.setPosition(-96, 24);
-        const ad = createLabel('AdStamD', adCard, `完整观看激励视频后立即恢复 ${adStamAmt} 点能量。`, 18, Colors.textSub, false, 436, 44, true);
+        at.node.setPosition(-36, 24);
+        const ad = createLabel('AdStamD', adCard, `完整观看激励视频后立即恢复 ${adStamAmt} 点能量。`, 17, Colors.textSub, false, 360, 46, true);
         ad.horizontalAlign = Label.HorizontalAlign.LEFT;
-        ad.node.setPosition(-94, -20);
+        ad.node.setPosition(-36, -20);
         createButton(
             'WhAdStamBtn',
             adCard,
@@ -526,7 +541,7 @@ export class WarehousePageView {
             '#FFD08A',
             'btn_primary'
         ).node.setPosition(230, 0);
-        yCursor -= 128;
+        yCursor -= 146;
 
         // 4) 工坊加速卡展示（超频模块已统一移至「道具与图鉴」页支持看广告领取）
         const boosterIds = ['booster_build_speedup'] as const;
@@ -535,16 +550,24 @@ export class WarehousePageView {
             const cnt = gs.getBoosterCount(bid);
             const cap = getItemInventoryCap('booster', bid);
             const capTxt = cap !== null ? `${cnt}/${cap}${cnt >= cap ? ' · 已满' : ''}` : `${cnt}`;
-            const card = createUINode(`WhBooster_${bid}`, content, cardW, 118);
-            card.setPosition(0, yCursor - 59);
-            drawRoundRect(card, cardW, 118, 16, '#0E1C3DED', '#38BDF8', 1.4);
-            const bt = createLabel(`BT_${bid}`, card, `${def.name}（持有 ${capTxt}）`, 22, '#7DD3FC', true, 600, 30);
+            const card = createUINode(`WhBooster_${bid}`, content, cardW, 126);
+            card.setPosition(0, yCursor - 63);
+            drawRoundRect(card, cardW, 126, 16, '#0E1C3DED', '#38BDF8', 1.6);
+
+            createMaterialIconNode(`BoosterIcon_${bid}`, card, bid, 80, {
+                borderHex: '#38BDF8',
+                showGlow: cnt > 0,
+                frameRadius: 14,
+                dimmed: cnt <= 0,
+            }).setPosition(-272, 0);
+
+            const bt = createLabel(`BT_${bid}`, card, `${def.name}（持有 ${capTxt}）`, 21, '#7DD3FC', true, 520, 30);
             bt.horizontalAlign = Label.HorizontalAlign.LEFT;
-            bt.node.setPosition(-10, 22);
-            const bd = createLabel(`BD_${bid}`, card, def.description, 17, Colors.textSub, false, 610, 48, true);
+            bt.node.setPosition(44, 24);
+            const bd = createLabel(`BD_${bid}`, card, def.description, 17, Colors.textSub, false, 520, 50, true);
             bd.horizontalAlign = Label.HorizontalAlign.LEFT;
-            bd.node.setPosition(-5, -20);
-            yCursor -= 130;
+            bd.node.setPosition(44, -20);
+            yCursor -= 140;
         }
 
         content.getComponent(UITransform)!.setContentSize(viewW, Math.max(viewH, Math.abs(yCursor) + 20));
@@ -597,13 +620,19 @@ export class WarehousePageView {
             card.setPosition(0, yCursor - 67);
             drawRoundRect(card, cardW, 134, 16, '#101E42F0', d.color, 1.8);
 
-            const pt = createLabel(`PTitle_${d.key}`, card, `${d.title}（${capTxt} · 余 ${quota.remaining}/${quota.dailyLimit}）`, 20, d.color, true, 444, 30);
-            pt.horizontalAlign = Label.HorizontalAlign.LEFT;
-            pt.node.setPosition(-92, 24);
+            createMaterialIconNode(`PropIcon_${d.key}`, card, d.key, 80, {
+                borderHex: d.color,
+                showGlow: cnt > 0,
+                frameRadius: 14,
+            }).setPosition(-272, 0);
 
-            const pd = createLabel(`PDesc_${d.key}`, card, d.desc, 18, Colors.textSub, false, 444, 46, true);
+            const pt = createLabel(`PTitle_${d.key}`, card, `${d.title}（${capTxt} · 余 ${quota.remaining}/${quota.dailyLimit}）`, 20, d.color, true, 360, 30);
+            pt.horizontalAlign = Label.HorizontalAlign.LEFT;
+            pt.node.setPosition(-36, 24);
+
+            const pd = createLabel(`PDesc_${d.key}`, card, d.desc, 17, Colors.textSub, false, 360, 48, true);
             pd.horizontalAlign = Label.HorizontalAlign.LEFT;
-            pd.node.setPosition(-92, -20);
+            pd.node.setPosition(-36, -20);
 
             createButton(
                 `WhClaim_${d.key}`,
@@ -665,6 +694,12 @@ export class WarehousePageView {
             ocCard.setPosition(0, yCursor - 67);
             drawRoundRect(ocCard, cardW, 134, 16, '#101E42F0', '#FDE047', 1.8);
 
+            createMaterialIconNode('PropIcon_booster_overclock', ocCard, 'booster_overclock', 80, {
+                borderHex: '#FDE047',
+                showGlow: ocCnt > 0,
+                frameRadius: 14,
+            }).setPosition(-272, 0);
+
             const ot = createLabel(
                 'PTitle_booster_overclock',
                 ocCard,
@@ -672,11 +707,11 @@ export class WarehousePageView {
                 20,
                 '#FDE047',
                 true,
-                444,
+                360,
                 30
             );
             ot.horizontalAlign = Label.HorizontalAlign.LEFT;
-            ot.node.setPosition(-92, 24);
+            ot.node.setPosition(-36, 24);
 
             const od = createLabel(
                 'PDesc_booster_overclock',
@@ -685,12 +720,12 @@ export class WarehousePageView {
                 17,
                 Colors.textSub,
                 false,
-                444,
+                360,
                 48,
                 true
             );
             od.horizontalAlign = Label.HorizontalAlign.LEFT;
-            od.node.setPosition(-92, -20);
+            od.node.setPosition(-36, -20);
 
             createButton(
                 'WhClaim_booster_overclock',
@@ -741,15 +776,20 @@ export class WarehousePageView {
         }
 
         // 探险图鉴入口卡
-        const codexCard = createUINode('WhCodexEntry', content, cardW, 128);
-        codexCard.setPosition(0, yCursor - 64);
-        drawRoundRect(codexCard, cardW, 128, 18, '#0D2736F4', '#6EE7B7', 2.2);
-        const ct = createLabel('CodexT', codexCard, '探险图鉴与玩法百科', 23, '#6EE7B7', true, 436, 32);
+        const codexCard = createUINode('WhCodexEntry', content, cardW, 132);
+        codexCard.setPosition(0, yCursor - 66);
+        drawRoundRect(codexCard, cardW, 132, 18, '#0D2736F4', '#6EE7B7', 2.2);
+        createMaterialIconNode('CodexEntryIcon', codexCard, 'codex_entry', 80, {
+            borderHex: '#6EE7B7',
+            showGlow: true,
+            frameRadius: 14,
+        }).setPosition(-272, 0);
+        const ct = createLabel('CodexT', codexCard, '探险图鉴与玩法百科', 22, '#6EE7B7', true, 360, 32);
         ct.horizontalAlign = Label.HorizontalAlign.LEFT;
-        ct.node.setPosition(-94, 22);
-        const cd = createLabel('CodexD', codexCard, '查看晶核、机器人机制、关卡规则与已探索档案。', 18, Colors.textSub, false, 440, 44, true);
+        ct.node.setPosition(-36, 22);
+        const cd = createLabel('CodexD', codexCard, '查看晶核、机器人机制、关卡规则与已探索档案。', 17, Colors.textSub, false, 360, 48, true);
         cd.horizontalAlign = Label.HorizontalAlign.LEFT;
-        cd.node.setPosition(-92, -20);
+        cd.node.setPosition(-36, -20);
         createButton(
             'OpenCodexFromWhBtn',
             codexCard,

@@ -1,10 +1,11 @@
 import { Color, Graphics, Node } from 'cc';
-import { getMaterialPixelArt } from '../data/MaterialPixelArt';
+import { getMaterialPixelArt, getWarehouseItemPixelArt, type MaterialPixelArtDef } from '../data/MaterialPixelArt';
 import { getMaterialDef, getQualityColor, type MaterialQuality } from '../data/V2Config';
 import { createLabel, createUINode } from './UIHelper';
 
 export interface MaterialIconOptions {
     quality?: MaterialQuality;
+    borderHex?: string;
     showFrame?: boolean;
     showGlow?: boolean;
     frameRadius?: number;
@@ -17,20 +18,14 @@ export interface MaterialIconOptions {
     dimmed?: boolean;
 }
 
-/**
- * 在指定 Graphics 上绘制 16×16 透明底材料像素画。
- * 调用方需保证该 Node 上无其他 Renderable 组件（Cocos 3.8 规范）。
- */
-export function drawMaterialPixelArt(
+function drawPixelArtGrid(
     g: Graphics,
-    materialId: string,
+    art: MaterialPixelArtDef | undefined,
     drawSize: number,
     dimmed = false
 ): void {
     g.clear();
-    const art = getMaterialPixelArt(materialId);
     if (!art) {
-        // 兜底占位棱晶
         const half = drawSize * 0.34;
         g.fillColor = new Color().fromHEX('#94A3B8');
         g.moveTo(0, half);
@@ -65,6 +60,19 @@ export function drawMaterialPixelArt(
 }
 
 /**
+ * 在指定 Graphics 上绘制 16×16 透明底材料像素画。
+ * 调用方需保证该 Node 上无其他 Renderable 组件（Cocos 3.8 规范）。
+ */
+export function drawMaterialPixelArt(
+    g: Graphics,
+    materialId: string,
+    drawSize: number,
+    dimmed = false
+): void {
+    drawPixelArtGrid(g, getMaterialPixelArt(materialId) || getWarehouseItemPixelArt(materialId), drawSize, dimmed);
+}
+
+/**
  * 创建带品质光晕与圆角边框的通用材料像素图标节点。
  * 严格隔离 Graphics 与 Label 于独立子节点。
  */
@@ -77,7 +85,7 @@ export function createMaterialIconNode(
 ): Node {
     const def = getMaterialDef(materialId);
     const quality: MaterialQuality = options?.quality ?? def?.quality ?? 'common';
-    const qColorHex = getQualityColor(quality);
+    const qColorHex = options?.borderHex ?? getQualityColor(quality);
     const qColor = new Color().fromHEX(qColorHex);
     const showFrame = options?.showFrame ?? true;
     const showGlow = options?.showGlow ?? false;
