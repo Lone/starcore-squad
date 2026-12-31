@@ -1,0 +1,17 @@
+{
+  "ver": "1.2.0",
+  "importer": "directory",
+  "imported": true,
+  "uuid": "4b88c323-c467-49ed-aea2-0e4c8337e1c8",
+  "files": [],
+  "subMetas": {},
+  "userData": {
+    "isBundle": true,
+    "bundleName": "map_genesis",
+    "priority": 1,
+    "compressionType": {
+      "miniGame": "subpackage",
+      "wechatgame": "subpackage"
+    }
+  }
+}

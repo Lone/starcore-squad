@@ -1,0 +1,17 @@
+{
+  "ver": "1.2.0",
+  "importer": "directory",
+  "imported": true,
+  "uuid": "b06bac22-14f6-4946-9851-4c328ce83b75",
+  "files": [],
+  "subMetas": {},
+  "userData": {
+    "isBundle": true,
+    "bundleName": "map_ruins",
+    "priority": 1,
+    "compressionType": {
+      "miniGame": "subpackage",
+      "wechatgame": "subpackage"
+    }
+  }
+}

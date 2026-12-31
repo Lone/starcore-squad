@@ -1,0 +1,17 @@
+{
+  "ver": "1.2.0",
+  "importer": "directory",
+  "imported": true,
+  "uuid": "d4cfe50b-559c-4146-9f09-e2382ad7cad5",
+  "files": [],
+  "subMetas": {},
+  "userData": {
+    "isBundle": true,
+    "bundleName": "map_horizon",
+    "priority": 1,
+    "compressionType": {
+      "miniGame": "subpackage",
+      "wechatgame": "subpackage"
+    }
+  }
+}
