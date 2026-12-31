@@ -549,15 +549,26 @@ export function drawUIIcon(
             break;
         }
         case 'help': {
-            // 清晰问号图标（局内玩法图鉴帮助按钮）
+            // 清晰问号图标（显式采样顺时针弧线绕过正上方 +Y，避免引擎 arc 方向差异）
             g.strokeColor = col;
-            g.lineWidth = Math.max(2.6, size * 0.14);
-            g.arc(0, s * 0.30, s * 0.34, Math.PI * 1.05, -Math.PI * 0.18, true);
-            g.lineTo(0, -s * 0.10);
-            g.lineTo(0, -s * 0.22);
+            g.lineWidth = Math.max(2.8, size * 0.145);
+            const r = s * 0.34;
+            const cy = s * 0.28;
+            const startAng = Math.PI * 0.95;
+            const endAng = -Math.PI * 0.22;
+            const steps = 16;
+            for (let i = 0; i <= steps; i++) {
+                const a = startAng + ((endAng - startAng) * i) / steps;
+                const px = Math.cos(a) * r;
+                const py = cy + Math.sin(a) * r;
+                if (i === 0) g.moveTo(px, py);
+                else g.lineTo(px, py);
+            }
+            g.lineTo(0, -s * 0.02);
+            g.lineTo(0, -s * 0.20);
             g.stroke();
             g.fillColor = col;
-            g.circle(0, -s * 0.56, Math.max(2.2, size * 0.085));
+            g.circle(0, -s * 0.56, Math.max(2.4, size * 0.095));
             g.fill();
             break;
         }

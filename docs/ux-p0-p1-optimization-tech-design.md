@@ -23,9 +23,10 @@
 
 ## 2. 六大改造模块与数据契约
 
-### 模块一：规则入口提级 & 首页侧边按钮可读性
-- **局内 `?` 帮助按钮**：`GameController.buildPlayLayer` 在 `PlaySettingsBtn` 右侧新增 `PlayHelpBtn`（`64×64`，`x=-136`），使用 `UIIcons` 新增的 `'help'` 矢量图标。点击打开挂载在 `modalLayer` 的 `showCodexModal()`，**不切路由、不打断/不重开对局**。
+### 模块一：规则入口提级、图标语义区分 & 首页侧边按钮可读性
+- **局内 `?` 帮助按钮**：`GameController.buildPlayLayer` 在 `PlaySettingsBtn` 右侧新增 `PlayHelpBtn`（`64×64`，`x=-136`），使用与现有图标完全同风格的 3D 冰蓝问号位图 `assets/bundles/lobby/ui/icons/icon_help.png`（`96×96` RGBA，`sprite-frame`，并修复 `UIIcons.ts` `'help'` 矢量兜底弧线方向）。点击打开挂载在 `modalLayer` 的 `showCodexModal()`，**不切路由、不打断/不重开对局**。
 - **首页书本按钮语义统一**：`HomeStorySideBtn` 文案由「故事」改为「图鉴」，点击进入 `CodexLayer`；`CodexLayer` 使用 `createBookmarkTabPanel` 升级为 **「玩法图鉴 / 背景故事」** 双书签 Tab。
+- **底部导航「基地 / 仓库」图标彻底去重**：新增同风格 3D 冰蓝科幻指挥穹顶图标 `assets/bundles/lobby/ui/icons/icon_base.png`（`96×96` RGBA，`sprite-frame`）绑定至「基地」；原基地使用的补给箱 `icon_supply.png` 转给「仓库」，与右侧「图鉴」的 `icon_codex.png` 清晰区分。
 - **侧边按钮标签清晰度**：`UIHelper.createRoundActionButton` 标签字号 `18→20`、位置下移 `6px`、新增 `#060E22F0` `2.6px` 深色描边，容器高度对应增至 `size + 42`。
 
 ### 模块二：图鉴补卡 & 关键机制首次即时教学

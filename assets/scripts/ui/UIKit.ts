@@ -29,6 +29,8 @@ export const ALL_UI_ICON_KEYS: string[] = [
     'icon_sound_on',
     'icon_sound_off',
     'icon_vibrate',
+    'icon_help',
+    'icon_base',
 ];
 
 export const UI_ICON_TO_ASSET_KEY: Partial<Record<UIIconType, string>> = {
@@ -49,6 +51,7 @@ export const UI_ICON_TO_ASSET_KEY: Partial<Record<UIIconType, string>> = {
     share: 'icon_share',
     bag: 'icon_supply',
     trophy: 'icon_rank',
+    help: 'icon_help',
 };
 
 export type UISkinKey =

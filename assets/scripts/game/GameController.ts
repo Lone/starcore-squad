@@ -690,6 +690,8 @@ export class GameController extends Component {
         const needsTutorial = !GameState.instance.save.tutorialCompleted;
         const homeIconKeys = [
             'icon_settings',
+            'icon_help',
+            'icon_base',
             'icon_star',
             'icon_core',
             'icon_planet',
@@ -1467,7 +1469,7 @@ export class GameController extends Component {
             {
                 name: 'OpenBaseBtn',
                 label: '基地',
-                iconKey: 'icon_supply',
+                iconKey: 'icon_base',
                 fallbackIcon: 'home',
                 color: '#38BDF8',
                 redDotKey: 'base',
@@ -1498,7 +1500,7 @@ export class GameController extends Component {
             {
                 name: 'OpenWarehouseBtn',
                 label: '仓库',
-                iconKey: 'icon_codex',
+                iconKey: 'icon_supply',
                 fallbackIcon: 'bag',
                 color: '#38BDF8',
                 onClick: () => this.showWarehouse(),
@@ -5376,9 +5378,10 @@ export class GameController extends Component {
         }).node.setPosition(-216, capsuleBarY);
         createRoundActionButton('PlayHelpBtn', this.playLayer, {
             size: 64,
+            iconKey: 'icon_help',
             fallbackIcon: 'help',
             iconColor: '#6EE7B7',
-            iconSize: 34,
+            iconSize: 36,
             onClick: () => this.showCodexModal(),
         }).node.setPosition(-136, capsuleBarY);
 
