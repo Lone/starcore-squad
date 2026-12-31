@@ -43,13 +43,14 @@ const {
     clearStageCacheForTest,
 } = await import('../assets/scripts/data/ResourceLevels.ts');
 
-const MIST_LIGHT = '#788292';
-const MIST_DEEP = '#1E222A';
-const INNER_MIST = '#464E5C';
+const MIST_LIGHT = '#9AA6B8';
+const MIST_DEEP = '#4E4741';
+const INNER_MIST = '#647286';
 const STALE_COLORS = [
     '#64748B', '#7B84A8', '#5F7D8B', '#475569',
     '#8B96AD', '#55697E', '#3B455C',
     '#B5B9DC', '#7C9CB2', '#4B5D7A',
+    '#788292', '#1E222A', '#464E5C',
 ];
 
 describe('ResourceLevels 图底饱和度分层', () => {
@@ -60,8 +61,8 @@ describe('ResourceLevels 图底饱和度分层', () => {
             for (const cell of stage.cells) {
                 counts.set(cell.colorHex, (counts.get(cell.colorHex) || 0) + 1);
             }
-            assert.ok((counts.get(MIST_LIGHT) || 0) >= 8, `第 ${lv} 关缺少钛金属灰分区`);
-            assert.ok((counts.get(MIST_DEEP) || 0) >= 8, `第 ${lv} 关缺少曜石炭黑分区`);
+            assert.ok((counts.get(MIST_LIGHT) || 0) >= 8, `第 ${lv} 关缺少浅钛银分区`);
+            assert.ok((counts.get(MIST_DEEP) || 0) >= 8, `第 ${lv} 关缺少暖石墨灰分区`);
             for (const stale of STALE_COLORS) {
                 assert.equal(counts.has(stale), false, `第 ${lv} 关残留旧背景色 ${stale}`);
             }

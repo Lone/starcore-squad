@@ -116,7 +116,7 @@ export function resolveMaterialGuide(
     if (targetLv !== undefined) {
         const sc = getSceneForLevel(targetLv);
         return {
-            sourceHint: `今日掉落：${sc.name} 第 ${targetLv} 关`,
+            sourceHint: `今日掉落：${sc.name} 第 ${targetLv} 关（每日轮换）`,
             action: { type: 'level', sceneId: sc.id, level: targetLv, label: `前往第${targetLv}关` },
         };
     }
@@ -220,7 +220,7 @@ function finalizeEvaluation(
         ready: missingCount === 0,
         missingCount,
         modalTitle,
-        summary: `还差 ${missingCount} 项条件，点击右侧按钮可快速前往获取：`,
+        summary: `还差 ${missingCount} 项条件未满足，点击右侧按钮可快速前往获取：`,
         items: sorted,
     };
 }

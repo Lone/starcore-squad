@@ -35,6 +35,13 @@ import {
 } from '../core/BaseRequirementHelper';
 import { BundleLoader } from '../core/BundleLoader';
 import {
+    MECHANISM_GUIDE_STORAGE_KEY,
+    parseSeenMechanismGuides,
+    resolveMechanismGuideForStage,
+    serializeSeenMechanismGuides,
+    type MechanismGuideSpec,
+} from '../core/MechanismGuideHelper';
+import {
     getNextOverclockSpeed,
     getSpeedIconKey,
     resolveHomeVerticalLayout,
@@ -89,6 +96,7 @@ import {
     SCENES,
     TOTAL_CAMPAIGN_LEVELS,
 } from '../data/GameTypes';
+import { getBossLargeArt } from '../data/LargeArtLibrary';
 import { getCampaignLevel, PixelArtLevelDef } from '../data/PixelArtLibrary';
 import {
     createCampaignStageStepper,
@@ -376,6 +384,7 @@ export class GameController extends Component {
     private activeModalPanel: Node | null = null;
     private activeModalMask: Node | null = null;
     private selectContentNode!: Node;
+    private codexTab: 'rules' | 'story' = 'rules';
     private rankTab: 'level' | 'stars' | 'endless' = 'level';
     private rankAvatarSf: SpriteFrame | null = null;
     private rankAvatarUrlLoaded = '';
@@ -1127,15 +1136,15 @@ export class GameController extends Component {
             buildSideBtn('HomeRankSideBtn', sideCenterY, 'icon_rank', 'trophy', '#FDE047', '榜单', () => {
                 this.showRank();
             });
-            buildSideBtn('HomeStorySideBtn', sideCenterY - sidePitch, 'icon_codex', 'book', '#7DD3FC', '故事', () => {
-                this.showStoryModal();
+            buildSideBtn('HomeStorySideBtn', sideCenterY - sidePitch, 'icon_codex', 'book', '#7DD3FC', '图鉴', () => {
+                this.showCodex('rules');
             });
         } else {
             buildSideBtn('HomeSettingsBtn', sideCenterY + Math.round(sidePitch * 0.52), 'icon_settings', 'settings', Colors.secondary, '设置', () => {
                 this.showSettingsModal();
             });
-            buildSideBtn('HomeStorySideBtn', sideCenterY - Math.round(sidePitch * 0.52), 'icon_codex', 'book', '#7DD3FC', '故事', () => {
-                this.showStoryModal();
+            buildSideBtn('HomeStorySideBtn', sideCenterY - Math.round(sidePitch * 0.52), 'icon_codex', 'book', '#7DD3FC', '图鉴', () => {
+                this.showCodex('rules');
             });
         }
 
@@ -1924,7 +1933,7 @@ export class GameController extends Component {
                         frameRadius: 10,
                     }).setPosition(-rowW / 2 + 34, 0);
                 }
-                const tLbl = createLabel(`Title_${idx}`, row, `✗ ${item.title}`, 21, '#FDA4AF', true, textW, 28);
+                const tLbl = createLabel(`Title_${idx}`, row, `待补齐 · ${item.title}`, 20, '#FDE68A', true, textW, 28);
                 tLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
                 tLbl.node.setPosition(textCenterX, 20);
 
@@ -4113,54 +4122,12 @@ export class GameController extends Component {
         return Math.min(capsuleBarY - 62, this.fullHeight / 2 - this.safeTop - 22);
     }
 
-    private showCodex(): void {
-        this.navigateTo({ page: 'codex' });
-    }
-
-    private renderCodex(): void {
-        GameState.instance.phase = 'codex';
-        this.hideAllLayers();
-        this.codexLayer.active = true;
-        this.closeModal();
-        this.rebuildCodexUI();
-    }
-
-    private rebuildCodexUI(): void {
-        this.codexLayer.removeAllChildren();
-        const contentTop = this.buildSubPageHeader(this.codexLayer, '探险图鉴', '#6EE7B7');
-        const viewBottom = -this.fullHeight / 2 + this.safeBottom + 16;
-        const viewW = 684;
-        const viewH = Math.max(420, Math.floor(contentTop - viewBottom));
-        const viewCenterY = Math.round((contentTop + viewBottom) / 2);
-
-        const scrollNode = createUINode('CodexScrollView', this.codexLayer, viewW, viewH);
-        scrollNode.setPosition(0, viewCenterY);
-        const sv = scrollNode.addComponent(ScrollView);
-        sv.horizontal = false;
-        sv.vertical = true;
-        sv.elastic = true;
-        sv.inertia = true;
-        sv.brake = 0.62;
-
-        const vp = createUINode('Viewport', scrollNode, viewW, viewH);
-        vp.addComponent(Mask).type = Mask.Type.GRAPHICS_RECT;
-
-        type CodexKind =
-            | 'gem_normal'
-            | 'gem_ice'
-            | 'entry_bottom'
-            | 'bot_basic'
-            | 'bot_mystery'
-            | 'bot_link'
-            | 'rule_slot'
-            | 'rule_wait'
-            | 'rule_star';
-
-        const sections: Array<{
-            title: string;
-            accent: string;
-            cards: Array<{ kind: CodexKind; name: string; tag: string; desc: string; border: string }>;
-        }> = [
+    private getCodexSections(): Array<{
+        title: string;
+        accent: string;
+        cards: Array<{ kind: string; name: string; tag: string; desc: string; border: string }>;
+    }> {
+        return [
             {
                 title: '晶核类型与入口',
                 accent: '#38BDF8',
@@ -4180,6 +4147,13 @@ export class GameController extends Component {
                         border: '#7DD3FC',
                     },
                     {
+                        kind: 'gem_bg_clear',
+                        name: '全盘清空与灰阶星核',
+                        tag: '清空目标',
+                        desc: '外围浅银、暖灰与精钢灰晶核同样需要按同色配对搬运，清空全部晶核即可还原星核像素画。',
+                        border: '#9AA6B8',
+                    },
+                    {
                         kind: 'entry_bottom',
                         name: '底部连通入口',
                         tag: '核心规则',
@@ -4196,7 +4170,7 @@ export class GameController extends Component {
                         kind: 'bot_basic',
                         name: '履带搬运机',
                         tag: '队列主力',
-                        desc: '卡片下方色条与机器人机身标识其颜色，数字代表最多可回收的晶核次数。',
+                        desc: '队列底盘色圆与机身颜色代表其匹配颜色，角标数字表示最多可回收的晶核次数。',
                         border: '#60A5FA',
                     },
                     {
@@ -4208,7 +4182,7 @@ export class GameController extends Component {
                     },
                     {
                         kind: 'bot_link',
-                        name: '连锁双机',
+                        name: '连体双机',
                         tag: '双槽同步',
                         desc: '两列之间由金色双环锁扣桥连接，必须同时位于第 1 排且至少有 2 个空槽才会一起出发。',
                         border: '#FDE047',
@@ -4222,7 +4196,7 @@ export class GameController extends Component {
                     {
                         kind: 'rule_slot',
                         name: '停机调度槽',
-                        tag: '4~6 槽',
+                        tag: '3~6 槽',
                         desc: '12×12/14×14 关卡初始开放 3 槽、16×16 开放 4 槽、18×18 开放 5 槽；点击锁定槽位可扩充至最多 6 槽。槽满且无目标则挑战失败。',
                         border: '#A78BFA',
                     },
@@ -4230,25 +4204,111 @@ export class GameController extends Component {
                         kind: 'rule_wait',
                         name: '待联动占位',
                         tag: '视觉对齐',
-                        desc: '若第 2 排有连锁双机，派出其中一列第 1 排后会暂留虚线空位，待另一列派出后同步前移。',
+                        desc: '若第 2 排有连体双机，派出其中一列第 1 排后会暂留虚线空位，等另一列前排派出后一起前移。',
                         border: '#F59E0B',
                     },
                     {
                         kind: 'rule_star',
                         name: '收藏星级评级',
                         tag: '3 种成色',
-                        desc: '零道具无复活为 3★「完美」，用 1 次为 2★「破损」，用 2 次及以上为 1★「残缺」。',
+                        desc: '使用磁铁、洗牌、扩槽、超频（含开局预激活）或复活会降星；回溯不扣星。0 次为 3★「完美」，1 次为 2★「破损」，2 次及以上为 1★「残缺」。',
                         border: '#FDE047',
                     },
                 ],
             },
         ];
+    }
 
+    private showCodex(tab: 'rules' | 'story' = 'rules'): void {
+        this.codexTab = tab;
+        this.navigateTo({ page: 'codex' });
+    }
+
+    private renderCodex(): void {
+        GameState.instance.phase = 'codex';
+        this.hideAllLayers();
+        this.codexLayer.active = true;
+        this.closeModal();
+        this.rebuildCodexUI();
+    }
+
+    private rebuildCodexUI(): void {
+        this.codexLayer.removeAllChildren();
+        const contentTop = this.buildSubPageHeader(this.codexLayer, '探险图鉴', '#6EE7B7');
+        const panelBottomY = -this.fullHeight / 2 + this.safeBottom + 16;
+
+        const tabRes = createBookmarkTabPanel<'rules' | 'story'>('CodexTabs', this.codexLayer, {
+            tabs: [
+                { key: 'rules', label: '玩法图鉴' },
+                { key: 'story', label: '背景故事' },
+            ],
+            activeKey: this.codexTab,
+            width: 684,
+            panelTopY: contentTop,
+            panelBottomY,
+            tabHeight: 60,
+            onSelect: (key) => {
+                if (this.codexTab === key) return;
+                this.codexTab = key;
+                this.rebuildCodexUI();
+            },
+        });
+
+        const viewW = Math.min(660, tabRes.innerWidth - 12);
+        const viewH = Math.max(360, tabRes.contentHeight - 28);
+        const viewCenterY = tabRes.contentCenterY;
+
+        if (this.codexTab === 'story') {
+            const box = createUINode('CodexStoryCard', this.codexLayer, viewW - 24, Math.min(540, viewH - 24));
+            box.setPosition(0, viewCenterY + Math.min(40, Math.max(0, (viewH - 560) * 0.25)));
+            drawRoundRect(box, viewW - 24, Math.min(540, viewH - 24), 22, '#08122BE8', '#38BDF8', 2);
+
+            createLabel('CodexStoryTitle', box, '星核起源 · 拯救母星', 28, '#7DD3FC', true, viewW - 80, 40)
+                .node.setPosition(0, Math.min(540, viewH - 24) / 2 - 48);
+
+            const story =
+                '遥远星域的蔚蓝母星，曾依靠「星核矩阵」维持生机与灯火。\n\n' +
+                '一场突如其来的星际磁暴震碎了母星的能量中枢，珍贵的菱形星核散落在十座递进深空的星域之中，自母星近轨一路延伸至创世奇点。\n\n' +
+                '危机之下，履带机甲小队【星河奇兵】全员出动！指挥机器人沿星际轨道绕行突进，巧妙调度停机槽位，将散落的星核悉数回收。\n\n' +
+                '收集星核，修复母星，向宇宙尽头远航！';
+
+            const storyLabel = createLabel(
+                'CodexStoryContent',
+                box,
+                story,
+                20,
+                '#E2E8F0',
+                false,
+                viewW - 92,
+                Math.min(390, viewH - 160),
+                true
+            );
+            storyLabel.lineHeight = 32;
+            storyLabel.horizontalAlign = Label.HorizontalAlign.LEFT;
+            storyLabel.verticalAlign = Label.VerticalAlign.TOP;
+            storyLabel.node.setPosition(0, -18);
+            return;
+        }
+
+        const scrollNode = createUINode('CodexScrollView', this.codexLayer, viewW, viewH);
+        scrollNode.setPosition(0, viewCenterY);
+        const sv = scrollNode.addComponent(ScrollView);
+        sv.horizontal = false;
+        sv.vertical = true;
+        sv.elastic = true;
+        sv.inertia = true;
+        sv.brake = 0.62;
+
+        const vp = createUINode('Viewport', scrollNode, viewW, viewH);
+        vp.addComponent(Mask).type = Mask.Type.GRAPHICS_RECT;
+
+        const sections = this.getCodexSections();
+        const cardW = viewW - 18;
         const secHeaderH = 44;
-        const cardH = 126;
+        const cardH = 128;
         const cardGap = 14;
-        const secGap = 20;
-        let totalH = 18;
+        const secGap = 18;
+        let totalH = 14;
         for (const sec of sections) {
             totalH += secHeaderH + sec.cards.length * (cardH + cardGap) + secGap;
         }
@@ -4259,7 +4319,7 @@ export class GameController extends Component {
         content.setPosition(0, viewH / 2);
         sv.content = content;
 
-        let cursorY = -12;
+        let cursorY = -10;
         for (const sec of sections) {
             const hLabel = createLabel(`Sec_${sec.title}`, content, `◆ ${sec.title}`, 23, sec.accent, true, viewW - 24, 34);
             hLabel.horizontalAlign = Label.HorizontalAlign.LEFT;
@@ -4267,37 +4327,192 @@ export class GameController extends Component {
             cursorY -= secHeaderH;
 
             for (const c of sec.cards) {
-                const card = createUINode(`Card_${c.kind}`, content, 652, cardH);
+                const card = createUINode(`Card_${c.kind}`, content, cardW, cardH);
                 card.setPosition(0, cursorY - cardH / 2);
-                drawRoundRect(card, 652, cardH, 20, '#0E1938F2', c.border, 2.2);
+                drawRoundRect(card, cardW, cardH, 20, '#0E1938F2', c.border, 2.2);
 
-                // 左侧图示展框
-                const thumb = createUINode(`Thumb_${c.kind}`, card, 104, 92);
-                thumb.setPosition(-258, 0);
-                drawRoundRect(thumb, 104, 92, 16, '#081026FF', c.border, 1.5);
-                const ig = createUINode('Gfx', thumb, 96, 84).addComponent(Graphics);
+                const thumb = createUINode(`Thumb_${c.kind}`, card, 102, 90);
+                thumb.setPosition(-cardW / 2 + 66, 0);
+                drawRoundRect(thumb, 102, 90, 16, '#081026FF', c.border, 1.5);
+                const ig = createUINode('Gfx', thumb, 94, 82).addComponent(Graphics);
                 this.drawCodexIllustration(ig, c.kind);
 
-                // 标题与小标签
-                const titleLb = createLabel('Name', card, c.name, 23, Colors.textMain, true, 260, 32);
+                const titleLb = createLabel('Name', card, c.name, 22, Colors.textMain, true, 290, 32);
                 titleLb.horizontalAlign = Label.HorizontalAlign.LEFT;
-                titleLb.node.setPosition(-60, 28);
+                titleLb.node.setPosition(-cardW / 2 + 276, 30);
 
-                const tagNode = createUINode('Tag', card, 108, 28);
-                tagNode.setPosition(248, 28);
-                drawRoundRect(tagNode, 108, 28, 14, '#182A54FF', c.border, 1.4);
-                createLabel('TagText', tagNode, c.tag, 15, c.border, true, 98, 24);
+                const tagNode = createUINode('Tag', card, 112, 28);
+                tagNode.setPosition(cardW / 2 - 74, 30);
+                drawRoundRect(tagNode, 112, 28, 14, '#182A54FF', c.border, 1.4);
+                createLabel('TagText', tagNode, c.tag, 15, c.border, true, 102, 24);
 
-                const descLb = createLabel('Desc', card, c.desc, 18, Colors.textSub, false, 488, 62, true);
-                descLb.lineHeight = 25;
+                const descLb = createLabel('Desc', card, c.desc, 17, Colors.textSub, false, cardW - 150, 68, true);
+                descLb.lineHeight = 24;
                 descLb.horizontalAlign = Label.HorizontalAlign.LEFT;
                 descLb.verticalAlign = Label.VerticalAlign.TOP;
-                descLb.node.setPosition(54, -18);
+                descLb.node.setPosition(56, -20);
 
                 cursorY -= cardH + cardGap;
             }
             cursorY -= secGap;
         }
+    }
+
+    /** 局内 `?` 帮助按钮打开的玩法图鉴弹窗（不切路由、不打断当前对局） */
+    private showCodexModal(): void {
+        const panelW = 620;
+        const panelH = this.clampModalHeight(820);
+        const panel = this.clearAndShowModal(panelW, panelH, '玩法图鉴', '#6EE7B7', undefined, { closeOnMaskTap: true });
+
+        const listTopY = panelH / 2 - 86;
+        const listBottomY = -panelH / 2 + 94;
+        const viewW = panelW - 44;
+        const viewH = Math.max(240, Math.floor(listTopY - listBottomY));
+        const viewCenterY = Math.round((listTopY + listBottomY) / 2);
+
+        const scrollNode = createUINode('CodexModalScroll', panel, viewW, viewH);
+        scrollNode.setPosition(0, viewCenterY);
+        const sv = scrollNode.addComponent(ScrollView);
+        sv.horizontal = false;
+        sv.vertical = true;
+        sv.elastic = true;
+        sv.inertia = true;
+        sv.brake = 0.62;
+
+        const vp = createUINode('Viewport', scrollNode, viewW, viewH);
+        vp.addComponent(Mask).type = Mask.Type.GRAPHICS_RECT;
+
+        const sections = this.getCodexSections();
+        const cardW = viewW - 12;
+        const secHeaderH = 38;
+        const cardH = 114;
+        const cardGap = 10;
+        const secGap = 14;
+        let totalH = 12;
+        for (const sec of sections) {
+            totalH += secHeaderH + sec.cards.length * (cardH + cardGap) + secGap;
+        }
+        totalH = Math.max(viewH, totalH);
+
+        const content = createUINode('Content', vp, viewW, totalH);
+        content.getComponent(UITransform)!.setAnchorPoint(new Vec2(0.5, 1));
+        content.setPosition(0, viewH / 2);
+        sv.content = content;
+
+        let cursorY = -8;
+        for (const sec of sections) {
+            const hLabel = createLabel(`ModalSec_${sec.title}`, content, `◆ ${sec.title}`, 20, sec.accent, true, viewW - 16, 30);
+            hLabel.horizontalAlign = Label.HorizontalAlign.LEFT;
+            hLabel.node.setPosition(0, cursorY - 15);
+            cursorY -= secHeaderH;
+
+            for (const c of sec.cards) {
+                const card = createUINode(`ModalCard_${c.kind}`, content, cardW, cardH);
+                card.setPosition(0, cursorY - cardH / 2);
+                drawRoundRect(card, cardW, cardH, 16, '#0E1938F2', c.border, 1.8);
+
+                const thumb = createUINode(`ModalThumb_${c.kind}`, card, 86, 78);
+                thumb.setPosition(-cardW / 2 + 54, 0);
+                drawRoundRect(thumb, 86, 78, 12, '#081026FF', c.border, 1.3);
+                const ig = createUINode('Gfx', thumb, 80, 72).addComponent(Graphics);
+                this.drawCodexIllustration(ig, c.kind);
+
+                const titleLb = createLabel('Name', card, c.name, 19, Colors.textMain, true, 260, 26);
+                titleLb.horizontalAlign = Label.HorizontalAlign.LEFT;
+                titleLb.node.setPosition(-cardW / 2 + 240, 28);
+
+                const tagNode = createUINode('Tag', card, 96, 24);
+                tagNode.setPosition(cardW / 2 - 64, 28);
+                drawRoundRect(tagNode, 96, 24, 12, '#182A54FF', c.border, 1.2);
+                createLabel('TagText', tagNode, c.tag, 13, c.border, true, 88, 20);
+
+                const descLb = createLabel('Desc', card, c.desc, 15, Colors.textSub, false, cardW - 128, 60, true);
+                descLb.lineHeight = 21;
+                descLb.horizontalAlign = Label.HorizontalAlign.LEFT;
+                descLb.verticalAlign = Label.VerticalAlign.TOP;
+                descLb.node.setPosition(50, -16);
+
+                cursorY -= cardH + cardGap;
+            }
+            cursorY -= secGap;
+        }
+
+        createButton(
+            'CodexModalCloseBtn',
+            panel,
+            '知道了',
+            220,
+            56,
+            Colors.primary,
+            Colors.textMain,
+            21,
+            () => this.closeModal(),
+            '#FFD08A',
+            'btn_primary'
+        ).node.setPosition(0, -panelH / 2 + 48);
+    }
+
+    /** 首次进入第 1/3/6/15 关时弹出 1 屏 2 句机制即时教学（仅展示一次，支持跳过） */
+    private maybeShowMechanismGuide(stage: GeneratedStage, isTutorial: boolean): void {
+        const seen = parseSeenMechanismGuides(Platform.storage.getItem(MECHANISM_GUIDE_STORAGE_KEY));
+        const spec = resolveMechanismGuideForStage({
+            mode: stage.mode,
+            levelOrWave: stage.levelOrWave,
+            isTutorial,
+            seenIds: seen,
+        });
+        if (!spec) return;
+
+        seen.add(spec.id);
+        Platform.storage.setItem(MECHANISM_GUIDE_STORAGE_KEY, serializeSeenMechanismGuides(seen));
+        this.showMechanismGuideModal(spec);
+    }
+
+    private showMechanismGuideModal(spec: MechanismGuideSpec): void {
+        const panelW = 560;
+        const panelH = 446;
+        const panel = this.clearAndShowModal(panelW, panelH, spec.title, spec.accentHex, undefined, { closeOnMaskTap: true });
+
+        const badge = createUINode('MechGuideBadge', panel, 156, 30);
+        badge.setPosition(0, 124);
+        drawRoundRect(badge, 156, 30, 15, '#13254DF0', spec.accentHex, 1.6);
+        createLabel('MechGuideBadgeTxt', badge, spec.badge, 15, spec.accentHex, true, 144, 24);
+
+        const body = createUINode('MechGuideBody', panel, 500, 156);
+        body.setPosition(0, 14);
+        drawRoundRect(body, 500, 156, 18, '#08122BE8', spec.accentHex, 1.6);
+
+        const thumb = createUINode('MechGuideThumb', body, 114, 102);
+        thumb.setPosition(-172, 0);
+        drawRoundRect(thumb, 114, 102, 16, '#050B1EFF', spec.accentHex, 1.5);
+        const ig = createUINode('Gfx', thumb, 100, 90).addComponent(Graphics);
+        this.drawCodexIllustration(ig, spec.codexKind);
+
+        const sumLbl = createLabel('MechGuideSum', body, spec.summary, 18, '#F8FAFC', true, 326, 62, true);
+        sumLbl.lineHeight = 25;
+        sumLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
+        sumLbl.verticalAlign = Label.VerticalAlign.TOP;
+        sumLbl.node.setPosition(70, 30);
+
+        const tipLbl = createLabel('MechGuideTip', body, spec.tip, 16, '#FDE68A', false, 326, 66, true);
+        tipLbl.lineHeight = 23;
+        tipLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
+        tipLbl.verticalAlign = Label.VerticalAlign.TOP;
+        tipLbl.node.setPosition(70, -34);
+
+        createButton(
+            'MechGuideOkBtn',
+            panel,
+            '知道了',
+            260,
+            60,
+            Colors.primary,
+            Colors.textMain,
+            22,
+            () => this.closeModal(),
+            '#FFD08A',
+            'btn_primary'
+        ).node.setPosition(0, -142);
     }
 
     private drawCodexIllustration(g: Graphics, kind: string): void {
@@ -4348,6 +4563,30 @@ export class GameController extends Component {
             case 'gem_normal':
                 drawGem(0, 0, 24, '#38BDF8', false);
                 break;
+            case 'gem_bg_clear': {
+                // 3×3 棋盘示意：外围灰阶方块 + 中央亮色星核 + 虚线/金框强调全盘清空
+                const palette = [
+                    ['#9AA6B8', '#9AA6B8', '#4E4741'],
+                    ['#9AA6B8', '#38BDF8', '#4E4741'],
+                    ['#647286', '#FACC15', '#4E4741'],
+                ];
+                const sq = 16;
+                const gap = 3;
+                const startX = -((sq * 3 + gap * 2) / 2);
+                const startY = (sq * 3 + gap * 2) / 2;
+                for (let r = 0; r < 3; r++) {
+                    for (let c = 0; c < 3; c++) {
+                        g.fillColor = new Color().fromHEX(palette[r][c]);
+                        g.roundRect(startX + c * (sq + gap), startY - (r + 1) * sq - r * gap, sq, sq, 3.5);
+                        g.fill();
+                    }
+                }
+                g.strokeColor = new Color(253, 224, 71, 235);
+                g.lineWidth = 2;
+                g.roundRect(startX - 4, -startY - 4, sq * 3 + gap * 2 + 8, sq * 3 + gap * 2 + 8, 6);
+                g.stroke();
+                break;
+            }
             case 'gem_ice':
                 // 冰封双层效果：外圈冰晶护罩 + 亮冰蓝菱形 + 醒目白色冰裂纹 + 小数字「2」
                 g.fillColor = new Color(186, 230, 253, 62);
@@ -5135,6 +5374,13 @@ export class GameController extends Component {
             iconSize: 36,
             onClick: () => this.showSettingsModal(),
         }).node.setPosition(-216, capsuleBarY);
+        createRoundActionButton('PlayHelpBtn', this.playLayer, {
+            size: 64,
+            fallbackIcon: 'help',
+            iconColor: '#6EE7B7',
+            iconSize: 34,
+            onClick: () => this.showCodexModal(),
+        }).node.setPosition(-136, capsuleBarY);
 
         // 关卡标题信息：居中显示在胶囊栏下方（副标题为单行母星修复激励文案）
         this.playTitleLabel = createLabel('PlayTitle', this.playLayer, '第 1 关 · 菱形晶核', 28, Colors.textMain, true, 640, 38);
@@ -6128,7 +6374,7 @@ export class GameController extends Component {
             patternName: stage.patternName,
             finished: false,
             stuckShown: false,
-            usedPropCount: 0,
+            usedPropCount: meta?.overclockActive ? 1 : 0,
             usedRevive: false,
             isTutorial,
             sessionId: meta?.sessionId,
@@ -6141,7 +6387,7 @@ export class GameController extends Component {
         this.speedMultiplier = this.session.overclockActive ? 2 : 1;
         this.board.setOverclockEarlyRelease(this.session.overclockActive);
         if (this.session.overclockActive) {
-            this.showToast('超频模块已激活：3× 极速 · 派空即释槽 · 晶核/掉率 +20%', 2.4);
+            this.showToast('超频模块已激活：2× 速（可点切 3×/1×）· 派空即释槽 · 材料掉率 +20%', 2.6);
         }
         this.refreshSpeedButton();
 
@@ -6213,6 +6459,7 @@ export class GameController extends Component {
         this.magnetSelectMode = false;
         this.refreshPropLabels();
         this.redrawPlayScene();
+        this.maybeShowMechanismGuide(stage, isTutorial);
     }
 
     private setPlayHint(msg: string, duration = 2.0): void {
@@ -6715,20 +6962,29 @@ export class GameController extends Component {
             if (i >= this.board.maxSlots) {
                 const lBadge = resolveLockedSlotBadgeState(extraStock, isTutorial);
                 if (lBadge.visible) {
-                    const bx = pos.x + slotW / 2 - 12;
-                    const by = pos.y + 38 - 12;
-                    this.dockQueueGraphics.fillColor = new Color(249, 115, 22, 255);
-                    this.dockQueueGraphics.circle(bx, by, 13);
+                    const isVideo = lBadge.mode === 'video';
+                    const bx = pos.x + slotW / 2 - (isVideo ? 22 : 12);
+                    const by = pos.y + 38 - 11;
+                    this.dockQueueGraphics.fillColor = new Color(234, 88, 12, 255);
+                    if (isVideo) {
+                        this.dockQueueGraphics.roundRect(bx - 25, by - 11, 50, 22, 11);
+                    } else {
+                        this.dockQueueGraphics.circle(bx, by, 13);
+                    }
                     this.dockQueueGraphics.fill();
                     this.dockQueueGraphics.strokeColor = new Color(255, 255, 255, 235);
-                    this.dockQueueGraphics.lineWidth = 2;
-                    this.dockQueueGraphics.circle(bx, by, 13);
+                    this.dockQueueGraphics.lineWidth = 1.8;
+                    if (isVideo) {
+                        this.dockQueueGraphics.roundRect(bx - 25, by - 11, 50, 22, 11);
+                    } else {
+                        this.dockQueueGraphics.circle(bx, by, 13);
+                    }
                     this.dockQueueGraphics.stroke();
 
                     lb.node.active = true;
-                    lb.fontSize = lBadge.mode === 'video' ? 14 : 16;
+                    lb.fontSize = isVideo ? 13 : 16;
                     lb.node.setPosition(bx, by);
-                    lb.string = lBadge.mode === 'video' ? '▶' : lBadge.text;
+                    lb.string = isVideo ? '▶广告' : lBadge.text;
                     lb.color = new Color(255, 255, 255, 255);
                 } else {
                     lb.node.active = false;
@@ -7148,88 +7404,142 @@ export class GameController extends Component {
                 ? ['奖励结算中…']
                 : this.formatVictoryRewardLines(ses, stars, settle, prevEndlessUnlocked).split('\n');
 
+            const curScene = getSceneForLevel(ses.levelOrWave);
+            const artPattern = this.resolveStageArtPattern(ses.mode, ses.levelOrWave);
+            const msInfo = this.buildVictoryMilestoneProgress(curScene.id, ses.levelOrWave, stars);
+
             // 星域全通引导判定：本地可算、不依赖 settle 数据，有掉落重建弹窗后引导条仍在
             const guide = this.resolveVictorySceneGuide(ses);
             const guideActive = guide.kind !== 'none';
-            const guideShift = guideActive ? 32 : 0;
 
-            const panelH = (hasDrops ? 708 : 536) + (guideActive ? 64 : 0);
+            // 显式垂直游标排版：确保 4 种组合（有/无掉落 × 有/无引导）在短屏与标准屏均无重叠裁剪
+            const panelW = 576;
+            const hasClub = Boolean(Platform.caps.communityPost);
+            const headerH = 72;
+            const topHeroH = hasDrops ? 94 : 116;
+            const guideBlockH = guideActive ? (hasDrops ? 46 : 50) + 8 : 0;
+            const dropSectionH = hasDrops ? 26 + 8 + 152 + 10 : 0;
+            const detailH = hasDrops ? 76 : 90;
+            const msBarH = 42;
+            const mainBtnH = hasDrops ? 66 : 70;
+            const actionRowH = hasDrops ? 50 : 54;
+            const clubRowH = hasClub ? 36 : 0;
+            const rawPanelH =
+                headerH + topHeroH + 10 + guideBlockH + dropSectionH + detailH + 8 + msBarH + 12 + mainBtnH + 12 + actionRowH + (hasClub ? 8 + clubRowH : 0) + 22;
+            const panelH = this.clampModalHeight(rawPanelH);
+
             const panel = this.clearAndShowModal(
-                560,
+                panelW,
                 panelH,
                 `第 ${ses.levelOrWave} 关通关！`,
                 stars === 3 ? Colors.warning : stars === 2 ? Colors.success : '#FB923C',
                 () => this.navigateBack()
             );
 
-            // 引导态布局：面板加高 64 → 星级行上移 32，引导条插入星级与奖励区之间，其余元素整体下移 32
+            let cursorY = panelH / 2 - headerH;
+
+            // 顶部：像素画成品缩略图（左）+ 星级与「已还原」（右）
+            const heroCenterY = cursorY - topHeroH / 2;
+            const thumbSize = hasDrops ? 82 : 104;
+            if (artPattern) {
+                this.createVictoryThumbnail('WinArtThumb', panel, thumbSize, artPattern)
+                    .setPosition(-172, heroCenterY);
+                const starLb = createLabel('WinStars', panel, starStr, hasDrops ? 38 : 44, Colors.warning, true, 320, 46);
+                starLb.horizontalAlign = Label.HorizontalAlign.LEFT;
+                starLb.node.setPosition(56, heroCenterY + (hasDrops ? 14 : 18));
+                const artLbl = createLabel('WinArtName', panel, `已还原：${ses.patternName}`, 17, '#BAE6FD', true, 320, 28);
+                artLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
+                artLbl.node.setPosition(56, heroCenterY - (hasDrops ? 20 : 24));
+            } else {
+                createLabel('WinStars', panel, starStr, 44, Colors.warning, true, 400, 52).node.setPosition(0, heroCenterY);
+            }
+            cursorY -= topHeroH + 10;
+
+            // 引导条（星域全通）
+            if (guideActive && guide.nextSceneId) {
+                const targetScene = getSceneById(guide.nextSceneId as SceneId);
+                const gH = hasDrops ? 46 : 50;
+                const guideBox = createUINode('WinSceneGuideBox', panel, 504, gH);
+                guideBox.setPosition(0, cursorY - gH / 2);
+                drawRoundRect(guideBox, 504, gH, 14, '#0B1C42E8', targetScene.accentHex, 2);
+                this.bindHomeIcon(guideBox, 'WinSceneGuideIcon', 'icon_planet', 22, 'planet', targetScene.accentHex, '#E0F2FE')
+                    .setPosition(-218, 0);
+                const guideLbl = createLabel('WinSceneGuideLbl', guideBox, guide.bannerText, 17, '#F8FAFC', true, 424, 28);
+                guideLbl.node.setPosition(16, 0);
+                cursorY -= gH + 8;
+            }
+
+            // 掉落材料区
             if (hasDrops) {
-                createLabel('WinStars', panel, starStr, 46, Colors.warning, true, 400, 56).node.setPosition(0, 232 + guideShift);
-                this.createDroppedMaterialCards('WinDropCards', panel, drops, 114 - guideShift);
                 createLabel(
                     'WinCollectTitle',
                     panel,
                     `获得掉落材料（${drops.length} 种）`,
-                    22,
+                    20,
                     '#FEF08A',
                     true,
-                    496,
-                    34
-                ).node.setPosition(0, 12 - guideShift);
-
-                const detailBox = createUINode('WinDetailBox', panel, 504, 88);
-                detailBox.setPosition(0, -54 - guideShift);
-                drawRoundRect(detailBox, 504, 88, 14, '#071024E0', '#334155', 1.4);
-                const detailLb = createLabel(
-                    'WinDetail',
-                    detailBox,
-                    rewardLines.join('\n'),
-                    17,
-                    Colors.textSub,
-                    false,
-                    476,
-                    78,
-                    true
-                );
-                detailLb.lineHeight = 25;
-            } else {
-                createLabel('WinStars', panel, starStr, 46, Colors.warning, true, 400, 56).node.setPosition(0, 150 + guideShift);
-                const detailBox = createUINode('WinDetailBox', panel, 496, 110);
-                detailBox.setPosition(0, 58 - guideShift);
-                drawRoundRect(detailBox, 496, 110, 16, '#071024E0', '#334155', 1.6);
-                const detailLb = createLabel(
-                    'WinDetail',
-                    detailBox,
-                    rewardLines.join('\n'),
-                    18,
-                    Colors.textSub,
-                    false,
-                    464,
-                    94,
-                    true
-                );
-                detailLb.lineHeight = 28;
+                    504,
+                    26
+                ).node.setPosition(0, cursorY - 13);
+                cursorY -= 26 + 8;
+                this.createDroppedMaterialCards('WinDropCards', panel, drops, cursorY - 76);
+                cursorY -= 152 + 10;
             }
 
-            // 引导条：星级行下方、奖励区上方（描边取目标星域主题色）
-            if (guideActive && guide.nextSceneId) {
-                const targetScene = getSceneById(guide.nextSceneId as SceneId);
-                const guideBox = createUINode('WinSceneGuideBox', panel, 496, 56);
-                guideBox.setPosition(0, hasDrops ? 200 : 124);
-                drawRoundRect(guideBox, 496, 56, 14, '#0B1C42E8', targetScene.accentHex, 2);
-                this.bindHomeIcon(guideBox, 'WinSceneGuideIcon', 'icon_planet', 22, 'planet', targetScene.accentHex, '#E0F2FE')
-                    .setPosition(-216, 0);
-                const guideLbl = createLabel('WinSceneGuideLbl', guideBox, guide.bannerText, 18, '#F8FAFC', true, 420, 30);
-                guideLbl.node.setPosition(16, 0);
-            }
+            // 奖励详情框
+            const detailBox = createUINode('WinDetailBox', panel, 504, detailH);
+            detailBox.setPosition(0, cursorY - detailH / 2);
+            drawRoundRect(detailBox, 504, detailH, 14, '#071024E0', '#334155', 1.5);
+            const detailLb = createLabel(
+                'WinDetail',
+                detailBox,
+                rewardLines.join('\n'),
+                hasDrops ? 16 : 17,
+                Colors.textSub,
+                false,
+                476,
+                detailH - 12,
+                true
+            );
+            detailLb.lineHeight = hasDrops ? 23 : 26;
+            cursorY -= detailH + 8;
 
-            const nextBtnY = (hasDrops ? -152 : -46) - guideShift;
-            const actionRowY = (hasDrops ? -230 : -128) - guideShift;
-            const clubY = (hasDrops ? -296 : -194) - guideShift;
+            // 星域征服宝箱进度条（20★ / 40★ / 60★）
+            const msBox = createUINode('WinMilestoneBar', panel, 504, msBarH);
+            msBox.setPosition(0, cursorY - msBarH / 2);
+            drawRoundRect(msBox, 504, msBarH, 12, '#0B1733E8', msInfo.hasClaimable ? '#FDE047' : '#334155', msInfo.hasClaimable ? 1.8 : 1.3);
+            const msTxt = createLabel(
+                'WinMilestoneTxt',
+                msBox,
+                msInfo.text,
+                15,
+                msInfo.hasClaimable ? '#FEF08A' : '#CBD5E1',
+                true,
+                476,
+                22
+            );
+            msTxt.node.setPosition(0, 7);
+            const trkW = 468;
+            const trkH = 8;
+            const trk = createUINode('WinMilestoneTrack', msBox, trkW, trkH);
+            trk.setPosition(0, -10);
+            drawRoundRect(trk, trkW, trkH, 4, '#060E22', '#1E3A5F', 1);
+            if (msInfo.ratio > 0) {
+                const fw = Math.max(10, Math.round(trkW * Math.min(1, msInfo.ratio)));
+                const fill = createUINode('WinMilestoneFill', trk, fw, trkH);
+                fill.setPosition(-trkW / 2 + fw / 2, 0);
+                drawRoundRect(fill, fw, trkH, 4, msInfo.hasClaimable ? '#FACC15' : '#38BDF8');
+            }
+            cursorY -= msBarH + 12;
+
+            const nextBtnY = cursorY - mainBtnH / 2;
+            cursorY -= mainBtnH + 12;
+            const actionRowY = cursorY - actionRowH / 2;
+            cursorY -= actionRowH + 8;
+            const clubY = cursorY - clubRowH / 2;
 
             const isNonMainlineJump = !gs.isLevelSequential(ses.levelOrWave);
             const mainlineLv = gs.save.currentLevel;
-            const curScene = getSceneForLevel(ses.levelOrWave);
             let nextLv = ses.levelOrWave + 1;
             if (!isNonMainlineJump && ses.levelOrWave === mainlineLv) {
                 while (nextLv <= curScene.endLevel && nextLv < TOTAL_CAMPAIGN_LEVELS && gs.isLevelCleared(nextLv)) {
@@ -7434,13 +7744,63 @@ export class GameController extends Component {
     }
 
     /**
-     * 绘制通关弹窗里的本关像素画缩略图（与关卡列表 WorldMapView.drawPixelArt 已通关节点完全一致：剔除主导背景字符，仅绘纯净前景像素）
+     * 解析本关像素画成品数据（普通关取 PixelArtLibrary，第 10/20 关守关优先取 LargeArtLibrary）。
+     */
+    private resolveStageArtPattern(
+        mode: PlayMode,
+        levelOrWave: number
+    ): Pick<PixelArtLevelDef, 'grid' | 'palette'> | null {
+        if (mode !== 'campaign') return null;
+        if (levelOrWave > 0 && levelOrWave % 10 === 0) {
+            return getBossLargeArt(levelOrWave) || getCampaignLevel(levelOrWave);
+        }
+        return getCampaignLevel(levelOrWave);
+    }
+
+    /**
+     * 本地推算本关通关后的星域征服宝箱进度（不等待结算回包）。
+     */
+    private buildVictoryMilestoneProgress(
+        sceneId: SceneId,
+        level: number,
+        stars: number
+    ): { text: string; ratio: number; hasClaimable: boolean } {
+        const gs = GameState.instance;
+        const ms = gs.getSceneMilestone(sceneId);
+        const maxStars = SCENE_MILESTONE_TIERS[SCENE_MILESTONE_TIERS.length - 1];
+        const prevLvStars = gs.save.levelStars[level] || 0;
+        const estStars = Math.min(maxStars, ms.stars + Math.max(0, stars - prevLvStars));
+        const hasClaimable = ms.tiers.some((t) => t.status === 'claimable' || (t.status === 'locked' && estStars >= t.targetStars));
+        const nextTier = SCENE_MILESTONE_TIERS.find((t) => estStars < t);
+        if (hasClaimable) {
+            return {
+                text: `星域征服 ${estStars}/${maxStars}★ · 征服宝箱可前往星图领取！`,
+                ratio: estStars / maxStars,
+                hasClaimable: true,
+            };
+        }
+        if (nextTier !== undefined) {
+            return {
+                text: `星域征服 ${estStars}/${maxStars}★ · 再补 ${nextTier - estStars}★ 领 ${nextTier}★ 宝箱`,
+                ratio: estStars / maxStars,
+                hasClaimable: false,
+            };
+        }
+        return {
+            text: `星域征服 ${estStars}/${maxStars}★ · 本星域已全部征服！`,
+            ratio: 1,
+            hasClaimable: false,
+        };
+    }
+
+    /**
+     * 绘制通关结算弹窗里的本关像素画缩略图（与关卡列表 WorldMapView.drawPixelArt 已通关节点完全一致：剔除主导背景字符，仅绘纯净前景像素）
      */
     private createVictoryThumbnail(
         name: string,
         parent: Node,
         frameSize: number,
-        pattern: PixelArtLevelDef
+        pattern: Pick<PixelArtLevelDef, 'grid' | 'palette'>
     ): Node {
         const node = createUINode(name, parent, frameSize + 24, frameSize + 24);
         const g = node.addComponent(Graphics);
@@ -7586,32 +7946,38 @@ export class GameController extends Component {
         this.session.stuckShown = true;
         AudioManager.playFail();
 
-        const panel = this.clearAndShowModal(560, 490, '调度槽已满！', Colors.danger);
-        const stuckBox = createUINode('StuckDescBox', panel, 488, 108);
+        const reviveQuota = GameState.instance.checkAdQuota('revive_clear');
+        const quotaLine = Number.isFinite(reviveQuota.dailyLimit) && reviveQuota.dailyLimit > 0
+            ? `（今日剩余 ${reviveQuota.remaining}/${reviveQuota.dailyLimit} 次）`
+            : '';
+
+        const panel = this.clearAndShowModal(560, 496, '调度槽已满！', Colors.danger);
+        const stuckBox = createUINode('StuckDescBox', panel, 492, 114);
         stuckBox.setPosition(0, 88);
-        drawRoundRect(stuckBox, 488, 108, 16, '#071024E8', '#334155', 1.6);
+        drawRoundRect(stuckBox, 492, 114, 16, '#071024E8', '#334155', 1.6);
         const sLbl = createLabel(
             'StuckDesc',
             stuckBox,
-            '槽位已满，暂无可搬运晶核。\n复活可自动回溯一个槽位继续。',
-            21,
+            `槽位已满，暂无可搬运晶核。\n回溯 1 个槽位可腾出空间继续挑战${quotaLine}。`,
+            19,
             Colors.textSub,
             false,
-            448,
-            82,
+            456,
+            88,
             true
         );
-        sLbl.lineHeight = 30;
+        sLbl.lineHeight = 29;
 
+        const reviveBtnLabel = AdService.mockMode ? '免费复活（回溯1槽）' : '看广告复活（回溯1槽）';
         createButton(
             'ReviveBtn',
             panel,
-            '复活',
-            392,
+            reviveBtnLabel,
+            420,
             74,
             Colors.primary,
             Colors.textMain,
-            26,
+            22,
             () => {
                 const quota = GameState.instance.checkAdQuota('revive_clear');
                 if (!quota.ok) {
@@ -7627,8 +7993,14 @@ export class GameController extends Component {
                         this.closeModal();
                         const prefix = AdService.mockMode ? '免费复活' : '广告复活';
                         if (res.ok) {
-                            this.setPlayHint(`已复活：已自动回溯 ${res.slotIndex + 1}号槽`);
-                            this.showToast(`${prefix} · 已回溯 ${res.slotIndex + 1}号槽`);
+                            const stillStuck = this.board.isStuckFailure();
+                            if (stillStuck) {
+                                this.setPlayHint('当前仍无匹配目标，可继续回溯或使用洗牌/磁铁', 3.5);
+                                this.showToast(`${prefix} · 已回溯 ${res.slotIndex + 1}号槽（仍需调整）`);
+                            } else {
+                                this.setPlayHint(`已复活：已自动回溯 ${res.slotIndex + 1}号槽`);
+                                this.showToast(`${prefix} · 已回溯 ${res.slotIndex + 1}号槽`);
+                            }
                         } else {
                             this.showToast(`${prefix} · 暂无可回溯槽位`);
                         }
@@ -7705,7 +8077,7 @@ export class GameController extends Component {
         };
 
         if (Platform.caps.share) {
-            createButton('FailShareBtn', panel, '分享求助', 168, 54, '#18305E', Colors.textMain, 17, () => {
+            createButton('FailShareBtn', panel, '分享战绩', 168, 54, '#18305E', Colors.textMain, 17, () => {
                 this.onShareClick('fail');
             }, Colors.secondary, 'btn_secondary', 'share').node.setPosition(-176, -110);
 

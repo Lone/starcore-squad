@@ -540,7 +540,7 @@ export let V2_BOOSTERS: Record<BoosterId, BoosterDef> = {
     booster_overclock: {
         id: 'booster_overclock',
         name: '超频模块',
-        description: '本关搬运 3 倍极速、派空即释槽，结算材料掉率 +20%（不增加额外晶核）。',
+        description: '开启后默认 2× 极速（可点切 3×/1×）、派空即释槽，结算材料掉率 +20%（不增加额外晶核）。',
         coreMultiplier: 1.0,
         dropRateBonus: 0.2,
         speedMultiplier: 3,
@@ -560,7 +560,7 @@ export let V2_AD_RULES: Record<AdScene, AdRuleDef> = {
     prop_extra_slot: { scene: 'prop_extra_slot', dailyLimit: 5, cooldownSeconds: 30, propId: 'extra_slot', description: '领取 1 个加槽道具' },
     prop_magnet: { scene: 'prop_magnet', dailyLimit: 5, cooldownSeconds: 30, propId: 'magnet', description: '领取 1 个磁吸道具' },
     booster_overclock: { scene: 'booster_overclock', dailyLimit: 5, cooldownSeconds: 30, boosterId: 'booster_overclock', description: '领取 1 个超频模块（或局内立即开启超频）' },
-    revive_clear: { scene: 'revive_clear', dailyLimit: 10, cooldownSeconds: 15, description: '局内续命清空槽位继续挑战' },
+    revive_clear: { scene: 'revive_clear', dailyLimit: 10, cooldownSeconds: 15, description: '观看激励视频回溯 1 个槽位继续挑战' },
     unlock_scene: { scene: 'unlock_scene', dailyLimit: 2, cooldownSeconds: 60, description: '提前永久解锁指定星域' },
     unlock_level: { scene: 'unlock_level', dailyLimit: 5, cooldownSeconds: 30, description: '永久提前开放已解锁星域中的指定后续关卡' },
     endless_refresh: { scene: 'endless_refresh', dailyLimit: 0, cooldownSeconds: 30, description: '刷新未开始的无尽挑战组（不限次数，含冷却）' },

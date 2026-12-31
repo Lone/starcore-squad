@@ -158,6 +158,7 @@ interface SlotView {
     lockSprite: Sprite;
     lockBadgeNode: Node;
     lockBadgeSprite: Sprite;
+    lockBadgePillGfx: Graphics;
     lockBadgeLabel: Label;
     lockBadgeVideoGfx: Graphics;
     ringGfx: Graphics;
@@ -212,10 +213,30 @@ interface JumpPoolNode {
 export interface RightPropBtnHandle {
     node: Node;
     badgeNode: Node;
+    badgeTf: UITransform;
+    badgeSprite: Sprite;
+    badgePillGfx: Graphics;
     badgeLabel: Label;
     badgeVideoGfx: Graphics;
     ringGfx: Graphics;
     iconSprite: Sprite;
+}
+
+function drawBadgeVideoPill(g: Graphics, w: number, h: number): void {
+    g.clear();
+    const hw = w / 2;
+    const hh = h / 2;
+    const r = hh;
+    g.fillColor = new Color(124, 45, 18, 175);
+    g.roundRect(-hw, -hh - 1.5, w, h, r);
+    g.fill();
+    g.fillColor = new Color(234, 88, 12, 255);
+    g.roundRect(-hw, -hh, w, h, r);
+    g.fill();
+    g.strokeColor = new Color(254, 215, 170, 245);
+    g.lineWidth = 1.8;
+    g.roundRect(-hw, -hh, w, h, r);
+    g.stroke();
 }
 
 function drawBadgePlayTriangle(g: Graphics, size: number, colorHex = '#FFFFFF'): void {
@@ -703,11 +724,20 @@ export class GameplayVisualView {
         const badgeSz = 36;
         const badgeNode = createUINode(`${name}_Badge`, node, badgeSz, badgeSz);
         badgeNode.setPosition(w / 2 - 8, h / 2 - 6);
-        const badgeSprite = badgeNode.addComponent(Sprite);
+        const badgeTf = badgeNode.getComponent(UITransform)!;
+
+        // 独立子节点存放圆形橙底 Sprite（与 Graphics 胶囊底严格分离）
+        const badgeBgNode = createUINode(`${name}_BadgeBg`, badgeNode, badgeSz, badgeSz);
+        const badgeSprite = badgeBgNode.addComponent(Sprite);
         badgeSprite.sizeMode = Sprite.SizeMode.CUSTOM;
         const badgeSf = this.frames.get('prop_badge_orange');
         if (badgeSf) badgeSprite.spriteFrame = badgeSf;
         this.propBadgeBindings.push(badgeSprite);
+
+        const badgePillNode = createUINode(`${name}_VideoPill`, badgeNode, 58, 28);
+        const badgePillGfx = badgePillNode.addComponent(Graphics);
+        drawBadgeVideoPill(badgePillGfx, 56, 26);
+        badgePillNode.active = false;
 
         const badgeLabel = createLabel(
             `${name}_Count`,
@@ -724,9 +754,9 @@ export class GameplayVisualView {
         badgeLabel.outlineColor = new Color(124, 45, 18, 235);
         badgeLabel.outlineWidth = 2.2;
 
-        const badgeVideoNode = createUINode(`${name}_Video`, badgeNode, badgeSz, badgeSz);
+        const badgeVideoNode = createUINode(`${name}_Video`, badgeNode, 20, 20);
         const badgeVideoGfx = badgeVideoNode.addComponent(Graphics);
-        drawBadgePlayTriangle(badgeVideoGfx, 16);
+        drawBadgePlayTriangle(badgeVideoGfx, 11);
         badgeVideoNode.active = false;
 
         const btn = node.addComponent(Button);
@@ -737,7 +767,7 @@ export class GameplayVisualView {
             onClick();
         });
 
-        return { node, badgeNode, badgeLabel, badgeVideoGfx, ringGfx, iconSprite };
+        return { node, badgeNode, badgeTf, badgeSprite, badgePillGfx, badgeLabel, badgeVideoGfx, ringGfx, iconSprite };
     }
 
     public setPropIcon(handle: RightPropBtnHandle, iconKey: GameplayUIKey): void {
@@ -752,18 +782,41 @@ export class GameplayVisualView {
     }
 
     public setPropBadge(handle: RightPropBtnHandle, state: HudBadgeState): void {
+        const w = this.layout.propBtnW;
+        const h = this.layout.propBtnH;
         if (state.mode === 'video') {
-            handle.badgeLabel.node.active = false;
+            handle.badgeNode.setPosition(w / 2 - 18, h / 2 - 4);
+            handle.badgeTf.setContentSize(56, 26);
+            handle.badgeSprite.node.active = false;
+            handle.badgePillGfx.node.active = true;
+            drawBadgeVideoPill(handle.badgePillGfx, 56, 26);
+
             handle.badgeVideoGfx.node.active = true;
-            drawBadgePlayTriangle(handle.badgeVideoGfx, 16);
+            handle.badgeVideoGfx.node.setPosition(-17, 0);
+            drawBadgePlayTriangle(handle.badgeVideoGfx, 11);
+
+            handle.badgeLabel.node.active = true;
+            handle.badgeLabel.node.setPosition(7, 0);
+            handle.badgeLabel.string = state.text || '广告';
+            handle.badgeLabel.color = safeColor(state.colorHex);
+            handle.badgeLabel.fontSize = 13;
+            handle.badgeLabel.lineHeight = 16;
+            handle.badgeLabel.outlineWidth = 2.0;
             return;
         }
+        handle.badgeNode.setPosition(w / 2 - 8, h / 2 - 6);
+        handle.badgeTf.setContentSize(36, 36);
+        handle.badgePillGfx.node.active = false;
+        handle.badgeSprite.node.active = true;
         handle.badgeVideoGfx.node.active = false;
         handle.badgeLabel.node.active = true;
+        handle.badgeLabel.node.setPosition(0, 0);
         handle.badgeLabel.string = state.text;
         handle.badgeLabel.color = safeColor(state.colorHex);
         handle.badgeLabel.fontSize =
             state.text === '满' ? 18 : state.text.length >= 2 ? 19 : 22;
+        handle.badgeLabel.lineHeight = 24;
+        handle.badgeLabel.outlineWidth = 2.2;
     }
 
     private applyStaticFrames(): void {
@@ -935,11 +988,18 @@ export class GameplayVisualView {
             const lockBadgeSz = 30;
             const lockBadgeNode = createUINode(`SlotV2LockBadge_${i}`, root, lockBadgeSz, lockBadgeSz);
             lockBadgeNode.setPosition(slotW / 2 - 11, slotH / 2 - 11);
-            const lockBadgeSprite = lockBadgeNode.addComponent(Sprite);
+
+            const lockBadgeBgNode = createUINode(`SlotV2LockBadgeBg_${i}`, lockBadgeNode, lockBadgeSz, lockBadgeSz);
+            const lockBadgeSprite = lockBadgeBgNode.addComponent(Sprite);
             lockBadgeSprite.sizeMode = Sprite.SizeMode.CUSTOM;
             const lBadgeSf = this.frames.get('prop_badge_orange');
             if (lBadgeSf) lockBadgeSprite.spriteFrame = lBadgeSf;
             this.propBadgeBindings.push(lockBadgeSprite);
+
+            const lockBadgePillNode = createUINode(`SlotV2LockPill_${i}`, lockBadgeNode, 52, 26);
+            const lockBadgePillGfx = lockBadgePillNode.addComponent(Graphics);
+            drawBadgeVideoPill(lockBadgePillGfx, 50, 24);
+            lockBadgePillNode.active = false;
 
             const lockBadgeLabel = createLabel(
                 `SlotV2LockCount_${i}`,
@@ -948,7 +1008,7 @@ export class GameplayVisualView {
                 19,
                 '#FFFFFF',
                 true,
-                lockBadgeSz + 4,
+                lockBadgeSz + 10,
                 lockBadgeSz
             );
             UIKit.bindFont(lockBadgeLabel, 'rajdhani_bold');
@@ -956,14 +1016,17 @@ export class GameplayVisualView {
             lockBadgeLabel.outlineColor = new Color(124, 45, 18, 235);
             lockBadgeLabel.outlineWidth = 2.0;
 
-            const lockBadgeVideoNode = createUINode(`SlotV2LockVideo_${i}`, lockBadgeNode, lockBadgeSz, lockBadgeSz);
+            const lockBadgeVideoNode = createUINode(`SlotV2LockVideo_${i}`, lockBadgeNode, 18, 18);
             const lockBadgeVideoGfx = lockBadgeVideoNode.addComponent(Graphics);
-            drawBadgePlayTriangle(lockBadgeVideoGfx, 13);
+            drawBadgePlayTriangle(lockBadgeVideoGfx, 10);
             lockBadgeVideoNode.active = false;
             lockBadgeNode.active = false;
 
             const label = createLabel(`SlotV2Lbl_${i}`, root, '', 14, Colors.textMain, true, slotW - 6, 22);
             label.node.setPosition(0, -Math.min(33, Math.round(slotH / 2) - 7));
+            label.enableOutline = true;
+            label.outlineColor = new Color(11, 18, 36, 235);
+            label.outlineWidth = 2.4;
             UIKit.bindFont(label, 'rajdhani_bold');
 
             const button = root.addComponent(Button);
@@ -979,6 +1042,7 @@ export class GameplayVisualView {
                 lockSprite,
                 lockBadgeNode,
                 lockBadgeSprite,
+                lockBadgePillGfx,
                 lockBadgeLabel,
                 lockBadgeVideoGfx,
                 ringGfx,
@@ -1269,15 +1333,30 @@ export class GameplayVisualView {
                 const lBadge = resolveLockedSlotBadgeState(extraStock, isTutorial);
                 sv.lockBadgeNode.active = lBadge.visible;
                 if (lBadge.visible) {
+                    const { slotW, slotH } = this.layout;
                     if (lBadge.mode === 'video') {
-                        sv.lockBadgeLabel.node.active = false;
+                        sv.lockBadgeNode.setPosition(slotW / 2 - 22, slotH / 2 - 10);
+                        sv.lockBadgeSprite.node.active = false;
+                        sv.lockBadgePillGfx.node.active = true;
+                        drawBadgeVideoPill(sv.lockBadgePillGfx, 50, 24);
                         sv.lockBadgeVideoGfx.node.active = true;
-                        drawBadgePlayTriangle(sv.lockBadgeVideoGfx, 13);
+                        sv.lockBadgeVideoGfx.node.setPosition(-15, 0);
+                        drawBadgePlayTriangle(sv.lockBadgeVideoGfx, 10);
+                        sv.lockBadgeLabel.node.active = true;
+                        sv.lockBadgeLabel.node.setPosition(7, 0);
+                        sv.lockBadgeLabel.string = lBadge.text || '广告';
+                        sv.lockBadgeLabel.fontSize = 12;
+                        sv.lockBadgeLabel.lineHeight = 14;
                     } else {
+                        sv.lockBadgeNode.setPosition(slotW / 2 - 11, slotH / 2 - 11);
+                        sv.lockBadgePillGfx.node.active = false;
+                        sv.lockBadgeSprite.node.active = true;
                         sv.lockBadgeVideoGfx.node.active = false;
                         sv.lockBadgeLabel.node.active = true;
+                        sv.lockBadgeLabel.node.setPosition(0, 0);
                         sv.lockBadgeLabel.string = lBadge.text;
                         sv.lockBadgeLabel.fontSize = lBadge.text.length >= 2 ? 17 : 19;
+                        sv.lockBadgeLabel.lineHeight = 20;
                     }
                 }
                 sv.button.interactable = !isTutorial;
@@ -1323,25 +1402,31 @@ export class GameplayVisualView {
                     sv.robot.root.setScale(1, 1, 1);
                 }
 
+                const lightSlot = isLightColor(docked.colorHex);
                 sv.label.node.active = true;
                 sv.label.string = `×${docked.remaining}`;
-                sv.label.color = safeColor(Colors.textMain);
+                sv.label.color = lightSlot ? safeColor('#0F172A') : safeColor('#FFFFFF');
+                sv.label.outlineColor = lightSlot ? new Color(255, 255, 255, 235) : new Color(11, 18, 36, 240);
                 sv.button.interactable = isMagCandidate;
 
-                // Colored slot frame + bright hairline for dark colors
+                // Colored slot rounded backdrop + crisp frame (matches queue color discs)
+                sv.ringGfx.fillColor = new Color(slotCol.r, slotCol.g, slotCol.b, 212);
+                sv.ringGfx.roundRect(-hw + 2.5, -hh + 2.5, (hw - 2.5) * 2, (hh - 2.5) * 2, 13);
+                sv.ringGfx.fill();
+
                 if (isMagCandidate) {
                     sv.ringGfx.strokeColor = new Color(253, 224, 71, Math.round(180 + 75 * pulse));
                     sv.ringGfx.lineWidth = 3.5 + 1.2 * pulse;
                     sv.ringGfx.roundRect(-hw - 3, -hh - 3, (hw + 3) * 2, (hh + 3) * 2, 16);
                     sv.ringGfx.stroke();
                 } else {
-                    sv.ringGfx.strokeColor = slotCol;
+                    sv.ringGfx.strokeColor = lightSlot ? new Color(30, 41, 59, 235) : slotCol;
                     sv.ringGfx.lineWidth = 3.2;
                     sv.ringGfx.roundRect(-hw, -hh, hw * 2, hh * 2, 16);
                     sv.ringGfx.stroke();
-                    if (!isLightColor(docked.colorHex)) {
-                        sv.ringGfx.strokeColor = new Color(255, 255, 255, 140);
-                        sv.ringGfx.lineWidth = 1.2;
+                    if (!lightSlot) {
+                        sv.ringGfx.strokeColor = new Color(255, 255, 255, 165);
+                        sv.ringGfx.lineWidth = 1.4;
                         sv.ringGfx.roundRect(-hw + 2.5, -hh + 2.5, (hw - 2.5) * 2, (hh - 2.5) * 2, 13);
                         sv.ringGfx.stroke();
                     }

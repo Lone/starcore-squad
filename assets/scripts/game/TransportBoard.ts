@@ -254,8 +254,8 @@ export class TransportBoard {
     }
 
     /**
-     * 当某列第 2 排是连锁双机且其搭档所在列第 1 排尚未派出时，保留第 1 排空位不前移，
-     * 让连锁双方始终保持水平对齐；待另一列第 1 排也派出后，再同步一起前移到第 1 排。
+     * 当某列第 2 排是连体双机且其搭档所在列第 1 排尚未派出时，保留第 1 排空位不前移，
+     * 让连体双方始终保持水平对齐；待另一列第 1 排也派出后，再同步一起前移到第 1 排。
      */
     private collapseAlignedQueues(): void {
         let changed = true;
@@ -441,7 +441,7 @@ export class TransportBoard {
 
         const head = queue[0];
         if (!head) {
-            return { ok: false, reason: '等待相邻队列派出前排，连锁双机同步前移' };
+            return { ok: false, reason: '等另一列前排派出后，两列连体双机一起前移' };
         }
         if (head.linkId > 0) {
             const partnerCol = this.queues.findIndex(

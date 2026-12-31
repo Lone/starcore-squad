@@ -40,7 +40,7 @@ export function resolvePropBadgeState(
     if (opts.count > 0) {
         return { mode: 'count', text: String(opts.count), colorHex: '#FFFFFF' };
     }
-    return { mode: 'video', text: '', colorHex: '#FFFFFF' };
+    return { mode: 'video', text: '广告', colorHex: '#FFFFFF' };
 }
 
 export function resolveLockedSlotBadgeState(
@@ -48,12 +48,12 @@ export function resolveLockedSlotBadgeState(
     isTutorial: boolean
 ): { visible: boolean; mode: 'count' | 'video'; text: string } {
     if (isTutorial) {
-        return { visible: false, mode: 'video', text: '' };
+        return { visible: false, mode: 'video', text: '广告' };
     }
     if (extraStock > 0) {
         return { visible: true, mode: 'count', text: String(extraStock) };
     }
-    return { visible: true, mode: 'video', text: '' };
+    return { visible: true, mode: 'video', text: '广告' };
 }
 
 export interface QueueLayoutTier {

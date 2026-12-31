@@ -210,8 +210,8 @@ export function createRoundActionButton(
     const size = opts.size ?? 68;
     const iconSize = opts.iconSize ?? Math.round(size * 0.56);
     const hasLabel = Boolean(opts.labelText);
-    const wrapW = Math.max(size + 16, hasLabel ? 84 : size);
-    const wrapH = hasLabel ? size + 28 : size;
+    const wrapW = Math.max(size + 16, hasLabel ? 88 : size);
+    const wrapH = hasLabel ? size + 42 : size + 6;
 
     const btnWrap = createUINode(name, parent, wrapW, wrapH);
     const circleNode = createUINode(`${name}Circle`, btnWrap, size, size);
@@ -240,12 +240,15 @@ export function createRoundActionButton(
     }
 
     if (opts.labelText) {
-        const lbl = createLabel(`${name}Lbl`, btnWrap, opts.labelText, 18, '#E0F2FE', true, Math.max(76, wrapW - 4), 24);
+        const lbl = createLabel(`${name}Lbl`, btnWrap, opts.labelText, 20, '#F0F9FF', true, Math.max(82, wrapW - 4), 28);
+        lbl.enableOutline = true;
+        lbl.outlineColor = new Color(6, 14, 34, 240);
+        lbl.outlineWidth = 2.6;
         lbl.enableShadow = true;
         lbl.shadowColor = new Color(6, 14, 34, 235);
         lbl.shadowOffset = new Vec2(0, -1.5);
         lbl.shadowBlur = 3;
-        lbl.node.setPosition(0, -Math.round(size / 2));
+        lbl.node.setPosition(0, -Math.round(size / 2) - 6);
     }
 
     const button = btnWrap.addComponent(Button);

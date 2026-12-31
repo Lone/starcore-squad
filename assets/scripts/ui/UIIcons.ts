@@ -26,7 +26,8 @@ export type UIIconType =
     | 'book'
     | 'share'
     | 'bag'
-    | 'trophy';
+    | 'trophy'
+    | 'help';
 
 /**
  * 统一未来科技风矢量功能图标绘制器（0 包体增量、任意缩放锐利清晰）
@@ -545,6 +546,19 @@ export function drawUIIcon(
             g.stroke();
             g.arc(s * 0.52, s * 0.34, s * 0.22, -Math.PI * 0.5, Math.PI * 0.5, false);
             g.stroke();
+            break;
+        }
+        case 'help': {
+            // 清晰问号图标（局内玩法图鉴帮助按钮）
+            g.strokeColor = col;
+            g.lineWidth = Math.max(2.6, size * 0.14);
+            g.arc(0, s * 0.30, s * 0.34, Math.PI * 1.05, -Math.PI * 0.18, true);
+            g.lineTo(0, -s * 0.10);
+            g.lineTo(0, -s * 0.22);
+            g.stroke();
+            g.fillColor = col;
+            g.circle(0, -s * 0.56, Math.max(2.2, size * 0.085));
+            g.fill();
             break;
         }
     }
