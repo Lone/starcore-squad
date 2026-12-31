@@ -234,3 +234,45 @@
 5. **等结算回包再播（D6）**：首通瞬间未回包时先聚焦滚动并挂 `starMapUnlockFxWait`（token 竞态防护），`resolveUnlockFxWait` 纯函数判定 play/fallback/cancel/keep；2.5s 超时走兜底冷蓝脉冲（不做假装解锁视觉）；切页/点击/重建即取消不补播。
 6. **首页全通跳转（D5，只改路径）**：`maxClearedLevel >= 200` 时主按钮点击跳星图聚焦创世奇点；按钮皮肤/文字/体力角标/进度胶囊一律不动（胶囊任务优先、无任务才显示关卡进度）。
 7. **路由契约**：「前往星域」走 `navigateReplace`（play 栈顶被星图顶替，返回精准回进局前页面）；完整链路 `home → starmap → select → play` 深度 4 时选关/对局页出现回首页快捷按钮；关卡详情弹窗不入栈。
+
+---
+
+## 12. 能量补给续进、跳关主线保护、危机行动对局与星图顶边滚动（2026-12-31）
+
+1. **能量补给后自动进入对局（`GameController.ts`）**：
+   - `showStaminaRefillModal(pendingEntry?: PendingStaminaEntry)` 支持携带 `{ requiredStamina, onReady }`；覆盖战役、无尽、服务器拒绝兜底、失败重开与设置重开全部入口（首页主动点击能量条不传参）。
+   - 使用能量包或激励视频恢复后，若实时能量 `>= requiredStamina` 则自动关闭补给弹窗并直接进入目标对局；若仍不足则更新缺口提示并保留续进上下文。
+   - `getStageStaminaCost` 统一对齐 `getCampaignStaminaCost` 与 `getEndlessStaminaCost(tier)`，并对 `event` 模式返回 `0`。
+2. **广告跳关不连锁解锁 & 回星域（三端同步）**：
+   - `GameState.ts`、`LocalGameEngine.ts` 与云函数 `xhqb-api/engine.js` 同步移除 `isLevelUnlocked` 中对 `level - 1` 的直接放行，改为 `areAllPriorLevelsInSceneCleared` / `isLevelSequential` 严格按星域内连续顺序解锁（仅星域首关、广告解锁关、已通关关例外）。
+   - `battle/finish` 仅在当前关之前同星域关卡均已通关时推进 `account.currentLevel`，并自动跳过已通过的广告跳关；跳关本身不改变 `currentLevel` 且不顺带解锁 `level + 1`。
+   - 战役通关弹窗检测到非主线顺序跳关时，主按钮改为 **`返回星域`**（`navigateReplace` 回到该星域），次按钮行提供 **`主线第 X 关`** 与 **`返回首页`**。
+3. **突发危机改为随机对局（`mode: 'event'`，三端同步）**：
+   - `GameTypes.ts`、`NavigationRouter.ts`、`ApiClient.ts`、`LocalGameEngine.ts`、`xhqb-api/engine.js` 新增 `event` 对局模式；护盾满充拦截捷报仍保留直接领取 `event/resolve`。
+   - `ResourceLevels.ts` 新增 `generateEventStage` / `createEventStageStepper`：固定 **16×16 画幅 + 6 初始槽位**，`0` 能量消耗，隐藏超频模块按钮。
+   - 点击危机弹窗出击按钮时仅校验晶核与材料足够、**不预扣**；失败/退出零损失且事件保留并可「再次出击」；**通关后原子扣除修复物资、追回被劫材料、发放事件回报并解除危机**，专属结算弹窗主按钮 **`完成修复`** 返回首页。
+4. **星域页面上方星域从屏幕顶端显现（`GameController.ts`）**：
+   - `StarMapScrollView` 视口上边界拉至 `this.fullHeight / 2`，将 `StarMapHeader`、`StarMapBottomPanel`、`StarMapMilestoneBtn` 置顶于滚动视口之上。
+   - 保留 `starMapFocusVy` 对选中星球的视觉居中停靠，并将对称 `edgeFade` 改为非对称淡出（仅底部面板侧提前柔隐，顶部星域从屏幕最顶端完整滑入）。
+5. **全量弹窗排版规范审查与修复（`GameController.ts`）**：
+   - 全局高度钳制：`clearAndShowModal` 统一通过 `clampModalHeight` 限制在 `MODAL_MIN_HEIGHT = 420` ~ `MODAL_MAX_HEIGHT = 860`（且不超过屏幕安全区可用高度），防止短弹窗过扁或长弹窗溢出；单条简报/引导等短动态弹窗正文区在标题与底按钮之间垂直居中。
+   - 统一硬性边距约束：标题栏底线 `ModalHeaderBand` 位于 `+panelH / 2 - 76`，正文顶边 `<= +panelH / 2 - 90`（`>= 14px` 间隙），底部元素底边 `>= -panelH / 2 + 30`，相邻区块间距 `>= 12px`。
+   - 修复 9 处弹窗重叠或贴边问题：`showBaseShieldChargeModal`（护盾充能）、`tryShowDailyBriefingModal`（星河领航简报）、`showBaseRequirementModal`（基地建造/升级引导）、`showSpaceEventModal`（突发危机事件）、`showStaminaRefillModal`（能量补给）、`showUnlockSceneAdModal` / `showUnlockLevelAdModal`（广告解锁）、`showCampaignLevelDetailModal` / `showEndlessNodeDetailModal`（关卡/裂隙详情）及 `showVictoryModal`（事件/无尽/战役结算）。
+
+---
+
+## 13. 柔和圆润按钮体系与书签卡统一导航升级（2026-12-31）
+
+1. **9-slice 贴图资产升级（`assets/bundles/lobby/ui/`，4× 超采样透明底 RGBA）**：
+   - 重制 5 张全站通用圆润轻立体按钮贴图（`220 × 64`，圆角 `r = 14.5px` 保留 `25px` 垂直平直边，`SKIN_INSETS = [22, 22, 20, 24]`，四角隐形 `alpha=1` 锚点防 auto-trim 偏移）：`btn_primary`（暖橙琥珀）、`btn_secondary`（极光天蓝）、`btn_success`（翡翠薄荷）、`btn_purple`（星云幻紫）、`btn_disabled`（雾蓝磨砂）。确保最小按钮高度 `44px` 时无任何尖角压缩失真。
+   - 新增 2 张书签卡贴图（`240 × 76`，`SKIN_INSETS = [30, 30, 30, 4]`）：`tab_bookmark_active`（极光青蓝玻璃高光，底边无硬框无缝过渡）、`tab_bookmark_inactive`（深空磨砂蓝）。已注册至 `UIKit.ts` 并通过 Cocos Creator `sprite-frame` 元数据校验。
+2. **复用组件抽象（`UIHelper.ts`）**：
+   - `drawSoftGlassCard`：统一 `20px` 圆角半透明磨砂底 + 柔和细描边 + 顶部 `1.4px` 玻璃反光丝。
+   - `drawGlowProgressBar`：统一深空凹槽 + 发光填充 + 顶部高光丝胶囊进度条。
+   - `createBookmarkTabPanel`：统一「凸起书签卡 + 无缝衔接玻璃内容承接框」组件（选中书签下沿打通发光边线融进内容区，待领/成品数量改为右上角悬浮珊瑚红圆角数字徽标）。
+3. **四页视觉统一改造**：
+   - **星际基地（`BasePageView.ts`）**：顶部资源条升级磨砂胶囊并替换为 `icon_energy` / `icon_core` 正式图标；2 项书签卡（`研究与工坊` 含悬浮徽标）；全部卡片、护盾进度条与按钮统一新皮肤。
+   - **任务委托（`MissionPageView.ts`）**：顶部摘要条升级磨砂胶囊，「一键领取」挂 `btn_primary`；2 项书签卡（含悬浮红点徽标）；全清宝箱、任务卡片、进度条与按钮统一新皮肤。
+   - **战略仓库（`WarehousePageView.ts`）**：3 项书签卡；二级品质筛选升级轻量圆润药丸（带品质色小光点）；材料卡、详情面板、能量与加速卡、道具与图鉴卡统一柔和玻璃与新按钮皮肤。
+   - **好友榜单（`GameController.ts`）**：3 维度切换升级为统一书签卡与玻璃承接框，与上述三页视觉完全一致。
+   - **星域探索底部按钮与交互引导（`GameController.ts`）**：`EnterSectorBtn` 改为新圆润 `btn_primary` + 动态文案（`进入星域` / `解锁星域` / `解除封锁`）；未解锁星域不再置灰并持续保留呼吸光效与斜向流光，右上角挂载与局内道具同款的 `36×36` 橙色视频角标（`gameplay/ui/prop_badge_orange`）；切换星域时底部按钮轻弹提示，再次点击已选中星域时弹出跳动气泡箭头引导玩家点击底部按钮。

@@ -18,7 +18,7 @@ export type RouteEntry =
     | { page: 'warehouse'; tab?: 'materials' | 'stamina' | 'props'; selectedMaterialId?: string }
     | { page: 'codex' }
     | { page: 'rank'; tab?: 'level' | 'stars' | 'endless' }
-    | { page: 'play'; mode: 'campaign' | 'endless'; levelOrWave: number; endlessNodeId?: string; isTutorial?: boolean };
+    | { page: 'play'; mode: 'campaign' | 'endless' | 'event'; levelOrWave: number; endlessNodeId?: string; eventId?: string; isTutorial?: boolean };
 
 export type RoutePage = RouteEntry['page'];
 

@@ -17,19 +17,23 @@ export class ApiError extends Error {
 export type CloudEnvelope<T> = ServiceEnvelope<T>;
 
 export interface StartBattlePayload {
-    mode: 'campaign' | 'endless';
+    mode: 'campaign' | 'endless' | 'event';
     levelOrWave: number;
     endlessNodeId?: string;
+    eventId?: string;
     boosterId?: 'booster_overclock';
     requestId: string;
 }
 
 export interface StartBattleResult {
     sessionId: string;
-    mode: 'campaign' | 'endless';
+    mode: 'campaign' | 'endless' | 'event';
     sceneId: string;
     levelOrWave: number;
     endlessNodeId?: string;
+    eventId?: string;
+    eventType?: string;
+    eventTitle?: string;
     staminaCost: number;
     boosterId: string | null;
     remainingStamina?: number;
@@ -69,6 +73,17 @@ export interface FinishBattleResult {
         guaranteedIn: number;
     }>;
     claimableMissions: string[];
+    eventExpired?: boolean;
+    eventResolution?: {
+        resolved: boolean;
+        eventType: string;
+        eventTitle: string;
+        coresSpent: number;
+        materialsSpent: Array<{ itemType: string; itemId: string; quantity: number }>;
+        coresAwarded: number;
+        restoredMaterials: Array<{ itemType: string; itemId: string; quantity: number }>;
+        rewardMaterials: Array<{ materialId: string; name: string; quantity: number }>;
+    };
 }
 
 export interface AdRewardPayload {

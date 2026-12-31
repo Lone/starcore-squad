@@ -619,4 +619,75 @@ describe('xhqb-api cloud function engine', () => {
     assert.equal(bf.data.materialsDropped.length, 0);
     assert.equal(bf.data.coresAwarded, Math.round(140 * 1.15));
   });
+
+  it('prevents ad-unlocked jump level from chaining unlock and supports event battle mode', async () => {
+    const store = createMemoryStore();
+    const currentNow = new Date('2026-12-31T01:00:00.000Z');
+    const ctx = () => ({ openid: 'wx_jump_event_user', store, nowFn: () => new Date(currentNow.getTime()), rngFn: () => 0.1 });
+
+    await dispatch('player/state', {}, ctx());
+    const doc = store._players.get('wx_jump_event_user');
+    doc.account.stamina = 100;
+    doc.levels['1'] = { bestStars: 3, clearCount: 1, firstClearedAt: currentNow.toISOString(), adUnlocked: false };
+    doc.account.currentLevel = 2;
+
+    await dispatch('ad/reward', { adScene: 'unlock_level', targetLevel: 12, requestId: 'cad_j12' }, ctx());
+    const s12 = await dispatch('battle/start', { mode: 'campaign', levelOrWave: 12, requestId: 'cbs_j12' }, ctx());
+    await dispatch('battle/finish', { sessionId: s12.data.sessionId, result: 'won', stars: 3 }, ctx());
+    assert.equal(store._players.get('wx_jump_event_user').account.currentLevel, 2);
+    await assert.rejects(
+      () => dispatch('battle/start', { mode: 'campaign', levelOrWave: 13, requestId: 'cbs_j13' }, ctx()),
+      (err) => err.code === 'LEVEL_LOCKED'
+    );
+
+    const docSeq = store._players.get('wx_jump_event_user');
+    for (let lv = 2; lv <= 10; lv++) {
+      docSeq.levels[String(lv)] = { bestStars: 3, clearCount: 1, firstClearedAt: currentNow.toISOString(), adUnlocked: false };
+    }
+    docSeq.account.currentLevel = 11;
+    const s11 = await dispatch('battle/start', { mode: 'campaign', levelOrWave: 11, requestId: 'cbs_s11' }, ctx());
+    await dispatch('battle/finish', { sessionId: s11.data.sessionId, result: 'won', stars: 3 }, ctx());
+    assert.equal(store._players.get('wx_jump_event_user').account.currentLevel, 13);
+    const s13Ok = await dispatch('battle/start', { mode: 'campaign', levelOrWave: 13, requestId: 'cbs_s13_ok' }, ctx());
+    assert.equal(s13Ok.data.levelOrWave, 13);
+
+    // Event battle mode: 0 stamina, no pre-deduction, fail keeps event, win deducts & resolves
+    const docEv = store._players.get('wx_jump_event_user');
+    docEv.account.stamina = 0;
+    docEv.account.cores = 500;
+    docEv.inventory['material:mat_energy_common'] = 5;
+    docEv.spaceEvent = {
+      id: 'cev_battle_1',
+      type: 'meteor_storm',
+      status: 'active',
+      dayKey: '2026-12-31',
+      title: '陨石磁暴来袭',
+      description: 'test',
+      effectText: 'test',
+      createdAt: currentNow.toISOString(),
+      expiresAt: new Date(currentNow.getTime() + 24 * 3600 * 1000).toISOString(),
+      targetBuildingId: 'energy_core',
+      seizedMaterials: [],
+      repairCostCores: 100,
+      repairCostMaterials: [{ itemType: 'material', itemId: 'mat_energy_common', quantity: 3 }],
+      rewardPreview: { cores: 40, rewardText: 'test' },
+      shieldIntercepted: false,
+    };
+
+    const evS1 = await dispatch('battle/start', { mode: 'event', levelOrWave: 0, eventId: 'cev_battle_1', requestId: 'cev_bs1' }, ctx());
+    assert.equal(evS1.data.staminaCost, 0);
+    assert.equal(store._players.get('wx_jump_event_user').account.cores, 500);
+    assert.equal(store._players.get('wx_jump_event_user').inventory['material:mat_energy_common'], 5);
+
+    await dispatch('battle/finish', { sessionId: evS1.data.sessionId, result: 'failed' }, ctx());
+    assert.equal(store._players.get('wx_jump_event_user').account.cores, 500);
+    assert.ok(store._players.get('wx_jump_event_user').spaceEvent);
+
+    const evS2 = await dispatch('battle/start', { mode: 'event', levelOrWave: 0, eventId: 'cev_battle_1', requestId: 'cev_bs2' }, ctx());
+    const evWin = await dispatch('battle/finish', { sessionId: evS2.data.sessionId, result: 'won', stars: 3 }, ctx());
+    assert.equal(evWin.data.eventResolution.resolved, true);
+    assert.equal(store._players.get('wx_jump_event_user').account.cores, 440); // 500 - 100 + 40
+    assert.equal(store._players.get('wx_jump_event_user').inventory['material:mat_energy_common'], 2);
+    assert.equal(store._players.get('wx_jump_event_user').spaceEvent, null);
+  });
 });

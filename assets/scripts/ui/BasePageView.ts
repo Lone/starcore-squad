@@ -35,7 +35,18 @@ import { ApiClient, ApiError } from '../net/ApiClient';
 import { ServerClock } from '../net/ServerClock';
 import { createMaterialIconNode } from './MaterialIconView';
 import { Colors, DESIGN_HEIGHT, DESIGN_WIDTH } from './Theme';
-import { createButton, createGlobalPageHeader, createLabel, createUINode, drawRoundRect } from './UIHelper';
+import { drawUIIcon } from './UIIcons';
+import {
+    createBookmarkTabPanel,
+    createButton,
+    createGlobalPageHeader,
+    createLabel,
+    createUINode,
+    drawGlowProgressBar,
+    drawRoundRect,
+    drawSoftGlassCard,
+} from './UIHelper';
+import { UIKit, type UISkinKey } from './UIKit';
 
 export type BaseSubTab = 'buildings' | 'craft';
 
@@ -260,53 +271,59 @@ export class BasePageView {
             onHome: this.callbacks.onHome,
         }).node.setPosition(-this.fullWidth / 2 + 56, this.capsuleBarY);
 
-        // 右上角（避让胶囊下方）精简资源条
+        // 顶部柔和磨砂胶囊资源条（统一正式 3D 图标 icon_energy + icon_core）
         const resBarY = this.capsuleBarY - 68;
         const resBar = createUINode('BaseResBar', this.root, 672, 52);
         resBar.setPosition(0, resBarY);
-        drawRoundRect(resBar, 672, 52, 14, '#0E1B3EE6', '#38BDF8', 1.6);
-        const staminaTxt = `⚡ ${gs.getLiveStamina()} / ${gs.staminaMax}`;
-        const coresTxt = `晶核 ${gs.cores}`;
-        const sLbl = createLabel('BaseResStam', resBar, staminaTxt, 22, '#FDE047', true, 260, 34);
-        sLbl.node.setPosition(-160, 0);
-        const cLbl = createLabel('BaseResCore', resBar, coresTxt, 22, '#E0F2FE', true, 260, 34);
-        cLbl.node.setPosition(160, 0);
+        drawSoftGlassCard(resBar, 672, 52, {
+            radius: 26,
+            fillHex: '#091533DC',
+            strokeHex: '#38BDF866',
+            lineWidth: 1.5,
+            highlightAlpha: 32,
+        });
+        UIKit.bindIcon(resBar, 'BaseResStamIcon', 'icon_energy', 30, (fb) => {
+            drawUIIcon(fb.addComponent(Graphics), 'revive', 22, '#FDE047');
+        }).setPosition(-228, 0);
+        const sLbl = createLabel('BaseResStam', resBar, `${gs.getLiveStamina()} / ${gs.staminaMax}`, 22, '#FEF08A', true, 160, 34);
+        sLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
+        sLbl.node.setPosition(-122, 0);
+        UIKit.bindFont(sLbl, 'oxanium_semibold');
 
-        // 页内 2 子标签
-        const tabY = resBarY - 62;
+        UIKit.bindIcon(resBar, 'BaseResCoreIcon', 'icon_core', 30, (fb) => {
+            drawUIIcon(fb.addComponent(Graphics), 'planet', 22, '#38BDF8');
+        }).setPosition(88, 0);
+        const cLbl = createLabel('BaseResCore', resBar, `${gs.cores}`, 22, '#E0F2FE', true, 160, 34);
+        cLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
+        cLbl.node.setPosition(194, 0);
+        UIKit.bindFont(cLbl, 'oxanium_semibold');
+
+        // 统一书签卡 + 无缝玻璃内容承接框
         const readyCraftCount = (gs.getBuildingState('research_lab')?.readyCraftCount || 0)
             + (gs.getBuildingState('supply_workshop')?.readyCraftCount || 0);
-        const tabDefs: Array<{ key: BaseSubTab; label: string }> = [
-            { key: 'buildings', label: '建筑建设' },
-            { key: 'craft', label: readyCraftCount > 0 ? `研究与工坊 (${readyCraftCount})` : '研究与工坊' },
-        ];
-        tabDefs.forEach((t, idx) => {
-            const active = this.activeTab === t.key;
-            createButton(
-                `BaseTab_${t.key}`,
-                this.root,
-                t.label,
-                326,
-                56,
-                active ? '#1E3A8A' : '#0F1C3D',
-                active ? '#FEF08A' : Colors.textSub,
-                22,
-                () => {
-                    if (this.activeTab !== t.key) {
-                        this.activeTab = t.key;
-                        this.callbacks.onTabChange?.(t.key);
-                        this.rebuild();
-                    }
-                },
-                active ? '#38BDF8' : Colors.cardBorder
-            ).node.setPosition((idx === 0 ? -1 : 1) * 173, tabY);
+        const tabPanel = createBookmarkTabPanel<BaseSubTab>('BaseBookmarkTabs', this.root, {
+            tabs: [
+                { key: 'buildings', label: '建筑建设' },
+                { key: 'craft', label: '研究与工坊', badgeCount: readyCraftCount },
+            ],
+            activeKey: this.activeTab,
+            width: 684,
+            panelTopY: resBarY - 38,
+            panelBottomY: -this.fullHeight / 2 + Math.max(20, this.safeBottom) + 10,
+            onSelect: (key) => {
+                if (this.activeTab !== key) {
+                    this.activeTab = key;
+                    this.callbacks.onTabChange?.(key);
+                    this.rebuild();
+                }
+            },
         });
 
-        // 滚动内容区
-        const viewTop = tabY - 38;
-        const viewBottom = -this.fullHeight / 2 + Math.max(20, this.safeBottom) + 12;
-        const viewW = 684;
-        const viewH = Math.max(380, Math.floor(viewTop - viewBottom));
+        // 滚动内容区（内嵌于书签内容承接框内）
+        const viewW = tabPanel.innerWidth;
+        const viewTop = tabPanel.contentTopY - 8;
+        const viewBottom = tabPanel.contentBottomY + 12;
+        const viewH = Math.max(360, Math.floor(viewTop - viewBottom));
         const viewCenterY = Math.round((viewTop + viewBottom) / 2);
 
         const scrollNode = createUINode('BaseScrollView', this.root, viewW, viewH);
@@ -335,7 +352,7 @@ export class BasePageView {
     private buildBuildingsContent(content: Node, viewW: number, viewH: number, sv?: ScrollView): void {
         const gs = GameState.instance;
         const snapshot = this.buildRequirementSnapshot();
-        const cardW = 660;
+        const cardW = 648;
         let yCursor = -12;
         let highlightOffsetY: number | null = null;
 
@@ -349,7 +366,12 @@ export class BasePageView {
         const yieldH = 124;
         const yieldCard = createUINode('EnergyYieldCard', content, cardW, yieldH);
         yieldCard.setPosition(0, yCursor - yieldH / 2);
-        drawRoundRect(yieldCard, cardW, yieldH, 18, '#12244CF2', canClaim ? '#FDE047' : '#38BDF8', canClaim ? 2.4 : 1.6);
+        drawSoftGlassCard(yieldCard, cardW, yieldH, {
+            radius: 20,
+            fillHex: canClaim ? '#152958F2' : '#0E1D42E6',
+            strokeHex: canClaim ? '#FDE047AA' : '#5898E866',
+            lineWidth: canClaim ? 2.2 : 1.6,
+        });
 
         const yTitle = createLabel(
             'YieldTitle',
@@ -358,11 +380,11 @@ export class BasePageView {
             21,
             '#FDE047',
             true,
-            440,
+            436,
             30
         );
         yTitle.horizontalAlign = Label.HorizontalAlign.LEFT;
-        yTitle.node.setPosition(-92, 26);
+        yTitle.node.setPosition(-90, 26);
 
         const ySub = createLabel(
             'YieldSub',
@@ -373,24 +395,25 @@ export class BasePageView {
             21,
             Colors.textMain,
             true,
-            440,
+            436,
             34
         );
         ySub.horizontalAlign = Label.HorizontalAlign.LEFT;
-        ySub.node.setPosition(-92, -18);
+        ySub.node.setPosition(-90, -18);
 
         createButton(
             'ClaimEnergyYieldBtn',
             yieldCard,
             canClaim ? '领取产出' : '暂未积累',
             160,
-            60,
-            canClaim ? Colors.warning : Colors.slotEmpty,
-            canClaim ? '#1E1B18' : Colors.textSub,
+            62,
+            canClaim ? Colors.primary : Colors.slotEmpty,
+            canClaim ? Colors.textMain : Colors.textSub,
             21,
             () => this.triggerEnergyCoreClaim(),
-            canClaim ? '#FEF08A' : Colors.cardBorder
-        ).node.setPosition(230, 0);
+            canClaim ? '#FFD08A' : Colors.cardBorder,
+            canClaim ? 'btn_primary' : 'btn_disabled'
+        ).node.setPosition(224, 0);
 
         yCursor -= yieldH + 14;
 
@@ -401,7 +424,12 @@ export class BasePageView {
         const shieldH = 88;
         const shieldCard = createUINode('BaseShieldCard', content, cardW, shieldH);
         shieldCard.setPosition(0, yCursor - shieldH / 2);
-        drawRoundRect(shieldCard, cardW, shieldH, 16, '#0D2144F4', shieldFull ? '#FDE047' : '#38BDF8', shieldFull ? 2.2 : 1.5);
+        drawSoftGlassCard(shieldCard, cardW, shieldH, {
+            radius: 18,
+            fillHex: '#0E1D42E6',
+            strokeHex: shieldFull ? '#FDE047AA' : '#38BDF877',
+            lineWidth: shieldFull ? 2.0 : 1.5,
+        });
 
         const sTitle = createLabel(
             'ShieldTitle',
@@ -410,31 +438,23 @@ export class BasePageView {
             19,
             shieldFull ? '#FDE047' : '#7DD3FC',
             true,
-            430,
+            424,
             26
         );
         sTitle.horizontalAlign = Label.HorizontalAlign.LEFT;
-        sTitle.node.setPosition(-96, 18);
+        sTitle.node.setPosition(-92, 18);
 
-        const barW = 420;
-        const barH = 18;
-        const barTrack = createUINode('ShieldTrack', shieldCard, barW, barH);
-        barTrack.setPosition(-102, -16);
-        drawRoundRect(barTrack, barW, barH, 9, '#081228', '#334155', 1.2);
-        if (shieldPct > 0) {
-            const fillW = Math.max(16, Math.round((barW * shieldPct) / 100));
-            const barFill = createUINode('ShieldFill', barTrack, fillW, barH - 4);
-            barFill.setPosition(-barW / 2 + fillW / 2, 0);
-            drawRoundRect(barFill, fillW, barH - 4, 7, shieldFull ? '#FACC15' : '#38BDF8');
-        }
+        drawGlowProgressBar(shieldCard, 'ShieldTrack', 412, 18, shieldPct / 100, {
+            fillHex: shieldFull ? '#FACC15' : '#38BDF8',
+        }).setPosition(-98, -16);
 
         createButton(
             'ShieldChargeBtn',
             shieldCard,
             shieldFull ? '已满 100%' : '护盾充能',
             156,
-            52,
-            shieldFull ? Colors.slotEmpty : '#0284C7',
+            56,
+            shieldFull ? Colors.slotEmpty : Colors.secondary,
             Colors.textMain,
             19,
             () => {
@@ -444,8 +464,9 @@ export class BasePageView {
                     this.callbacks.onOpenShieldCharge?.();
                 }
             },
-            shieldFull ? Colors.cardBorder : '#7DD3FC'
-        ).node.setPosition(230, 0);
+            shieldFull ? Colors.cardBorder : '#7DD3FC',
+            shieldFull ? 'btn_disabled' : 'btn_secondary'
+        ).node.setPosition(224, 0);
 
         yCursor -= shieldH + 14;
 
@@ -466,15 +487,12 @@ export class BasePageView {
             }
             const card = createUINode(`BaseBld_${def.id}`, content, cardW, cardH);
             card.setPosition(0, yCursor - cardH / 2);
-            drawRoundRect(
-                card,
-                cardW,
-                cardH,
-                18,
-                isDamaged ? '#2A1224F6' : isHighlighted ? '#162A56F6' : '#101E42F0',
-                isDamaged ? '#FB7185' : isHighlighted ? '#FDE047' : locked ? '#475569' : def.id === 'mother_matrix' ? '#D8B4FE' : '#38BDF8',
-                isDamaged || isHighlighted ? 3.0 : locked ? 1.4 : 2
-            );
+            drawSoftGlassCard(card, cardW, cardH, {
+                radius: 20,
+                fillHex: isDamaged ? '#2A1224F0' : isHighlighted ? '#152958F2' : locked ? '#0B152ECC' : '#0E1D42E6',
+                strokeHex: isDamaged ? '#FB7185CC' : isHighlighted ? '#FDE047CC' : locked ? '#47556966' : def.id === 'mother_matrix' ? '#D8B4FE88' : '#38BDF86E',
+                lineWidth: isDamaged || isHighlighted ? 2.6 : locked ? 1.3 : 1.7,
+            });
             if (isDamaged) {
                 const dmgTag = createUINode(`BldDmg_${def.id}`, card, 132, 28);
                 dmgTag.setPosition(cardW / 2 - 80, cardH / 2 - 22);
@@ -602,15 +620,15 @@ export class BasePageView {
                     : locked
                         ? '未解锁\n查看条件'
                         : `缺${evalRes.missingCount}项\n${nextCfg?.upgradeCores ?? 0} 晶核`;
-            const btnBg = isMax ? Colors.slotEmpty : evalRes.ready ? Colors.primary : '#1B315E';
-            const btnTextHex = isMax ? Colors.textSub : evalRes.ready ? Colors.textMain : '#FEF08A';
-            const btnBorder = isMax ? Colors.cardBorder : evalRes.ready ? '#FFD08A' : '#F59E0B';
-            const btnSkin = isMax ? 'btn_disabled' : evalRes.ready ? 'btn_primary' : undefined;
+            const btnBg = isMax ? Colors.slotEmpty : evalRes.ready ? Colors.primary : Colors.secondary;
+            const btnTextHex = isMax ? Colors.textSub : Colors.textMain;
+            const btnBorder = isMax ? Colors.cardBorder : evalRes.ready ? '#FFD08A' : '#7DD3FC';
+            const btnSkin: UISkinKey = isMax ? 'btn_disabled' : evalRes.ready ? 'btn_primary' : 'btn_secondary';
             createButton(
                 `BldUpg_${def.id}`,
                 card,
                 btnTxt,
-                152,
+                156,
                 74,
                 btnBg,
                 btnTextHex,
@@ -653,10 +671,15 @@ export class BasePageView {
             for (let j = 0; j < 2; j++) {
                 const info = RESERVED_BUILDINGS[i + j];
                 if (!info) continue;
-                const rx = (j === 0 ? -1 : 1) * 168;
-                const rCard = createUINode(`ResBld_${i + j}`, content, 322, 98);
-                rCard.setPosition(rx, yCursor - 49);
-                drawRoundRect(rCard, 322, 98, 14, '#0B1633CC', '#334155', 1.2);
+                const rCard = createUINode(`ResBld_${i + j}`, content, 316, 98);
+                rCard.setPosition((j === 0 ? -1 : 1) * 164, yCursor - 49);
+                drawSoftGlassCard(rCard, 316, 98, {
+                    radius: 16,
+                    fillHex: '#0B152ECC',
+                    strokeHex: '#47556955',
+                    lineWidth: 1.2,
+                    highlightAlpha: 18,
+                });
                 createLabel(`ResTitle_${i + j}`, rCard, info.name, 19, '#94A3B8', true, 290, 28).node.setPosition(0, 20);
                 createLabel(`ResDesc_${i + j}`, rCard, info.desc, 15, '#64748B', false, 296, 40, true).node.setPosition(0, -18);
             }
@@ -701,7 +724,7 @@ export class BasePageView {
     private buildCraftContent(content: Node, viewW: number, viewH: number): void {
         const gs = GameState.instance;
         const snapshot = this.buildRequirementSnapshot();
-        const cardW = 660;
+        const cardW = 648;
         let yCursor = -12;
         const nowMs = ServerClock.nowMs();
 
@@ -727,7 +750,13 @@ export class BasePageView {
         if (queueEntries.length === 0) {
             const emptyCard = createUINode('CraftQueueEmpty', content, cardW, 84);
             emptyCard.setPosition(0, yCursor - 42);
-            drawRoundRect(emptyCard, cardW, 84, 14, '#0D1938DD', '#334155', 1.2);
+            drawSoftGlassCard(emptyCard, cardW, 84, {
+                radius: 16,
+                fillHex: '#0B152ECC',
+                strokeHex: '#47556955',
+                lineWidth: 1.2,
+                highlightAlpha: 18,
+            });
             createLabel('EmptyTxt', emptyCard, '当前暂无进行中的制造任务，从下方选择配方开始生产。', 18, Colors.textSub, false, 620, 44, true);
             yCursor -= 98;
         } else {
@@ -738,7 +767,12 @@ export class BasePageView {
                 const rowH = 108;
                 const card = createUINode(`QEntry_${item.entry.id}`, content, cardW, rowH);
                 card.setPosition(0, yCursor - rowH / 2);
-                drawRoundRect(card, cardW, rowH, 16, '#12244CF2', ready ? '#6EE7B7' : '#38BDF8', ready ? 2.2 : 1.5);
+                drawSoftGlassCard(card, cardW, rowH, {
+                    radius: 18,
+                    fillHex: ready ? '#122E44EE' : '#0E1D42E6',
+                    strokeHex: ready ? '#6EE7B799' : '#38BDF86E',
+                    lineWidth: ready ? 2.0 : 1.5,
+                });
 
                 const outName = getItemDisplayName(item.entry.output.itemType, item.entry.output.itemId);
                 const tLbl = createLabel(
@@ -771,10 +805,10 @@ export class BasePageView {
                     `QClaim_${item.entry.id}`,
                     card,
                     ready ? '免费领取' : '晶核加速',
-                    152,
-                    56,
-                    ready ? Colors.success : Colors.warning,
-                    ready ? Colors.textMain : '#1E1B18',
+                    156,
+                    58,
+                    ready ? Colors.success : Colors.secondary,
+                    Colors.textMain,
                     19,
                     () => {
                         if (this.busy) return;
@@ -791,9 +825,10 @@ export class BasePageView {
                             this.busy = false;
                         });
                     },
-                    ready ? '#6EE7B7' : '#FEF08A'
+                    ready ? '#6EE7B7' : '#7DD3FC',
+                    ready ? 'btn_success' : 'btn_secondary'
                 );
-                btn.node.setPosition(230, 0);
+                btn.node.setPosition(224, 0);
 
                 this.queueCountdownRefs.push({
                     finishMs,
@@ -847,7 +882,12 @@ export class BasePageView {
                 const rowH = 142;
                 const card = createUINode(`Recipe_${r.id}`, content, cardW, rowH);
                 card.setPosition(0, yCursor - rowH / 2);
-                drawRoundRect(card, cardW, rowH, 16, '#101E42F0', bLocked ? '#475569' : accent, bLocked ? 1.2 : 1.6);
+                drawSoftGlassCard(card, cardW, rowH, {
+                    radius: 18,
+                    fillHex: bLocked ? '#0B152ECC' : '#0E1D42E6',
+                    strokeHex: bLocked ? '#47556955' : `${accent}88`,
+                    lineWidth: bLocked ? 1.2 : 1.6,
+                });
 
                 const iconMatId = outMat ? outMat.id : primaryCostMatId;
                 if (iconMatId) {
@@ -887,16 +927,16 @@ export class BasePageView {
                         : bLocked
                             ? `需 Lv.${r.minBuildingLevel}`
                             : `缺${evalRes.missingCount}项`;
-                const btnBg = limitHit ? Colors.slotEmpty : evalRes.ready ? Colors.primary : '#1B315E';
-                const btnTextHex = limitHit ? Colors.textSub : evalRes.ready ? Colors.textMain : '#FEF08A';
-                const btnBorder = limitHit ? Colors.cardBorder : evalRes.ready ? '#FFD08A' : '#F59E0B';
-                const btnSkin = limitHit ? 'btn_disabled' : evalRes.ready ? 'btn_primary' : undefined;
+                const btnBg = limitHit ? Colors.slotEmpty : evalRes.ready ? Colors.primary : Colors.secondary;
+                const btnTextHex = limitHit ? Colors.textSub : Colors.textMain;
+                const btnBorder = limitHit ? Colors.cardBorder : evalRes.ready ? '#FFD08A' : '#7DD3FC';
+                const btnSkin: UISkinKey = limitHit ? 'btn_disabled' : evalRes.ready ? 'btn_primary' : 'btn_secondary';
                 createButton(
                     `StartCraft_${r.id}`,
                     card,
                     btnText,
-                    150,
-                    58,
+                    154,
+                    60,
                     btnBg,
                     btnTextHex,
                     18,

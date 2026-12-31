@@ -573,3 +573,311 @@ export function createRegionNameplate(
         },
     };
 }
+
+/**
+ * 统一柔和轻玻璃圆角卡片：
+ * - 深空半透明磨砂底 + 柔和冷蓝/主题色细描边 + 顶部内缘 1.4px 玻璃反光丝
+ */
+export function drawSoftGlassCard(
+    node: Node,
+    width: number,
+    height: number,
+    opts?: {
+        radius?: number;
+        fillHex?: string;
+        strokeHex?: string;
+        lineWidth?: number;
+        highlightAlpha?: number;
+    }
+): Graphics {
+    const r = opts?.radius ?? 20;
+    const fillHex = opts?.fillHex ?? '#0E1D42E6';
+    const strokeHex = opts?.strokeHex ?? '#5B82C258';
+    const lineWidth = opts?.lineWidth ?? 1.6;
+    const highlightAlpha = opts?.highlightAlpha ?? 38;
+
+    const g = node.getComponent(Graphics) || node.addComponent(Graphics);
+    g.clear();
+    g.fillColor = new Color().fromHEX(fillHex);
+    g.roundRect(-width / 2, -height / 2, width, height, r);
+    g.fill();
+
+    if (strokeHex) {
+        g.strokeColor = new Color().fromHEX(strokeHex);
+        g.lineWidth = lineWidth;
+        g.roundRect(-width / 2, -height / 2, width, height, r);
+        g.stroke();
+    }
+
+    if (highlightAlpha > 0 && width > r * 2 + 8) {
+        g.strokeColor = new Color(255, 255, 255, highlightAlpha);
+        g.lineWidth = 1.4;
+        g.lineCap = Graphics.LineCap.ROUND;
+        const inset = Math.max(r * 0.78, 12);
+        const topY = height / 2 - 2.4;
+        g.moveTo(-width / 2 + inset, topY);
+        g.lineTo(width / 2 - inset, topY);
+        g.stroke();
+    }
+    return g;
+}
+
+/**
+ * 统一发光胶囊进度条：深空凹槽 + 圆润渐变/发光填充 + 顶部高光丝。
+ */
+export function drawGlowProgressBar(
+    parent: Node,
+    name: string,
+    width: number,
+    height: number,
+    ratio: number,
+    opts?: {
+        fillHex?: string;
+        trackHex?: string;
+        strokeHex?: string;
+    }
+): Node {
+    const r = Math.min(height / 2, 12);
+    const trackNode = createUINode(name, parent, width, height);
+    const g = trackNode.addComponent(Graphics);
+    g.fillColor = new Color().fromHEX(opts?.trackHex ?? '#071128EE');
+    g.roundRect(-width / 2, -height / 2, width, height, r);
+    g.fill();
+    g.strokeColor = new Color().fromHEX(opts?.strokeHex ?? '#38558A77');
+    g.lineWidth = 1.2;
+    g.roundRect(-width / 2, -height / 2, width, height, r);
+    g.stroke();
+
+    const clamped = Math.max(0, Math.min(1, ratio));
+    if (clamped > 0.005) {
+        const innerPad = 2;
+        const maxFillW = Math.max(4, width - innerPad * 2);
+        const fillW = Math.max(Math.min(maxFillW, height), Math.round(maxFillW * clamped));
+        const fillH = Math.max(4, height - innerPad * 2);
+        const fillR = fillH / 2;
+        const fx = -width / 2 + innerPad;
+
+        g.fillColor = new Color().fromHEX(opts?.fillHex ?? '#38BDF8');
+        g.roundRect(fx, -fillH / 2, fillW, fillH, fillR);
+        g.fill();
+
+        if (fillW > fillR * 2) {
+            g.strokeColor = new Color(255, 255, 255, 88);
+            g.lineWidth = 1.5;
+            g.lineCap = Graphics.LineCap.ROUND;
+            g.moveTo(fx + fillR * 0.7, fillH / 2 - 2);
+            g.lineTo(fx + fillW - fillR * 0.7, fillH / 2 - 2);
+            g.stroke();
+        }
+    }
+    return trackNode;
+}
+
+export interface BookmarkTabItem<T extends string = string> {
+    key: T;
+    label: string;
+    badgeCount?: number;
+}
+
+export interface BookmarkTabPanelResult {
+    container: Node;
+    frameNode: Node;
+    contentTopY: number;
+    contentBottomY: number;
+    contentHeight: number;
+    contentCenterY: number;
+    innerWidth: number;
+}
+
+/**
+ * 统一「书签卡 + 无缝衔接玻璃内容承接框」组件（基地 / 任务 / 仓库 / 榜单共用）：
+ * - 选中书签卡凸起 +8px，底部无缝融进下方内容承接框（顶缘发光边线在选中书签下方自动打通）
+ * - 未选中书签卡略矮沉在发光边线之后，右上角支持悬浮珊瑚红圆角数字徽标
+ * - 严格隔离 Sprite 与 Graphics 于独立子节点，兼容 Cocos Creator 3.8
+ */
+export function createBookmarkTabPanel<T extends string>(
+    name: string,
+    parent: Node,
+    opts: {
+        tabs: Array<BookmarkTabItem<T>>;
+        activeKey: T;
+        width?: number;
+        panelTopY: number;
+        panelBottomY: number;
+        tabHeight?: number;
+        gap?: number;
+        onSelect: (key: T) => void;
+    }
+): BookmarkTabPanelResult {
+    const width = opts.width ?? 684;
+    const tabs = opts.tabs;
+    const tabCount = Math.max(1, tabs.length);
+    const tabHeight = opts.tabHeight ?? 62;
+    const gap = opts.gap ?? 6;
+    const slotW = (width - (tabCount - 1) * gap) / tabCount;
+    const inactiveH = tabHeight - 6;
+    const activeH = tabHeight + 2;
+    const activeIdx = Math.max(0, tabs.findIndex((t) => t.key === opts.activeKey));
+
+    // 内容框顶边紧贴未选中书签底边
+    const contentTopY = opts.panelTopY - tabHeight;
+    const contentBottomY = opts.panelBottomY;
+    const contentHeight = Math.max(120, Math.floor(contentTopY - contentBottomY));
+    const contentCenterY = Math.round((contentTopY + contentBottomY) / 2);
+
+    const container = createUINode(name, parent, 0, 0);
+
+    // 1) 下方玻璃内容承接框（含底缘与左右柔光描边 + 顶部非选中区极光青发光接缝线）
+    const frameNode = createUINode(`${name}_Frame`, container, width, contentHeight);
+    frameNode.setPosition(0, contentCenterY);
+    const fg = frameNode.addComponent(Graphics);
+    const br = 22;
+    const hw = width / 2;
+    const hh = contentHeight / 2;
+
+    // 填底：平顶 + 大圆角底
+    fg.fillColor = new Color(10, 22, 52, 208);
+    fg.moveTo(-hw, hh);
+    fg.lineTo(hw, hh);
+    fg.lineTo(hw, -hh + br);
+    fg.quadraticCurveTo(hw, -hh, hw - br, -hh);
+    fg.lineTo(-hw + br, -hh);
+    fg.quadraticCurveTo(-hw, -hh, -hw, -hh + br);
+    fg.close();
+    fg.fill();
+
+    // 左右及底边柔和边框
+    fg.strokeColor = new Color(84, 146, 226, 118);
+    fg.lineWidth = 1.8;
+    fg.moveTo(-hw, hh);
+    fg.lineTo(-hw, -hh + br);
+    fg.quadraticCurveTo(-hw, -hh, -hw + br, -hh);
+    fg.lineTo(hw - br, -hh);
+    fg.quadraticCurveTo(hw, -hh, hw, -hh + br);
+    fg.lineTo(hw, hh);
+    fg.stroke();
+
+    // 顶部极光青发光边线（跳过选中书签下方区间，实现无缝融合）
+    const activeLeftX = -hw + activeIdx * (slotW + gap);
+    const activeRightX = activeLeftX + slotW;
+    const seamSegs: Array<[number, number]> = [];
+    if (activeLeftX > -hw + 2) seamSegs.push([-hw, activeLeftX + 5]);
+    if (activeRightX < hw - 2) seamSegs.push([activeRightX - 5, hw]);
+
+    fg.lineCap = Graphics.LineCap.ROUND;
+    for (const [x0, x1] of seamSegs) {
+        fg.strokeColor = new Color(56, 189, 248, 86);
+        fg.lineWidth = 6;
+        fg.moveTo(x0, hh);
+        fg.lineTo(x1, hh);
+        fg.stroke();
+        fg.strokeColor = new Color(148, 232, 255, 220);
+        fg.lineWidth = 2;
+        fg.moveTo(x0, hh);
+        fg.lineTo(x1, hh);
+        fg.stroke();
+    }
+
+    // 2) 书签卡行（先绘制未选中，最后置顶绘制选中项以覆盖接缝）
+    const renderOrder: number[] = [];
+    tabs.forEach((_, idx) => {
+        if (idx !== activeIdx) renderOrder.push(idx);
+    });
+    renderOrder.push(activeIdx);
+
+    for (const idx of renderOrder) {
+        const t = tabs[idx];
+        const isActive = idx === activeIdx;
+        const tabH = isActive ? activeH : inactiveH;
+        const cx = -hw + slotW / 2 + idx * (slotW + gap);
+        const cy = isActive ? contentTopY + tabH / 2 - 2 : contentTopY + tabH / 2;
+
+        const tabNode = createUINode(`${name}_Tab_${t.key}`, container, slotW, tabH);
+        tabNode.setPosition(cx, cy);
+
+        const skinKey: UISkinKey = isActive ? 'tab_bookmark_active' : 'tab_bookmark_inactive';
+        UIKit.attachSkin(tabNode, skinKey, slotW, tabH, (fb) => {
+            const bg = fb.addComponent(Graphics);
+            const thw = slotW / 2;
+            const thh = tabH / 2;
+            const tr = 20;
+            bg.fillColor = new Color().fromHEX(isActive ? '#208CE8E8' : '#112248DD');
+            bg.moveTo(-thw, -thh);
+            bg.lineTo(-thw, thh - tr);
+            bg.quadraticCurveTo(-thw, thh, -thw + tr, thh);
+            bg.lineTo(thw - tr, thh);
+            bg.quadraticCurveTo(thw, thh, thw, thh - tr);
+            bg.lineTo(thw, -thh);
+            bg.close();
+            bg.fill();
+            bg.strokeColor = new Color().fromHEX(isActive ? '#A5E8FF' : '#5884CC99');
+            bg.lineWidth = isActive ? 2 : 1.4;
+            bg.moveTo(-thw, -thh);
+            bg.lineTo(-thw, thh - tr);
+            bg.quadraticCurveTo(-thw, thh, -thw + tr, thh);
+            bg.lineTo(thw - tr, thh);
+            bg.quadraticCurveTo(thw, thh, thw, thh - tr);
+            bg.lineTo(thw, -thh);
+            bg.stroke();
+        });
+
+        const lbl = createLabel(
+            `${name}_Lbl_${t.key}`,
+            tabNode,
+            t.label,
+            isActive ? 22 : 20,
+            isActive ? '#FFFFFF' : '#94A8CC',
+            isActive,
+            slotW - 24,
+            tabH - 8
+        );
+        lbl.node.setPosition(0, isActive ? 2 : 0);
+        if (isActive) {
+            lbl.enableShadow = true;
+            lbl.shadowColor = new Color(6, 26, 58, 220);
+            lbl.shadowOffset = new Vec2(0, -1.5);
+            lbl.shadowBlur = 3;
+        }
+
+        // 右上角悬浮珊瑚红圆角数字徽标
+        const count = t.badgeCount ?? 0;
+        if (count > 0) {
+            const badgeText = count > 9 ? '9+' : `${count}`;
+            const bw = badgeText.length > 1 ? 34 : 26;
+            const bh = 26;
+            const badge = createUINode(`${name}_Badge_${t.key}`, tabNode, bw, bh);
+            badge.setPosition(slotW / 2 - 14, tabH / 2 - 6);
+            const bdg = badge.addComponent(Graphics);
+            bdg.fillColor = new Color(251, 113, 133, 92);
+            bdg.roundRect(-bw / 2 - 3, -bh / 2 - 3, bw + 6, bh + 6, (bh + 6) / 2);
+            bdg.fill();
+            bdg.fillColor = new Color().fromHEX('#FB7185');
+            bdg.roundRect(-bw / 2, -bh / 2, bw, bh, bh / 2);
+            bdg.fill();
+            bdg.strokeColor = new Color(255, 255, 255, 240);
+            bdg.lineWidth = 2;
+            bdg.roundRect(-bw / 2, -bh / 2, bw, bh, bh / 2);
+            bdg.stroke();
+            const bLbl = createLabel(`${name}_BadgeTxt_${t.key}`, badge, badgeText, 15, '#FFFFFF', true, bw - 4, bh - 2);
+            UIKit.bindFont(bLbl, 'oxanium_bold');
+        }
+
+        const btn = tabNode.addComponent(Button);
+        btn.transition = Button.Transition.SCALE;
+        btn.zoomScale = 0.96;
+        tabNode.on(Button.EventType.CLICK, () => {
+            AudioManager.playClick();
+            if (!isActive) opts.onSelect(t.key);
+        });
+    }
+
+    return {
+        container,
+        frameNode,
+        contentTopY,
+        contentBottomY,
+        contentHeight,
+        contentCenterY,
+        innerWidth: width - 16,
+    };
+}

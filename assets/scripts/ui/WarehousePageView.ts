@@ -37,7 +37,15 @@ import { Platform } from '../platform/Platform';
 import { createMaterialIconNode } from './MaterialIconView';
 import { Colors } from './Theme';
 import { drawUIIcon, type UIIconType } from './UIIcons';
-import { attachCommonPageBackground, createButton, createGlobalPageHeader, createLabel, createUINode, drawRoundRect } from './UIHelper';
+import {
+    attachCommonPageBackground,
+    createBookmarkTabPanel,
+    createButton,
+    createGlobalPageHeader,
+    createLabel,
+    createUINode,
+    drawSoftGlassCard,
+} from './UIHelper';
 
 export type WarehouseSubTab = 'materials' | 'stamina' | 'props';
 
@@ -125,52 +133,43 @@ export class WarehousePageView {
             onHome: this.callbacks.onHome,
         }).node.setPosition(-this.fullWidth / 2 + 56, this.capsuleBarY);
 
-        // 页内 3 子标签
-        const tabY = this.capsuleBarY - 70;
-        const tabs: Array<{ key: WarehouseSubTab; label: string }> = [
-            { key: 'materials', label: '战略材料' },
-            { key: 'stamina', label: '能量与加速' },
-            { key: 'props', label: '道具与图鉴' },
-        ];
-        tabs.forEach((t, idx) => {
-            const active = this.activeTab === t.key;
-            createButton(
-                `WhTab_${t.key}`,
-                this.root,
-                t.label,
-                214,
-                56,
-                active ? '#064E3B' : '#0F1C3D',
-                active ? '#6EE7B7' : Colors.textSub,
-                21,
-                () => {
-                    if (this.activeTab !== t.key) {
-                        this.activeTab = t.key;
-                        this.callbacks.onTabChange?.(t.key);
-                        this.rebuild();
-                    }
-                },
-                active ? '#6EE7B7' : Colors.cardBorder
-            ).node.setPosition((idx - 1) * 224, tabY);
+        // 统一书签卡 + 无缝玻璃内容承接框
+        const tabPanel = createBookmarkTabPanel<WarehouseSubTab>('WhBookmarkTabs', this.root, {
+            tabs: [
+                { key: 'materials', label: '战略材料' },
+                { key: 'stamina', label: '能量与加速' },
+                { key: 'props', label: '道具与图鉴' },
+            ],
+            activeKey: this.activeTab,
+            width: 684,
+            panelTopY: this.capsuleBarY - 46,
+            panelBottomY: -this.fullHeight / 2 + Math.max(20, this.safeBottom) + 10,
+            onSelect: (key) => {
+                if (this.activeTab !== key) {
+                    this.activeTab = key;
+                    this.callbacks.onTabChange?.(key);
+                    this.rebuild();
+                }
+            },
         });
 
-        const viewTop = tabY - 38;
-        const viewBottom = -this.fullHeight / 2 + Math.max(20, this.safeBottom) + 12;
+        const viewTop = tabPanel.contentTopY - 8;
+        const viewBottom = tabPanel.contentBottomY + 12;
 
         if (this.activeTab === 'materials') {
-            this.buildMaterialsTab(viewTop, viewBottom);
+            this.buildMaterialsTab(viewTop, viewBottom, tabPanel.innerWidth);
         } else if (this.activeTab === 'stamina') {
-            this.buildStaminaTab(viewTop, viewBottom);
+            this.buildStaminaTab(viewTop, viewBottom, tabPanel.innerWidth);
         } else {
-            this.buildPropsTab(viewTop, viewBottom);
+            this.buildPropsTab(viewTop, viewBottom, tabPanel.innerWidth);
         }
     }
 
-    private buildMaterialsTab(viewTop: number, viewBottom: number): void {
+    private buildMaterialsTab(viewTop: number, viewBottom: number, innerW: number): void {
         const gs = GameState.instance;
 
-        // 顶部 5 枚品质筛选标签（全部 / 普通 / 精良 / 稀有 / 传说）
-        const filterY = viewTop - 26;
+        // 顶部 5 枚轻量圆润品质筛选药丸（带品质色小光点，与一级书签明确分层）
+        const filterY = viewTop - 22;
         const filterDefs: Array<{ key: 'all' | 'common' | 'uncommon' | 'rare' | 'legendary'; label: string; color: string }> = [
             { key: 'all', label: '全部', color: '#E2E8F0' },
             { key: 'common', label: '普通', color: getQualityColor('common') },
@@ -180,39 +179,49 @@ export class WarehousePageView {
         ];
         filterDefs.forEach((f, idx) => {
             const active = this.qualityFilter === f.key;
-            createButton(
-                `WhQFilter_${f.key}`,
-                this.root,
-                f.label,
-                124,
-                42,
-                active ? '#1E3A5F' : '#0D1938',
-                active ? f.color : Colors.textSub,
-                18,
-                () => {
-                    if (this.qualityFilter !== f.key) {
-                        this.qualityFilter = f.key;
-                        const firstMatch = V2_MATERIALS.find((m) => f.key === 'all' || normalizeQuality(m.quality) === f.key);
-                        if (firstMatch && !V2_MATERIALS.some((m) => m.id === this.selectedMaterialId && (f.key === 'all' || normalizeQuality(m.quality) === f.key))) {
-                            this.selectedMaterialId = firstMatch.id;
-                            this.callbacks.onSelectMaterial?.(firstMatch.id);
-                        }
-                        this.rebuild();
+            const pill = createUINode(`WhQFilter_${f.key}`, this.root, 122, 38);
+            pill.setPosition((idx - 2) * 128, filterY);
+            drawSoftGlassCard(pill, 122, 38, {
+                radius: 19,
+                fillHex: active ? '#1A3462F2' : '#0B1734CC',
+                strokeHex: active ? f.color : '#4A689E55',
+                lineWidth: active ? 1.8 : 1.2,
+                highlightAlpha: active ? 46 : 16,
+            });
+            const dot = createUINode(`WhQDot_${f.key}`, pill, 12, 12);
+            dot.setPosition(-32, 0);
+            const dg = dot.addComponent(Graphics);
+            dg.fillColor = new Color().fromHEX(f.color);
+            dg.circle(0, 0, active ? 5 : 4);
+            dg.fill();
+            const fl = createLabel(`WhQLbl_${f.key}`, pill, f.label, 17, active ? f.color : '#94A8CC', active, 74, 26);
+            fl.node.setPosition(10, 0);
+            const fb = pill.addComponent(Button);
+            fb.transition = Button.Transition.SCALE;
+            fb.zoomScale = 0.94;
+            pill.on(Button.EventType.CLICK, () => {
+                AudioManager.playClick();
+                if (this.qualityFilter !== f.key) {
+                    this.qualityFilter = f.key;
+                    const firstMatch = V2_MATERIALS.find((m) => f.key === 'all' || normalizeQuality(m.quality) === f.key);
+                    if (firstMatch && !V2_MATERIALS.some((m) => m.id === this.selectedMaterialId && (f.key === 'all' || normalizeQuality(m.quality) === f.key))) {
+                        this.selectedMaterialId = firstMatch.id;
+                        this.callbacks.onSelectMaterial?.(firstMatch.id);
                     }
-                },
-                active ? f.color : Colors.cardBorder
-            ).node.setPosition((idx - 2) * 134, filterY);
+                    this.rebuild();
+                }
+            });
         });
 
         const filteredMats = V2_MATERIALS.filter(
             (m) => this.qualityFilter === 'all' || normalizeQuality(m.quality) === this.qualityFilter
         );
 
-        const listTop = filterY - 30;
-        const detailH = 258;
-        const listBottom = viewBottom + detailH + 14;
-        const viewW = 684;
-        const viewH = Math.max(240, Math.floor(listTop - listBottom));
+        const listTop = filterY - 26;
+        const detailH = 250;
+        const listBottom = viewBottom + detailH + 10;
+        const viewW = innerW;
+        const viewH = Math.max(220, Math.floor(listTop - listBottom));
         const viewCenterY = Math.round((listTop + listBottom) / 2);
 
         const scrollNode = createUINode('WhMatScroll', this.root, viewW, viewH);
@@ -232,14 +241,14 @@ export class WarehousePageView {
         sv.content = content;
 
         const cols = 3;
-        const cardW = 212;
+        const cardW = 206;
         const cardH = 176;
         const gap = 12;
         filteredMats.forEach((mat, idx) => {
             const r = Math.floor(idx / cols);
             const c = idx % cols;
             const x = (c - 1) * (cardW + gap);
-            const y = -14 - r * (cardH + gap) - cardH / 2;
+            const y = -12 - r * (cardH + gap) - cardH / 2;
             const qty = gs.getMaterialCount(mat.id);
             const qCol = getQualityColor(mat.quality);
             const selected = this.selectedMaterialId === mat.id;
@@ -247,15 +256,12 @@ export class WarehousePageView {
 
             const card = createUINode(`WhMat_${mat.id}`, content, cardW, cardH);
             card.setPosition(x, y);
-            drawRoundRect(
-                card,
-                cardW,
-                cardH,
-                16,
-                selected ? '#1B2E5CF5' : '#101E42EE',
-                selected ? '#FDE047' : qty > 0 ? qCol : Colors.cardBorder,
-                selected ? 3.0 : 1.6
-            );
+            drawSoftGlassCard(card, cardW, cardH, {
+                radius: 18,
+                fillHex: selected ? '#18305EF2' : qty > 0 ? '#0E1D42E6' : '#0B152ECC',
+                strokeHex: selected ? '#FDE047DD' : qty > 0 ? `${qCol}99` : '#47556955',
+                lineWidth: selected ? 2.6 : 1.5,
+            });
 
             createMaterialIconNode(`Icon_${mat.id}`, card, mat.id, 62, {
                 quality: mat.quality,
@@ -310,9 +316,14 @@ export class WarehousePageView {
         const signal = getDropSignalHint(effChance);
         const qCol = getQualityColor(mat.quality);
 
-        const detail = createUINode('WhMatDetail', this.root, 668, detailH);
+        const detail = createUINode('WhMatDetail', this.root, 648, detailH);
         detail.setPosition(0, viewBottom + detailH / 2);
-        drawRoundRect(detail, 668, detailH, 20, '#102046F8', qCol, 2.2);
+        drawSoftGlassCard(detail, 648, detailH, {
+            radius: 20,
+            fillHex: '#0F1F44F2',
+            strokeHex: `${qCol}AA`,
+            lineWidth: 2.0,
+        });
 
         createMaterialIconNode('DetailIcon', detail, mat.id, 88, {
             quality: mat.quality,
@@ -388,10 +399,10 @@ export class WarehousePageView {
         ).node.setPosition(234, -56);
     }
 
-    private buildStaminaTab(viewTop: number, viewBottom: number): void {
+    private buildStaminaTab(viewTop: number, viewBottom: number, innerW: number): void {
         const gs = GameState.instance;
-        const viewW = 684;
-        const viewH = Math.max(380, Math.floor(viewTop - viewBottom));
+        const viewW = innerW;
+        const viewH = Math.max(360, Math.floor(viewTop - viewBottom));
         const viewCenterY = Math.round((viewTop + viewBottom) / 2);
 
         const scrollNode = createUINode('WhStamScroll', this.root, viewW, viewH);
@@ -410,7 +421,7 @@ export class WarehousePageView {
         content.setPosition(0, viewH / 2);
         sv.content = content;
 
-        const cardW = 660;
+        const cardW = 648;
         let yCursor = -12;
 
         // 1) 当前能量状态
@@ -419,7 +430,12 @@ export class WarehousePageView {
         const sec = gs.getNextStaminaRegenSec();
         const statusCard = createUINode('WhStamStatus', content, cardW, 118);
         statusCard.setPosition(0, yCursor - 59);
-        drawRoundRect(statusCard, cardW, 118, 18, '#12244CF5', '#FDE047', 2);
+        drawSoftGlassCard(statusCard, cardW, 118, {
+            radius: 20,
+            fillHex: '#12254EE6',
+            strokeHex: '#FDE04799',
+            lineWidth: 1.9,
+        });
         createLabel('StamLive', statusCard, `⚡ 当前能量 ${live} / ${max}`, 28, '#FDE047', true, 560, 40).node.setPosition(0, 20);
         createLabel(
             'StamRegen',
@@ -443,7 +459,12 @@ export class WarehousePageView {
             const accentHex = pid === 'stamina_pack_medium' ? '#38BDF8' : '#34D399';
             const card = createUINode(`WhPack_${pid}`, content, cardW, 132);
             card.setPosition(0, yCursor - 66);
-            drawRoundRect(card, cardW, 132, 16, '#101E42F0', cnt > 0 ? accentHex : Colors.cardBorder, 1.8);
+            drawSoftGlassCard(card, cardW, 132, {
+                radius: 18,
+                fillHex: cnt > 0 ? '#0E1D42E6' : '#0B152ECC',
+                strokeHex: cnt > 0 ? `${accentHex}99` : '#47556955',
+                lineWidth: 1.7,
+            });
 
             createMaterialIconNode(`PackIcon_${pid}`, card, pid, 80, {
                 borderHex: cnt > 0 ? accentHex : '#475569',
@@ -485,8 +506,9 @@ export class WarehousePageView {
                         this.busy = false;
                     });
                 },
-                cnt > 0 ? '#6EE7B7' : Colors.cardBorder
-            ).node.setPosition(230, 0);
+                cnt > 0 ? '#6EE7B7' : Colors.cardBorder,
+                cnt > 0 ? 'btn_success' : 'btn_disabled'
+            ).node.setPosition(224, 0);
             yCursor -= 146;
         }
 
@@ -495,7 +517,12 @@ export class WarehousePageView {
         const adStamAmt = getAdRule('stamina_refill')?.staminaAmount ?? 10;
         const adCard = createUINode('WhAdStamina', content, cardW, 132);
         adCard.setPosition(0, yCursor - 66);
-        drawRoundRect(adCard, cardW, 132, 16, '#1B2550F2', '#F59E0B', 2);
+        drawSoftGlassCard(adCard, cardW, 132, {
+            radius: 18,
+            fillHex: '#15254EE6',
+            strokeHex: '#F59E0B99',
+            lineWidth: 1.8,
+        });
 
         createMaterialIconNode('AdStamIcon', adCard, 'stamina_refill', 80, {
             borderHex: '#F59E0B',
@@ -558,7 +585,12 @@ export class WarehousePageView {
             const capTxt = cap !== null ? `${cnt}/${cap}${cnt >= cap ? ' · 已满' : ''}` : `${cnt}`;
             const card = createUINode(`WhBooster_${bid}`, content, cardW, 126);
             card.setPosition(0, yCursor - 63);
-            drawRoundRect(card, cardW, 126, 16, '#0E1C3DED', '#38BDF8', 1.6);
+            drawSoftGlassCard(card, cardW, 126, {
+                radius: 18,
+                fillHex: '#0E1D42E6',
+                strokeHex: '#38BDF877',
+                lineWidth: 1.5,
+            });
 
             createMaterialIconNode(`BoosterIcon_${bid}`, card, bid, 80, {
                 borderHex: '#38BDF8',
@@ -579,10 +611,10 @@ export class WarehousePageView {
         content.getComponent(UITransform)!.setContentSize(viewW, Math.max(viewH, Math.abs(yCursor) + 20));
     }
 
-    private buildPropsTab(viewTop: number, viewBottom: number): void {
+    private buildPropsTab(viewTop: number, viewBottom: number, innerW: number): void {
         const gs = GameState.instance;
-        const viewW = 684;
-        const viewH = Math.max(380, Math.floor(viewTop - viewBottom));
+        const viewW = innerW;
+        const viewH = Math.max(360, Math.floor(viewTop - viewBottom));
         const viewCenterY = Math.round((viewTop + viewBottom) / 2);
 
         const scrollNode = createUINode('WhPropScroll', this.root, viewW, viewH);
@@ -616,7 +648,7 @@ export class WarehousePageView {
             { key: 'magnet', adScene: 'prop_magnet', spritePath: 'ui/icon_prop_magnet', fallbackIcon: 'magnet', title: '磁吸核心', desc: '直接吸走指定槽位机器人需要的同色晶核。', color: '#F59E0B' },
         ];
 
-        const cardW = 660;
+        const cardW = 648;
         let yCursor = -12;
         for (const d of propDefs) {
             const cnt = gs.getPropCount(d.key);
@@ -626,7 +658,12 @@ export class WarehousePageView {
             const quota = gs.checkAdQuota(d.adScene);
             const card = createUINode(`WhProp_${d.key}`, content, cardW, 134);
             card.setPosition(0, yCursor - 67);
-            drawRoundRect(card, cardW, 134, 16, '#101E42F0', d.color, 1.8);
+            drawSoftGlassCard(card, cardW, 134, {
+                radius: 18,
+                fillHex: '#0E1D42E6',
+                strokeHex: `${d.color}88`,
+                lineWidth: 1.7,
+            });
 
             this.createFramedBundleIcon(`PropIcon_${d.key}`, card, 'gameplay', d.spritePath, d.fallbackIcon, d.color, 80, cnt > 0).setPosition(-272, 0);
 
@@ -696,7 +733,12 @@ export class WarehousePageView {
             const ocQuota = gs.checkAdQuota('booster_overclock');
             const ocCard = createUINode('WhProp_booster_overclock', content, cardW, 134);
             ocCard.setPosition(0, yCursor - 67);
-            drawRoundRect(ocCard, cardW, 134, 16, '#101E42F0', '#FDE047', 1.8);
+            drawSoftGlassCard(ocCard, cardW, 134, {
+                radius: 18,
+                fillHex: '#0E1D42E6',
+                strokeHex: '#FDE04788',
+                lineWidth: 1.7,
+            });
 
             this.createFramedBundleIcon('PropIcon_booster_overclock', ocCard, 'gameplay', 'ui/icon_prop_speed_2x', 'speed_2', '#FDE047', 80, ocCnt > 0).setPosition(-272, 0);
 
@@ -778,7 +820,12 @@ export class WarehousePageView {
         // 探险图鉴入口卡
         const codexCard = createUINode('WhCodexEntry', content, cardW, 132);
         codexCard.setPosition(0, yCursor - 66);
-        drawRoundRect(codexCard, cardW, 132, 18, '#0D2736F4', '#6EE7B7', 2.2);
+        drawSoftGlassCard(codexCard, cardW, 132, {
+            radius: 20,
+            fillHex: '#0F2A3CE6',
+            strokeHex: '#6EE7B799',
+            lineWidth: 1.9,
+        });
         this.createFramedBundleIcon('CodexEntryIcon', codexCard, 'lobby', 'ui/icons/icon_codex', 'book', '#6EE7B7', 80, true).setPosition(-272, 0);
         const ct = createLabel('CodexT', codexCard, '探险图鉴与玩法百科', 22, '#6EE7B7', true, 360, 32);
         ct.horizontalAlign = Label.HorizontalAlign.LEFT;

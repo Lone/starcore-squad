@@ -70,14 +70,16 @@ export type UISkinKey =
     | 'starmap_badge_selected'
     | 'starmap_bottom_panel'
     | 'starmap_btn_enter'
-    | 'region_nameplate';
+    | 'region_nameplate'
+    | 'tab_bookmark_active'
+    | 'tab_bookmark_inactive';
 
 const SKIN_INSETS: Record<UISkinKey, [number, number, number, number]> = {
-    btn_primary: [26, 26, 15, 16],
-    btn_secondary: [26, 26, 15, 16],
-    btn_success: [26, 26, 15, 16],
-    btn_purple: [26, 26, 15, 16],
-    btn_disabled: [26, 26, 15, 16],
+    btn_primary: [22, 22, 20, 24],
+    btn_secondary: [22, 22, 20, 24],
+    btn_success: [22, 22, 20, 24],
+    btn_purple: [22, 22, 20, 24],
+    btn_disabled: [22, 22, 20, 24],
     panel_modal: [52, 52, 52, 52],
     pill_hud: [28, 28, 15, 15],
     home_btn_round: [0, 0, 0, 0],
@@ -92,6 +94,8 @@ const SKIN_INSETS: Record<UISkinKey, [number, number, number, number]> = {
     starmap_bottom_panel: [56, 56, 44, 44],
     starmap_btn_enter: [0, 0, 0, 0],
     region_nameplate: [36, 36, 14, 14],
+    tab_bookmark_active: [30, 30, 30, 4],
+    tab_bookmark_inactive: [30, 30, 30, 4],
 };
 
 function getSkinBundlePath(key: UISkinKey): string {

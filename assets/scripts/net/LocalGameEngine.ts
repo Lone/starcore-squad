@@ -580,14 +580,22 @@ export class LocalGameEngine {
         return this.getSceneClearedCount(doc, prevSceneId) >= SCENE_UNLOCK_PREV_CLEARED;
     }
 
+    private areAllPriorLevelsInSceneCleared(doc: any, level: number): boolean {
+        const sc = getSceneForLevel(level);
+        for (let lv = sc.startLevel; lv < level; lv++) {
+            if (((doc.levels[String(lv)]?.bestStars) || 0) <= 0) return false;
+        }
+        return true;
+    }
+
     private isLevelUnlocked(doc: any, level: number): boolean {
         if (level < 1 || level > TOTAL_CAMPAIGN_LEVELS) return false;
         const sc = getSceneForLevel(level);
         if (!this.isSceneUnlocked(doc, sc.id)) return false;
         if (level === sc.startLevel) return true;
         const cur = doc.levels[String(level)];
-        const prev = doc.levels[String(level - 1)];
-        return Boolean(cur?.adUnlocked || (cur?.bestStars || 0) > 0 || (prev?.bestStars || 0) > 0);
+        if (Boolean(cur?.adUnlocked || (cur?.bestStars || 0) > 0)) return true;
+        return this.areAllPriorLevelsInSceneCleared(doc, level);
     }
 
     private syncBuildingUnlocks(doc: any): void {
@@ -1604,9 +1612,14 @@ export class LocalGameEngine {
         }
 
         if (action === 'battle/start') {
-            const mode = payload.mode === 'endless' ? 'endless' : 'campaign';
+            const mode: 'campaign' | 'endless' | 'event' =
+                payload.mode === 'endless' ? 'endless' : payload.mode === 'event' ? 'event' : 'campaign';
             const levelOrWave = Number(payload.levelOrWave);
-            const boosterId = payload.boosterId === 'booster_overclock' ? 'booster_overclock' : null;
+            const boosterId = mode === 'event'
+                ? null
+                : payload.boosterId === 'booster_overclock'
+                    ? 'booster_overclock'
+                    : null;
             const requestId = String(payload.requestId || '');
             if (!Number.isInteger(levelOrWave) || levelOrWave < 0 || requestId.length < 4) {
                 throw new LocalEngineError('VALIDATION_ERROR', '无效的进关参数');
@@ -1625,6 +1638,10 @@ export class LocalGameEngine {
                     mode: existing.mode,
                     sceneId: existing.sceneId,
                     levelOrWave: existing.levelOrWave,
+                    endlessNodeId: existing.endlessNodeId || undefined,
+                    eventId: existing.eventId || undefined,
+                    eventType: existing.eventType || undefined,
+                    eventTitle: existing.eventTitle || undefined,
                     staminaCost: existing.staminaCost,
                     boosterId: existing.boosterId || null,
                     remainingStamina: doc.account.stamina,
@@ -1640,6 +1657,9 @@ export class LocalGameEngine {
             let clearCount = 0;
             let endlessNodeId: string | null = null;
             let endlessSlotIndex: number | null = null;
+            let eventId: string | null = null;
+            let eventType: string | null = null;
+            let eventTitle: string | null = null;
 
             if (mode === 'campaign') {
                 if (levelOrWave > TOTAL_CAMPAIGN_LEVELS) {
@@ -1667,6 +1687,25 @@ export class LocalGameEngine {
                                 ? 0
                                 : LEVEL_STAMINA_COST;
                 }
+            } else if (mode === 'event') {
+                const ev = this.syncSpaceEvent(doc, now);
+                if (!ev || ev.shieldIntercepted || (payload.eventId && ev.id !== String(payload.eventId))) {
+                    throw new LocalEngineError('EVENT_NOT_FOUND', '当前危机事件不存在或已过期');
+                }
+                const costCores = Math.max(0, Number(ev.repairCostCores || 0));
+                if (doc.account.cores < costCores) {
+                    throw new LocalEngineError('INSUFFICIENT_CORES', '晶核不足，请先通过闯关或领取产出获取');
+                }
+                for (const mat of ev.repairCostMaterials || []) {
+                    if (this.getInvQty(doc, mat.itemType, mat.itemId) < mat.quantity) {
+                        throw new LocalEngineError('INSUFFICIENT_ITEM', '修复所需材料不足');
+                    }
+                }
+                staminaCost = 0;
+                sceneId = ev.targetSceneId || getSceneForLevel(doc.account.currentLevel || 1).id;
+                eventId = ev.id;
+                eventType = ev.type;
+                eventTitle = ev.title;
             } else {
                 if (levelOrWave < 1) throw new LocalEngineError('INVALID_WAVE', '无尽波次必须 >= 1');
                 if (this.getSceneClearedCount(doc, 'star_mine') < ENDLESS_UNLOCK_LEVEL) {
@@ -1719,6 +1758,9 @@ export class LocalGameEngine {
                 levelOrWave,
                 endlessNodeId,
                 endlessSlotIndex,
+                eventId,
+                eventType,
+                eventTitle,
                 staminaCost,
                 boosterId,
                 status: 'playing',
@@ -1735,6 +1777,9 @@ export class LocalGameEngine {
                 sceneId,
                 levelOrWave,
                 endlessNodeId: endlessNodeId || undefined,
+                eventId: eventId || undefined,
+                eventType: eventType || undefined,
+                eventTitle: eventTitle || undefined,
                 staminaCost,
                 boosterId,
                 remainingStamina: doc.account.stamina,
@@ -1861,11 +1906,16 @@ export class LocalGameEngine {
                 if (session.levelOrWave > doc.account.maxClearedLevel) {
                     doc.account.maxClearedLevel = session.levelOrWave;
                 }
-                if (session.levelOrWave >= doc.account.currentLevel) {
-                    doc.account.currentLevel = Math.min(
-                        TOTAL_CAMPAIGN_LEVELS,
-                        Math.max(doc.account.currentLevel, session.levelOrWave + 1)
-                    );
+                if (this.areAllPriorLevelsInSceneCleared(doc, session.levelOrWave)) {
+                    let nextLv = Math.max(doc.account.currentLevel || 1, session.levelOrWave + 1);
+                    while (
+                        nextLv < TOTAL_CAMPAIGN_LEVELS &&
+                        (doc.levels[String(nextLv)]?.bestStars || 0) > 0 &&
+                        this.areAllPriorLevelsInSceneCleared(doc, nextLv)
+                    ) {
+                        nextLv += 1;
+                    }
+                    doc.account.currentLevel = Math.min(TOTAL_CAMPAIGN_LEVELS, nextLv);
                 }
 
                 // 1) 普通材料通用底池（所有主线关共享全局保底 0:pool_common；命中后按星域偏向抽取 1 种）
@@ -1953,6 +2003,79 @@ export class LocalGameEngine {
                     }
                 }
                 claimableMissions.push(...this.advanceMissions(doc, { type: 'clear_level', amount: 1 }, now));
+            } else if (session.mode === 'event') {
+                const ev = this.syncSpaceEvent(doc, now);
+                if (!ev || ev.id !== session.eventId) {
+                    this.persist(now);
+                    return {
+                        result: 'won',
+                        eventExpired: true,
+                        coresAwarded: 0,
+                        firstClearBonus: 0,
+                        performanceBonus: 0,
+                        materialsDropped: [],
+                        pityUpdates: [],
+                        claimableMissions: [],
+                    };
+                }
+                const costCores = Math.max(0, Number(ev.repairCostCores || 0));
+                if (doc.account.cores < costCores) {
+                    throw new LocalEngineError('INSUFFICIENT_CORES', '晶核不足，请先通过闯关或领取产出获取');
+                }
+                for (const mat of ev.repairCostMaterials || []) {
+                    if (this.getInvQty(doc, mat.itemType, mat.itemId) < mat.quantity) {
+                        throw new LocalEngineError('INSUFFICIENT_ITEM', '修复所需材料不足');
+                    }
+                }
+                doc.account.cores -= costCores;
+                for (const mat of ev.repairCostMaterials || []) {
+                    this.addInvQty(doc, mat.itemType, mat.itemId, -mat.quantity);
+                }
+                const restoredMaterials: Array<{ itemType: string; itemId: string; quantity: number }> = [];
+                for (const sm of ev.seizedMaterials || []) {
+                    this.addInvQty(doc, sm.itemType, sm.itemId, sm.quantity);
+                    restoredMaterials.push({ ...sm });
+                }
+                const evCoresAwarded = Math.max(0, Number(ev.rewardPreview?.cores || 0));
+                if (evCoresAwarded > 0) {
+                    doc.account.cores += evCoresAwarded;
+                    claimableMissions.push(...this.advanceMissions(doc, { type: 'earn_cores', amount: evCoresAwarded }, now));
+                }
+                const uncommonMats = V2_MATERIALS.filter((m) => m.enabled && !m.sourceEndless && m.quality === 'uncommon');
+                const rareMats = V2_MATERIALS.filter((m) => m.enabled && !m.sourceEndless && m.quality === 'rare');
+                const rewardPool =
+                    ev.type === 'alien_blockade' && this.rngFn() < 0.45 && rareMats.length > 0
+                        ? rareMats
+                        : uncommonMats;
+                if (rewardPool.length > 0) {
+                    const pick = rewardPool[Math.floor(this.rngFn() * rewardPool.length) % rewardPool.length];
+                    this.addInvQty(doc, 'material', pick.id, 1);
+                    materialsDropped.push({ materialId: pick.id, name: pick.name, quantity: 1 });
+                    claimableMissions.push(
+                        ...this.advanceMissions(doc, { type: 'collect_material', amount: 1, materialId: pick.id }, now)
+                    );
+                }
+                doc.spaceEvent = null;
+                this.persist(now);
+                return {
+                    result: 'won',
+                    coresAwarded: evCoresAwarded,
+                    firstClearBonus: 0,
+                    performanceBonus: 0,
+                    materialsDropped,
+                    pityUpdates: [],
+                    claimableMissions: Array.from(new Set(claimableMissions)),
+                    eventResolution: {
+                        resolved: true,
+                        eventType: ev.type,
+                        eventTitle: ev.title,
+                        coresSpent: costCores,
+                        materialsSpent: (ev.repairCostMaterials || []).map((m: any) => ({ ...m })),
+                        coresAwarded: evCoresAwarded,
+                        restoredMaterials,
+                        rewardMaterials: materialsDropped.slice(),
+                    },
+                };
             } else {
                 const group = this.ensureEndlessGroup(doc, now);
                 const stage = session.endlessNodeId

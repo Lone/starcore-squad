@@ -41,7 +41,7 @@ import {
     resolveLockedSlotBadgeState,
     resolvePropBadgeState,
 } from '../core/GameplayHudHelper';
-import { GameState, InventoryPropKey, ServerEndlessNodeStage } from '../core/GameState';
+import { GameState, InventoryPropKey, ServerEndlessNodeStage, ServerSpaceEventState } from '../core/GameState';
 import { NavigationRouter, type RouteEntry } from '../core/NavigationRouter';
 import { resolveSceneCompleteGuide, resolveUnlockFxWait, type SceneGuideDecision } from '../core/SceneGuideHelper';
 import { ApiClient, ApiError } from '../net/ApiClient';
@@ -92,6 +92,7 @@ import { getCampaignLevel, PixelArtLevelDef } from '../data/PixelArtLibrary';
 import {
     createCampaignStageStepper,
     createEndlessNodeStageStepper,
+    createEventStageStepper,
     generateCampaignStage,
     generateEndlessNodeStage,
     generateEndlessStage,
@@ -108,7 +109,18 @@ import { DEFAULT_COMMUNITY_CONTENT, SHARE_IMAGES } from '../platform/PlatformCon
 import { Colors, DESIGN_HEIGHT, DESIGN_WIDTH, UITokens } from '../ui/Theme';
 import { getWorldMapConfig } from '../data/WorldMapConfig';
 import { ParallaxController } from '../ui/ParallaxController';
-import { attachCommonPageBackground, createButton, createGlobalBackButton, createGlobalPageHeader, createIconButton, createLabel, createRoundActionButton, createUINode, drawRoundRect } from '../ui/UIHelper';
+import {
+    attachCommonPageBackground,
+    createBookmarkTabPanel,
+    createButton,
+    createGlobalBackButton,
+    createGlobalPageHeader,
+    createIconButton,
+    createLabel,
+    createRoundActionButton,
+    createUINode,
+    drawRoundRect,
+} from '../ui/UIHelper';
 import { WorldMapView } from '../ui/WorldMapView';
 import { EndlessMapView } from '../ui/EndlessMapView';
 import { BasePageView, BaseSubTab } from '../ui/BasePageView';
@@ -121,12 +133,21 @@ import { TransportBoard } from './TransportBoard';
 
 const { ccclass } = _decorator;
 
+interface PendingStaminaEntry {
+    requiredStamina: number;
+    onReady: () => void;
+}
+
 interface PlaySession {
     mode: PlayMode;
     sceneId: SceneId;
     levelOrWave: number;
     endlessNodeId?: string;
     endlessNodeConfig?: ServerEndlessNodeStage;
+    eventId?: string;
+    eventType?: string;
+    eventTitle?: string;
+    spaceEvent?: ServerSpaceEventState;
     patternName: string;
     finished: boolean;
     stuckShown: boolean;
@@ -213,6 +234,7 @@ export class GameController extends Component {
     private selectMilestoneDot: Node | null = null;
     private homeHudTickTimer = 0;
     private battleRequestPending = false;
+    private eventBattleAttempt = 0;
     private settleGate = new BattleSettleGate();
     private crystalPoolPrewarmed = false;
     private crystalPoolTarget = 324;
@@ -300,7 +322,14 @@ export class GameController extends Component {
     private starMapBottomTitleLabel!: Label;
     private starMapBottomDescLabel!: Label;
     private starMapEnterBtnSprite!: Sprite;
-    private starMapEnterBtnFallbackGfx!: Graphics;
+    private starMapEnterBtnNode: Node | null = null;
+    private starMapEnterBtnLabel: Label | null = null;
+    private starMapEnterAdBadgeNode: Node | null = null;
+    private starMapEnterGuideNode: Node | null = null;
+    private starMapEnterGuideLabel: Label | null = null;
+    private starMapEnterGuideOpacity: UIOpacity | null = null;
+    private starMapEnterGuideTimer = 0;
+    private starMapEnterGuideBaseY = 82;
     private starMapEnterGlowNode: Node | null = null;
     private starMapEnterGlowOpacity: UIOpacity | null = null;
     private starMapEnterFxGfx: Graphics | null = null;
@@ -365,6 +394,7 @@ export class GameController extends Component {
         isTutorial: boolean;
         boosterId?: 'booster_overclock';
         endlessStage?: ServerEndlessNodeStage;
+        spaceEvent?: ServerSpaceEventState;
         expectedCost: number;
         expectedSeedOffset: number;
         stepHandle: StagedGenerationHandle;
@@ -580,13 +610,14 @@ export class GameController extends Component {
     }
 
     private showNetworkRetryModal(message: string): void {
-        const panel = this.clearAndShowModal(540, 356, '网络连接失败', Colors.danger, () => {
+        const panelH = this.clampModalHeight(420);
+        const panel = this.clearAndShowModal(540, panelH, '网络连接失败', Colors.danger, () => {
             this.closeModal();
             void this.bootstrapAndLoadAssets();
         });
-        const box = createUINode('NetRetryBox', panel, 468, 114);
-        box.setPosition(0, 26);
-        drawRoundRect(box, 468, 114, 16, '#071024E8', '#334155', 1.6);
+        const box = createUINode('NetRetryBox', panel, 468, 136);
+        box.setPosition(0, 22);
+        drawRoundRect(box, 468, 136, 16, '#071024E8', '#334155', 1.6);
         createLabel(
             'NetRetryDesc',
             box,
@@ -595,7 +626,7 @@ export class GameController extends Component {
             Colors.textSub,
             false,
             428,
-            88,
+            104,
             true
         );
         createButton(
@@ -614,7 +645,7 @@ export class GameController extends Component {
             '#FFD08A',
             'btn_primary',
             'replay'
-        ).node.setPosition(0, -98);
+        ).node.setPosition(0, -panelH / 2 + 72);
     }
 
     private async bootstrapAndLoadAssets(): Promise<void> {
@@ -1769,12 +1800,13 @@ export class GameController extends Component {
         const rowH = 96;
         const rowGap = 10;
         const contentRawH = items.length * rowH + Math.max(0, items.length - 1) * rowGap;
-        const maxListH = Math.max(220, Math.min(540, this.fullHeight - 360));
+        const headerH = 144; // 标题 + 副标题
+        const footerH = 114; // 底部确认按钮
+        const maxModalH = this.clampModalHeight(GameController.MODAL_MAX_HEIGHT);
+        const maxListH = Math.max(180, Math.min(540, maxModalH - headerH - footerH));
         const useScroll = contentRawH > maxListH;
         const listH = Math.min(contentRawH, maxListH);
-        const headerH = 128; // 标题 + 副标题
-        const footerH = 92;  // 底部确认按钮
-        const panelH = headerH + listH + footerH;
+        const panelH = this.clampModalHeight(headerH + listH + footerH);
 
         const panel = this.clearAndShowModal(panelW, panelH, evaluation.modalTitle, Colors.warning);
         const summaryLbl = createLabel(
@@ -1787,10 +1819,12 @@ export class GameController extends Component {
             panelW - 60,
             34
         );
-        summaryLbl.node.setPosition(0, panelH / 2 - 96);
+        summaryLbl.node.setPosition(0, panelH / 2 - 108);
 
-        const listTopY = panelH / 2 - headerH;
-        const listCenterY = listTopY - listH / 2;
+        const bodyTop = panelH / 2 - headerH;
+        const bodyBottom = -panelH / 2 + footerH;
+        const listCenterY = (bodyTop + bodyBottom) / 2;
+        const listTopY = listCenterY + listH / 2;
 
         let listParent: Node;
         if (useScroll) {
@@ -1895,7 +1929,7 @@ export class GameController extends Component {
             () => this.closeModal(),
             '#38BDF8',
             'btn_secondary'
-        ).node.setPosition(0, -panelH / 2 + 48);
+        ).node.setPosition(0, -panelH / 2 + 62);
     }
 
     private resolveDefaultMissionTab(): MissionSubTab {
@@ -2356,7 +2390,8 @@ export class GameController extends Component {
         const gs = GameState.instance;
         if (!gs.isEndlessUnlocked()) {
             const done = gs.getSceneClearedCount('star_mine');
-            const panel = this.clearAndShowModal(560, 400, '无尽裂隙 · 尚未解锁', Colors.purple);
+            const panelH = this.clampModalHeight(420);
+            const panel = this.clearAndShowModal(560, panelH, '无尽裂隙 · 尚未解锁', Colors.purple);
             createLabel(
                 'EndlessLockDesc',
                 panel,
@@ -2367,10 +2402,10 @@ export class GameController extends Component {
                 480,
                 160,
                 true
-            ).node.setPosition(0, 18);
+            ).node.setPosition(0, 24);
             createButton('GoMineBtn', panel, '前往星际矿场', 300, 74, Colors.primary, Colors.textMain, 26, () => {
                 this.showLevelSelect('star_mine');
-            }, '#FFD08A', 'btn_primary', 'play').node.setPosition(0, -118);
+            }, '#FFD08A', 'btn_primary', 'play').node.setPosition(0, -panelH / 2 + 76);
             return;
         }
         this.showEndlessPage(highlightMaterialId);
@@ -2429,11 +2464,11 @@ export class GameController extends Component {
         const tierColor = stage.tier === 'nightmare' ? '#E879F9' : stage.tier === 'hard' ? '#F59E0B' : '#38BDF8';
         const pattern = getCampaignLevel(stage.patternLevel);
         const dropCount = stage.drops.length;
-        const panelH = Math.max(540, 468 + dropCount * 66);
+        const panelH = this.clampModalHeight(Math.max(556, 484 + dropCount * 66));
         const panel = this.clearAndShowModal(576, panelH, `${tierTitle} · ${pattern.name}`, tierColor);
 
         // 顶部缩略图 + 规格参数
-        this.createVictoryThumbnail('EndlessNodeThumb', panel, 118, pattern).setPosition(-182, panelH / 2 - 142);
+        this.createVictoryThumbnail('EndlessNodeThumb', panel, 118, pattern).setPosition(-182, panelH / 2 - 152);
         const mechParts: string[] = [];
         if (stage.mysteryRatio > 0) mechParts.push(`盲盒 ${Math.round(stage.mysteryRatio * 100)}%`);
         if (stage.iceRatio > 0) mechParts.push(`冰封 ${Math.round(stage.iceRatio * 100)}%`);
@@ -2453,10 +2488,10 @@ export class GameController extends Component {
         );
         specLb.horizontalAlign = Label.HorizontalAlign.LEFT;
         specLb.lineHeight = 30;
-        specLb.node.setPosition(68, panelH / 2 - 142);
+        specLb.node.setPosition(68, panelH / 2 - 152);
 
         // 掉落列表标题
-        const listTopY = panelH / 2 - 228;
+        const listTopY = panelH / 2 - 238;
         const dtLb = createLabel('EndlessDropTitle', panel, '可能掉落（裂隙探测信号）', 20, '#FDE047', true, 520, 30);
         dtLb.horizontalAlign = Label.HorizontalAlign.LEFT;
         dtLb.node.setPosition(0, listTopY);
@@ -2586,13 +2621,13 @@ export class GameController extends Component {
 
         const dropRows = (biasMat ? 1 : 0) + targetedDrops.length;
         const extraTipH = unlocked ? 0 : 34;
-        const panelH = Math.min(680, Math.max(520, 444 + dropRows * 64 + extraTipH));
+        const panelH = this.clampModalHeight(Math.max(536, 464 + dropRows * 64 + extraTipH));
         const accentColor = spec.isBoss ? '#F59E0B' : scene.accentHex;
         const title = `第 ${level} 关 · ${pattern.name}${spec.isBoss ? '（守关）' : ''}`;
         const panel = this.clearAndShowModal(576, panelH, title, accentColor);
 
         // 顶部缩略图 + 规格参数
-        this.createVictoryThumbnail('CampaignNodeThumb', panel, 114, pattern).setPosition(-182, panelH / 2 - 138);
+        this.createVictoryThumbnail('CampaignNodeThumb', panel, 114, pattern).setPosition(-182, panelH / 2 - 150);
         const mechParts: string[] = [];
         if (spec.mysteryRatio > 0) mechParts.push(`盲盒 ${Math.round(spec.mysteryRatio * 100)}%`);
         if (spec.iceRatio > 0) mechParts.push(`冰封 ${Math.round(spec.iceRatio * 100)}%`);
@@ -2613,10 +2648,10 @@ export class GameController extends Component {
         );
         specLb.horizontalAlign = Label.HorizontalAlign.LEFT;
         specLb.lineHeight = 28;
-        specLb.node.setPosition(68, panelH / 2 - 138);
+        specLb.node.setPosition(68, panelH / 2 - 150);
 
         // 掉落列表
-        const listTopY = panelH / 2 - 224;
+        const listTopY = panelH / 2 - 236;
         const dtLb = createLabel('CampaignDropTitle', panel, '可能掉落（星域探测信号）', 20, '#FDE047', true, 520, 30);
         dtLb.horizontalAlign = Label.HorizontalAlign.LEFT;
         dtLb.node.setPosition(0, listTopY);
@@ -2698,7 +2733,7 @@ export class GameController extends Component {
             );
         }
 
-        const btnY = -panelH / 2 + 60;
+        const btnY = -panelH / 2 + 66;
         if (unlocked) {
             const levelCost = getCampaignStaminaCost(level, clearCount);
             const btnLabel = isFreeFirstClear
@@ -2867,11 +2902,62 @@ export class GameController extends Component {
     }
 
     private selectStarMapScene(sceneId: SceneId): void {
-        if (this.starMapSelectedId !== sceneId) {
+        const changed = this.starMapSelectedId !== sceneId;
+        if (changed) {
             this.starMapThumbPopTimer = 0.2;
         }
+        this.hideStarMapEnterGuide();
         this.starMapSelectedId = sceneId;
         this.refreshStarMapSelection();
+        if (changed && this.starMapEnterBtnNode && this.starMapEnterBtnNode.isValid) {
+            Tween.stopAllByTarget(this.starMapEnterBtnNode);
+            this.starMapEnterBtnNode.setScale(1, 1, 1);
+            tween(this.starMapEnterBtnNode)
+                .to(0.09, { scale: new Vec3(1.06, 1.06, 1) })
+                .to(0.09, { scale: new Vec3(1, 1, 1) })
+                .start();
+        }
+    }
+
+    private hideStarMapEnterGuide(): void {
+        this.starMapEnterGuideTimer = 0;
+        if (this.starMapEnterGuideNode && this.starMapEnterGuideNode.isValid) {
+            this.starMapEnterGuideNode.active = false;
+        }
+    }
+
+    private triggerStarMapEnterGuide(): void {
+        const gs = GameState.instance;
+        const prog = gs.getSceneUnlockProgress(this.starMapSelectedId);
+        const blocked = gs.isSceneBlockaded(this.starMapSelectedId);
+        if (this.starMapEnterGuideLabel && this.starMapEnterGuideLabel.isValid) {
+            this.starMapEnterGuideLabel.string = !prog.unlocked
+                ? '点这里看视频解锁 ↓'
+                : blocked
+                    ? '点这里解除封锁 ↓'
+                    : '点这里进入星域 ↓';
+        }
+        if (this.starMapEnterGuideNode && this.starMapEnterGuideNode.isValid) {
+            this.starMapEnterGuideNode.active = true;
+            this.starMapEnterGuideNode.setPosition(
+                this.starMapEnterGuideNode.position.x,
+                this.starMapEnterGuideBaseY
+            );
+        }
+        if (this.starMapEnterGuideOpacity && this.starMapEnterGuideOpacity.isValid) {
+            this.starMapEnterGuideOpacity.opacity = 255;
+        }
+        this.starMapEnterGuideTimer = 2.4;
+        if (this.starMapEnterBtnNode && this.starMapEnterBtnNode.isValid) {
+            Tween.stopAllByTarget(this.starMapEnterBtnNode);
+            this.starMapEnterBtnNode.setScale(1, 1, 1);
+            tween(this.starMapEnterBtnNode)
+                .to(0.10, { scale: new Vec3(1.12, 1.12, 1) })
+                .to(0.09, { scale: new Vec3(0.95, 0.95, 1) })
+                .to(0.09, { scale: new Vec3(1.06, 1.06, 1) })
+                .to(0.08, { scale: new Vec3(1, 1, 1) })
+                .start();
+        }
     }
 
     private rebuildStarMapUI(): void {
@@ -2885,6 +2971,13 @@ export class GameController extends Component {
         this.starMapMeteorNode = null;
         this.starMapMeteorGfx = null;
         this.starMapRouteParallaxNode = null;
+        this.starMapEnterBtnNode = null;
+        this.starMapEnterBtnLabel = null;
+        this.starMapEnterAdBadgeNode = null;
+        this.starMapEnterGuideNode = null;
+        this.starMapEnterGuideLabel = null;
+        this.starMapEnterGuideOpacity = null;
+        this.starMapEnterGuideTimer = 0;
         this.starMapAmbientGfx = null;
         this.starMapRouteFxGfx = null;
         this.starMapScrollView = null;
@@ -2957,11 +3050,12 @@ export class GameController extends Component {
         this.starMapMeteorGfx = meteorNode.addComponent(Graphics);
         this.drawStarMapMeteorFx(this.animTime);
 
-        // 单行顶栏（对齐微信胶囊，天然避让右上角系统胶囊区；复用全局统一返回+标题组件）
+        // 顶栏（先计算坐标，稍后置于 StarMapScrollView 之上，让上方星域可以从屏幕顶端滑入）
         const capsuleBarY = this.fullHeight / 2 - this.capsuleCenterFromTop;
-        createGlobalPageHeader('StarMapHeader', this.starMapLayer, '星域探索', () => this.navigateBack(), {
+        const headerComp = createGlobalPageHeader('StarMapHeader', this.starMapLayer, '星域探索', () => this.navigateBack(), {
             onHome: this.getQuickHomeHandler(),
-        }).node.setPosition(-this.fullWidth / 2 + 56, capsuleBarY);
+        });
+        headerComp.node.setPosition(-this.fullWidth / 2 + 56, capsuleBarY);
 
         // 底部固定星域信息面板（避让底部安全区）
         const safeBot = Math.max(UITokens.safeArea.bottomMin, this.safeBottom);
@@ -3029,22 +3123,30 @@ export class GameController extends Component {
         dg.lineTo(0, 44);
         dg.stroke();
 
-        // 右侧「进入星域」按钮（原样切图 starmap_btn_enter.png，解锁态含呼吸暖光与斜向流光，未解锁置灰）
-        const enterW = 208;
-        const enterH = Math.round(enterW * (103 / 240));
+        // 右侧主操作按钮（新圆润 btn_primary + 动态文案 + 未解锁视频角标 + 呼吸光晕与斜向流光）
+        const enterW = 212;
+        const enterH = 74;
+        const enterX = panelW / 2 - 126;
         const enterNode = createUINode('EnterSectorBtn', botPanel, enterW, enterH);
-        enterNode.setPosition(panelW / 2 - 126, 0);
-        const enterAttached = UIKit.attachSkin(enterNode, 'starmap_btn_enter', enterW, enterH, (fb) => {
-            this.starMapEnterBtnFallbackGfx = fb.addComponent(Graphics);
-            this.drawHexButton(this.starMapEnterBtnFallbackGfx, enterW, enterH - 6, 22, Colors.primary, Colors.primaryHighlight, 3);
-            createLabel('EnterFallbackLbl', fb, '进入星域', 26, Colors.textMain, true, enterW - 24, 40);
+        enterNode.setPosition(enterX, 0);
+        this.starMapEnterBtnNode = enterNode;
+        const enterAttached = UIKit.attachSkin(enterNode, 'btn_primary', enterW, enterH, (fb) => {
+            drawRoundRect(fb, enterW, enterH, enterH / 2, Colors.primary, Colors.primaryHighlight, 2.5);
         });
         this.starMapEnterBtnSprite = enterAttached.sprite;
 
-        const enterGlowNode = createUINode('StarMapEnterGlow', enterNode, enterW + 30, enterH + 30);
+        const enterGlowNode = createUINode('StarMapEnterGlow', enterNode, enterW + 30, enterH + 28);
         const enterGlowGfx = enterGlowNode.addComponent(Graphics);
-        this.drawHexButton(enterGlowGfx, enterW + 16, enterH + 10, 22, '#F59E0B38', '#FDE04799', 3.5);
-        this.drawHexButton(enterGlowGfx, enterW + 26, enterH + 18, 25, '#F59E0B1A', '#FBBF2444', 2);
+        enterGlowGfx.fillColor = new Color(255, 168, 42, 46);
+        enterGlowGfx.roundRect(-(enterW + 14) / 2, -(enterH + 12) / 2, enterW + 14, enterH + 12, (enterH + 12) / 2);
+        enterGlowGfx.fill();
+        enterGlowGfx.strokeColor = new Color(253, 224, 71, 132);
+        enterGlowGfx.lineWidth = 2.6;
+        enterGlowGfx.roundRect(-(enterW + 14) / 2, -(enterH + 12) / 2, enterW + 14, enterH + 12, (enterH + 12) / 2);
+        enterGlowGfx.stroke();
+        enterGlowGfx.fillColor = new Color(251, 191, 36, 26);
+        enterGlowGfx.roundRect(-(enterW + 24) / 2, -(enterH + 20) / 2, enterW + 24, enterH + 20, (enterH + 20) / 2);
+        enterGlowGfx.fill();
         this.starMapEnterGlowOpacity = enterGlowNode.addComponent(UIOpacity);
         this.starMapEnterGlowOpacity.opacity = 165;
         enterGlowNode.setSiblingIndex(0);
@@ -3052,11 +3154,86 @@ export class GameController extends Component {
 
         this.starMapEnterFxGfx = createUINode('StarMapEnterFx', enterNode, enterW, enterH).addComponent(Graphics);
 
+        const enterLbl = createLabel('EnterBtnLabel', enterNode, '进入星域', 25, Colors.textMain, true, enterW - 34, 42);
+        enterLbl.enableShadow = true;
+        enterLbl.shadowColor = new Color(84, 34, 0, 220);
+        enterLbl.shadowOffset = new Vec2(0, -1.8);
+        enterLbl.shadowBlur = 3;
+        enterLbl.node.setPosition(0, 2);
+        this.starMapEnterBtnLabel = enterLbl;
+
+        // 未解锁视频角标（与局内道具 / 无尽刷新按钮同款 36×36 橙色圆形播放角标）
+        const adBadgeSz = 36;
+        const adBadgeNode = createUINode('StarMapEnterAdBadge', enterNode, adBadgeSz, adBadgeSz);
+        adBadgeNode.setPosition(enterW / 2 - 12, enterH / 2 - 6);
+        const bgGfxNode = createUINode('StarMapAdBadgeBgGfx', adBadgeNode, adBadgeSz, adBadgeSz);
+        const abg = bgGfxNode.addComponent(Graphics);
+        abg.fillColor = new Color(245, 158, 11, 255);
+        abg.circle(0, 0, adBadgeSz * 0.46);
+        abg.fill();
+        abg.strokeColor = new Color(254, 240, 138, 255);
+        abg.lineWidth = 2;
+        abg.circle(0, 0, adBadgeSz * 0.46);
+        abg.stroke();
+
+        const bgSprNode = createUINode('StarMapAdBadgeBgSpr', adBadgeNode, adBadgeSz, adBadgeSz);
+        const bgSpr = bgSprNode.addComponent(Sprite);
+        bgSpr.sizeMode = Sprite.SizeMode.CUSTOM;
+        bgSpr.trim = false;
+        bgSprNode.active = false;
+        void BundleLoader.loadSpriteFrame('gameplay', 'ui/prop_badge_orange').then((sf) => {
+            if (!sf || !bgSpr.isValid) return;
+            bgSpr.spriteFrame = sf;
+            bgSprNode.active = true;
+            if (bgGfxNode.isValid) bgGfxNode.active = false;
+        }).catch(() => {});
+
+        const playIconNode = createUINode('StarMapAdBadgePlay', adBadgeNode, adBadgeSz, adBadgeSz);
+        const pig = playIconNode.addComponent(Graphics);
+        const tri = 13;
+        pig.fillColor = new Color(255, 255, 255, 255);
+        pig.moveTo(-tri * 0.34, tri * 0.46);
+        pig.lineTo(tri * 0.50, 0);
+        pig.lineTo(-tri * 0.34, -tri * 0.46);
+        pig.close();
+        pig.fill();
+        adBadgeNode.active = false;
+        this.starMapEnterAdBadgeNode = adBadgeNode;
+
+        // 再次点击已选中星域时的悬浮跳动引导气泡
+        this.starMapEnterGuideBaseY = enterH / 2 + 44;
+        const guideNode = createUINode('StarMapEnterGuide', botPanel, 198, 54);
+        guideNode.setPosition(enterX, this.starMapEnterGuideBaseY);
+        const guideBg = createUINode('StarMapEnterGuideBg', guideNode, 198, 54).addComponent(Graphics);
+        guideBg.fillColor = new Color(16, 37, 78, 245);
+        guideBg.roundRect(-99, -16, 198, 40, 20);
+        guideBg.fill();
+        guideBg.strokeColor = new Color(253, 224, 71, 232);
+        guideBg.lineWidth = 2;
+        guideBg.roundRect(-99, -16, 198, 40, 20);
+        guideBg.stroke();
+        guideBg.fillColor = new Color(253, 224, 71, 232);
+        guideBg.moveTo(-8, -15);
+        guideBg.lineTo(8, -15);
+        guideBg.lineTo(0, -26);
+        guideBg.close();
+        guideBg.fill();
+
+        const guideLbl = createLabel('StarMapEnterGuideLbl', guideNode, '点这里进入星域 ↓', 17, '#FEF08A', true, 184, 30);
+        guideLbl.node.setPosition(0, 4);
+        this.starMapEnterGuideLabel = guideLbl;
+        const guideOp = guideNode.addComponent(UIOpacity);
+        guideOp.opacity = 255;
+        this.starMapEnterGuideOpacity = guideOp;
+        guideNode.active = false;
+        this.starMapEnterGuideNode = guideNode;
+
         const enterBtn = enterNode.addComponent(Button);
         enterBtn.transition = Button.Transition.SCALE;
         enterBtn.zoomScale = 0.94;
         enterNode.on(Button.EventType.CLICK, () => {
             AudioManager.playClick();
+            this.hideStarMapEnterGuide();
             const prog = gs.getSceneUnlockProgress(this.starMapSelectedId);
             if (!prog.unlocked) {
                 this.showUnlockSceneAdModal(this.starMapSelectedId);
@@ -3069,20 +3246,23 @@ export class GameController extends Component {
             this.showLevelSelect(this.starMapSelectedId);
         });
 
-        // 中央可扩展宇宙星图（自下而上远征航道，10 星域纵向惯性滚动 + 对称景深焦点缩放）
-        const mapTop = Math.min(capsuleBarY - 40, this.fullHeight / 2 - topSafe - 14);
+        // 中央可扩展宇宙星图（自下而上远征航道，视口延伸至屏幕顶端，选中星球停靠视觉舒适区）
+        const safeVisualTop = Math.min(capsuleBarY - 40, this.fullHeight / 2 - topSafe - 14);
+        const mapTop = this.fullHeight / 2;
         const mapBottom = bottomPanelY + panelH / 2 + 8;
         const viewW = this.fullWidth;
         const viewH = Math.max(480, Math.floor(mapTop - mapBottom));
         const viewCenterY = Math.round((mapTop + mapBottom) / 2);
+        const safeVisualH = Math.max(480, Math.floor(safeVisualTop - mapBottom));
+        const safeVisualCenterY = Math.round((safeVisualTop + mapBottom) / 2);
         const nodeCount = STAR_MAP_NODES.length;
-        const stepY = Math.round(Math.max(300, viewH * 0.35));
-        const padBottom = Math.round(viewH * 0.55);
-        const padTop = Math.round(viewH * 0.48);
+        const stepY = Math.round(Math.max(300, safeVisualH * 0.35));
+        const padBottom = Math.round(viewH * 0.50);
+        const padTop = Math.round(viewH * 0.52);
         const contentH = nodeCount > 4 ? padBottom + (nodeCount - 1) * stepY + padTop : viewH;
         this.starMapViewH = viewH;
         this.starMapContentH = contentH;
-        this.starMapFocusVy = Math.round(viewH * 0.03);
+        this.starMapFocusVy = Math.round(safeVisualCenterY - viewCenterY + safeVisualH * 0.02);
 
         const needsScroll = contentH > viewH + 2;
         const scrollNode = createUINode('StarMapScrollView', this.starMapLayer, viewW, viewH);
@@ -3158,7 +3338,7 @@ export class GameController extends Component {
             const p2 = nodePos(i + 1);
             const off = aCfg.routeControlOffset || { dx: 0.04, dy: 0.06 };
             const cx = (p0.x + p2.x) * 0.5 + off.dx * viewW;
-            const cy = (p0.y + p2.y) * 0.5 + off.dy * viewH;
+            const cy = (p0.y + p2.y) * 0.5 + off.dy * safeVisualH;
             const unlockedTarget = gs.isSceneUnlocked(bCfg.sceneId);
 
             // 外层柔和光晕
@@ -3212,7 +3392,7 @@ export class GameController extends Component {
         this.drawStarMapRouteFx(this.animTime);
 
         // 2) 各星域星球 + 铭牌节点
-        const scaleFactor = Math.min(1, viewH / 920);
+        const scaleFactor = Math.min(1, safeVisualH / 920);
         STAR_MAP_NODES.forEach((cfg, idx) => {
             const sc = getSceneById(cfg.sceneId);
             const pos = nodePos(idx);
@@ -3324,14 +3504,19 @@ export class GameController extends Component {
 
             this.buildStarMapBadgeContent(badgeNode, cfg.sceneId, sc, prog, stars, badgeW);
 
-            // 整块星球+铭牌可点击选中并平滑滚动至视觉焦点区
+            // 整块星球+铭牌可点击：首次点击选中并轻弹提示底部按钮；再次点击已选中星球则弹出动画引导
             const tapBtn = holder.addComponent(Button);
             tapBtn.transition = Button.Transition.SCALE;
             tapBtn.zoomScale = 0.96;
             holder.on(Button.EventType.CLICK, () => {
                 AudioManager.playClick();
-                this.selectStarMapScene(cfg.sceneId);
-                this.scrollStarMapToScene(cfg.sceneId, 0.32);
+                if (this.starMapSelectedId === cfg.sceneId) {
+                    this.triggerStarMapEnterGuide();
+                    this.scrollStarMapToScene(cfg.sceneId, 0.24);
+                } else {
+                    this.selectStarMapScene(cfg.sceneId);
+                    this.scrollStarMapToScene(cfg.sceneId, 0.32);
+                }
             });
 
             this.starMapNodeRefs[cfg.sceneId] = {
@@ -3353,6 +3538,12 @@ export class GameController extends Component {
                 badgeSetSkin: badgeSkin.setSkin,
             };
         });
+
+        // 将固定顶栏、底部星域面板与宝箱按钮置顶于星图滚动视口之上，防止星球遮挡 UI 或不可点击
+        const topIdx = this.starMapLayer.children.length - 1;
+        headerComp.node.setSiblingIndex(topIdx);
+        botPanel.setSiblingIndex(topIdx);
+        msBtn.node.setSiblingIndex(topIdx);
 
         this.refreshStarMapSelection();
         this.scrollStarMapToScene(this.starMapSelectedId, 0);
@@ -3790,33 +3981,29 @@ export class GameController extends Component {
         if (this.starMapBottomTitleLabel && this.starMapBottomTitleLabel.isValid) {
             this.starMapBottomTitleLabel.string = selScene.name;
         }
+        const blocked = gs.isSceneBlockaded(this.starMapSelectedId);
         if (this.starMapBottomDescLabel && this.starMapBottomDescLabel.isValid) {
-            const blocked = gs.isSceneBlockaded(this.starMapSelectedId);
             this.starMapBottomDescLabel.string = blocked
                 ? `⚠ 外星舰队封锁中（点击解除）· ${selCfg.description}`
                 : selCfg.description;
         }
 
         if (this.starMapEnterBtnSprite && this.starMapEnterBtnSprite.isValid) {
-            this.starMapEnterBtnSprite.grayscale = !prog.unlocked;
-            this.starMapEnterBtnSprite.color = prog.unlocked ? Color.WHITE : new Color(188, 194, 208, 235);
+            this.starMapEnterBtnSprite.grayscale = false;
+            this.starMapEnterBtnSprite.color = Color.WHITE;
         }
-        if (this.starMapEnterBtnFallbackGfx && this.starMapEnterBtnFallbackGfx.isValid) {
-            this.drawHexButton(
-                this.starMapEnterBtnFallbackGfx,
-                208,
-                Math.round(208 * (103 / 240)) - 6,
-                22,
-                prog.unlocked ? Colors.primary : Colors.disabled,
-                prog.unlocked ? Colors.primaryHighlight : '#64748B',
-                3
-            );
+        if (this.starMapEnterBtnLabel && this.starMapEnterBtnLabel.isValid) {
+            this.starMapEnterBtnLabel.string = !prog.unlocked
+                ? '解锁星域'
+                : blocked
+                    ? '解除封锁'
+                    : '进入星域';
+        }
+        if (this.starMapEnterAdBadgeNode && this.starMapEnterAdBadgeNode.isValid) {
+            this.starMapEnterAdBadgeNode.active = !prog.unlocked;
         }
         if (this.starMapEnterGlowNode && this.starMapEnterGlowNode.isValid) {
-            this.starMapEnterGlowNode.active = prog.unlocked;
-        }
-        if (!prog.unlocked && this.starMapEnterFxGfx && this.starMapEnterFxGfx.isValid) {
-            this.starMapEnterFxGfx.clear();
+            this.starMapEnterGlowNode.active = true;
         }
     }
 
@@ -4292,41 +4479,27 @@ export class GameController extends Component {
         const gs = GameState.instance;
         const contentTop = this.buildSubPageHeader(this.rankLayer, '好友榜单', '#E9D5FF');
 
-        // 3 个榜单维度切换 Tab
-        const tabY = contentTop - 16;
-        const tabs: Array<{ key: 'level' | 'stars' | 'endless'; label: string }> = [
-            { key: 'level', label: '闯关进度' },
-            { key: 'stars', label: '星级总数' },
-            { key: 'endless', label: '无尽波次' },
-        ];
-        tabs.forEach((t, idx) => {
-            const active = this.rankTab === t.key;
-            createButton(
-                `RankTab_${t.key}`,
-                this.rankLayer,
-                t.label,
-                196,
-                56,
-                active ? '#3B1F6E' : '#142044',
-                active ? Colors.textMain : Colors.textSub,
-                20,
-                () => {
-                    this.rankTab = t.key;
-                    this.rebuildRankUI(false);
-                },
-                active ? '#E9D5FF' : Colors.cardBorder,
-                active ? 'btn_purple' : 'btn_disabled'
-            ).node.setPosition((idx - 1) * 212, tabY);
+        // 统一书签卡 + 无缝玻璃内容承接框（3 维度榜单切换）
+        const listBottom = -this.fullHeight / 2 + this.safeBottom + 110;
+        const tabPanel = createBookmarkTabPanel<'level' | 'stars' | 'endless'>('RankBookmarkTabs', this.rankLayer, {
+            tabs: [
+                { key: 'level', label: '闯关进度' },
+                { key: 'stars', label: '星级总数' },
+                { key: 'endless', label: '无尽波次' },
+            ],
+            activeKey: this.rankTab,
+            width: 668,
+            panelTopY: contentTop + 16,
+            panelBottomY: listBottom,
+            onSelect: (key) => {
+                this.rankTab = key;
+                this.rebuildRankUI(false);
+            },
         });
 
-        const listTop = tabY - 52;
-        const listBottom = -this.fullHeight / 2 + this.safeBottom + 110;
-        const listH = Math.max(320, Math.floor(listTop - listBottom));
-        const listCenterY = Math.round((listTop + listBottom) / 2);
-
+        const listH = tabPanel.contentHeight;
         const rankPanel = createUINode('RankListPanel', this.rankLayer, 656, listH);
-        rankPanel.setPosition(0, listCenterY);
-        drawRoundRect(rankPanel, 656, listH, 24, '#0E1938F5', '#C084FC', 2.4);
+        rankPanel.setPosition(0, tabPanel.contentCenterY);
 
         const fmtScore = (val: number) =>
             this.rankTab === 'level' ? `第 ${val} 关` : this.rankTab === 'stars' ? `${val} ★` : `第 ${val} 波`;
@@ -5051,17 +5224,19 @@ export class GameController extends Component {
         });
     }
 
-    private getStageStaminaCost(mode: PlayMode, levelOrWave: number, isTutorial = false): number {
-        if (isTutorial || (mode === 'campaign' && levelOrWave === 0)) {
+    private getStageStaminaCost(
+        mode: PlayMode,
+        levelOrWave: number,
+        isTutorial = false,
+        endlessTier?: ServerEndlessNodeStage['tier']
+    ): number {
+        if (isTutorial || mode === 'event' || (mode === 'campaign' && levelOrWave === 0)) {
             return 0;
         }
         if (mode === 'campaign') {
-            const freeMax = V2_STAMINA_RULES.freeMaxLevel ?? 3;
-            return levelOrWave <= freeMax && !GameState.instance.isLevelCleared(levelOrWave)
-                ? 0
-                : V2_STAMINA_RULES.levelCost;
+            return getCampaignStaminaCost(levelOrWave, GameState.instance.getLevelClearCount(levelOrWave));
         }
-        return V2_STAMINA_RULES.levelCost;
+        return getEndlessStaminaCost(endlessTier);
     }
 
     /** 后台刷新服务端状态，回到首页时顺带刷新 HUD，不打断当前交互 */
@@ -5090,15 +5265,18 @@ export class GameController extends Component {
 
     private showQuitBattleConfirmModal(onConfirm: () => void): void {
         const cost = this.session?.staminaCost ?? 0;
-        const panel = this.clearAndShowModal(540, 356, '退出本关', Colors.warning, () => this.closeModal());
-        const descBox = createUINode('QuitConfirmBox', panel, 468, 114);
+        const panelH = this.clampModalHeight(420);
+        const panel = this.clearAndShowModal(540, panelH, '退出本关', Colors.warning, () => this.closeModal());
+        const descBox = createUINode('QuitConfirmBox', panel, 468, 136);
         descBox.setPosition(0, 22);
-        drawRoundRect(descBox, 468, 114, 16, '#071024E8', '#334155', 1.6);
+        drawRoundRect(descBox, 468, 136, 16, '#071024E8', '#334155', 1.6);
 
-        const desc = cost > 0
-            ? `中途退出不会退回已消耗的 ${cost} 点能量，\n当前关卡进度不会保存，确认离开吗？`
-            : '确认退出当前关卡吗？\n当前关卡进度不会保存。';
-        const dLbl = createLabel('QuitConfirmDesc', descBox, desc, 20, Colors.textSub, false, 428, 88, true);
+        const desc = this.session?.mode === 'event'
+            ? '本次危机行动不消耗能量与材料，\n中途撤退危机将保持待处理状态，确认离开吗？'
+            : cost > 0
+                ? `中途退出不会退回已消耗的 ${cost} 点能量，\n当前关卡进度不会保存，确认离开吗？`
+                : '确认退出当前关卡吗？\n当前关卡进度不会保存。';
+        const dLbl = createLabel('QuitConfirmDesc', descBox, desc, 20, Colors.textSub, false, 428, 104, true);
         dLbl.lineHeight = 30;
 
         // 左弱次要 + 右大主操作，强化主次层级
@@ -5117,7 +5295,7 @@ export class GameController extends Component {
             },
             Colors.cardBorder,
             'btn_disabled'
-        ).node.setPosition(-138, -100);
+        ).node.setPosition(-138, -panelH / 2 + 72);
 
         createButton(
             'QuitCancelBtn',
@@ -5132,20 +5310,20 @@ export class GameController extends Component {
             '#FFD08A',
             'btn_primary',
             'play'
-        ).node.setPosition(104, -100);
+        ).node.setPosition(104, -panelH / 2 + 72);
     }
 
-    private showStaminaRefillModal(): void {
+    private showStaminaRefillModal(pendingEntry?: PendingStaminaEntry): void {
         void AdService.preloadScene('stamina_refill');
         const gs = GameState.instance;
         const live = gs.getLiveStamina();
         const max = gs.staminaMax;
         const regenSec = gs.getNextStaminaRegenSec();
-        const panel = this.clearAndShowModal(560, 492, '能量补给', '#FDE047');
+        const panel = this.clearAndShowModal(560, 512, '能量补给', '#FDE047');
 
         // 顶部状态胶囊（统一 icon_energy 图片图标）
         const statusPill = createUINode('StaminaStatusPill', panel, 476, 52);
-        statusPill.setPosition(0, 146);
+        statusPill.setPosition(0, 138);
         drawRoundRect(statusPill, 476, 52, 26, '#071024F0', '#FDE047', 1.8);
         UIKit.bindIcon(statusPill, 'StaminaPillIcon', 'icon_energy', 32, (fb) => {
             const fg = fb.addComponent(Graphics);
@@ -5161,12 +5339,27 @@ export class GameController extends Component {
         const smallCap = getItemInventoryCap('stamina_pack', 'stamina_pack_small');
         const medCap = getItemInventoryCap('stamina_pack', 'stamina_pack_medium');
 
+        const afterRefill = async (toastMsg: string) => {
+            await gs.refreshFromServer();
+            this.refreshHomeHUD();
+            if (pendingEntry && gs.getLiveStamina() >= pendingEntry.requiredStamina) {
+                this.closeModal();
+                this.showToast('能量已补充，正在进入关卡…');
+                pendingEntry.onReady();
+                return;
+            }
+            if (pendingEntry) {
+                const missing = Math.max(0, pendingEntry.requiredStamina - gs.getLiveStamina());
+                this.showToast(`${toastMsg}（还差 ${missing} 能量开局）`);
+            } else {
+                this.showToast(toastMsg);
+            }
+            this.showStaminaRefillModal(pendingEntry);
+        };
+
         const usePack = (itemId: StaminaPackId, label: string) => {
             void ApiClient.useItem(itemId, 1).then(async (res) => {
-                await gs.refreshFromServer();
-                this.refreshHomeHUD();
-                this.showToast(`已使用${label}，能量 +${res.staminaGained}`);
-                this.showStaminaRefillModal();
+                await afterRefill(`已使用${label}，能量 +${res.staminaGained}`);
             }).catch((err: any) => {
                 this.showToast(err instanceof ApiError ? err.message : '使用失败');
             });
@@ -5186,7 +5379,7 @@ export class GameController extends Component {
             onUse: () => void
         ) => {
             const card = createUINode(cardName, panel, 228, 134);
-            card.setPosition(x, 32);
+            card.setPosition(x, 26);
             drawRoundRect(card, 228, 134, 16, '#0B1838F0', cnt > 0 ? accentHex : '#334155', cnt > 0 ? 2 : 1.4);
             createLabel(`${cardName}_Title`, card, title, 18, Colors.textMain, true, 200, 26).node.setPosition(0, 42);
             createLabel(`${cardName}_Gain`, card, gainText, 24, cnt > 0 ? accentHex : '#64748B', true, 200, 30).node.setPosition(0, 12);
@@ -5269,10 +5462,7 @@ export class GameController extends Component {
                             adScene: 'stamina_refill',
                             requestId: ApiClient.genRequestId('ad_stam'),
                         }).then(async (res) => {
-                            await gs.refreshFromServer();
-                            this.refreshHomeHUD();
-                            this.showToast(`能量已恢复 +${res.grant?.staminaGained ?? adStamAmt}`);
-                            this.showStaminaRefillModal();
+                            await afterRefill(`能量已恢复 +${res.grant?.staminaGained ?? adStamAmt}`);
                         }).catch((err: any) => {
                             this.showToast(err instanceof ApiError ? err.message : '领取失败');
                         });
@@ -5285,18 +5475,24 @@ export class GameController extends Component {
             '#FFD08A',
             'btn_primary',
             'play'
-        ).node.setPosition(0, -108);
+        ).node.setPosition(0, -112);
 
-        createLabel(
+        const hintText = pendingEntry
+            ? `本局需要 ${pendingEntry.requiredStamina} 能量（还差 ${Math.max(0, pendingEntry.requiredStamina - live)} 点），补充后将自动进入对局`
+            : `闯关消耗 ${V2_STAMINA_RULES.levelCost} 能量（第 1~${V2_STAMINA_RULES.freeMaxLevel} 关首通免费），重开、重复刷关及退出均不退能量`;
+        const hintLbl = createLabel(
             'StaminaRuleHint',
             panel,
-            `闯关消耗 ${V2_STAMINA_RULES.levelCost} 能量（第 1~${V2_STAMINA_RULES.freeMaxLevel} 关首通免费），重开、重复刷关及退出均不退能量`,
+            hintText,
             14,
-            Colors.textSub,
-            false,
+            pendingEntry ? '#7DD3FC' : Colors.textSub,
+            Boolean(pendingEntry),
             492,
-            32
-        ).node.setPosition(0, -184);
+            40,
+            true
+        );
+        hintLbl.lineHeight = 19;
+        hintLbl.node.setPosition(0, -194);
     }
 
     private showUnlockSceneAdModal(sceneId: SceneId): void {
@@ -5305,10 +5501,10 @@ export class GameController extends Component {
         const scene = getSceneById(sceneId);
         const prog = gs.getSceneUnlockProgress(sceneId);
         const quota = gs.checkAdQuota('unlock_scene');
-        const panel = this.clearAndShowModal(540, 404, `解锁星域 · ${scene.name}`, Colors.secondary);
+        const panel = this.clearAndShowModal(540, 424, `解锁星域 · ${scene.name}`, Colors.secondary);
 
         const descBox = createUINode('UnlockSceneBox', panel, 468, 140);
-        descBox.setPosition(0, 42);
+        descBox.setPosition(0, 46);
         drawRoundRect(descBox, 468, 140, 16, '#071024E8', '#334155', 1.6);
         createLabel(
             'UnlockSceneDesc',
@@ -5361,7 +5557,7 @@ export class GameController extends Component {
             '#FFD08A',
             'btn_primary',
             'play'
-        ).node.setPosition(0, -88);
+        ).node.setPosition(0, -84);
 
         createButton(
             'UnlockSceneCancelBtn',
@@ -5375,17 +5571,17 @@ export class GameController extends Component {
             () => this.closeModal(),
             Colors.cardBorder,
             'btn_disabled'
-        ).node.setPosition(0, -158);
+        ).node.setPosition(0, -154);
     }
 
     private showUnlockLevelAdModal(level: number): void {
         void AdService.preloadScene('unlock_level');
         const gs = GameState.instance;
         const quota = gs.checkAdQuota('unlock_level');
-        const panel = this.clearAndShowModal(540, 396, `解锁第 ${level} 关`, Colors.secondary);
+        const panel = this.clearAndShowModal(540, this.clampModalHeight(420), `解锁第 ${level} 关`, Colors.secondary);
 
         const descBox = createUINode('UnlockLevelBox', panel, 468, 132);
-        descBox.setPosition(0, 44);
+        descBox.setPosition(0, 48);
         drawRoundRect(descBox, 468, 132, 16, '#071024E8', '#334155', 1.6);
         createLabel(
             'UnlockLevelDesc',
@@ -5438,7 +5634,7 @@ export class GameController extends Component {
             '#FFD08A',
             'btn_primary',
             'play'
-        ).node.setPosition(0, -82);
+        ).node.setPosition(0, -80);
 
         createButton(
             'UnlockLevelCancelBtn',
@@ -5452,7 +5648,7 @@ export class GameController extends Component {
             () => this.closeModal(),
             Colors.cardBorder,
             'btn_disabled'
-        ).node.setPosition(0, -150);
+        ).node.setPosition(0, -148);
     }
 
     private startTutorialLevel(): void {
@@ -5473,12 +5669,17 @@ export class GameController extends Component {
         void this.requestAndEnterBattle('endless', stage.slotIndex + 1, false, undefined, stage);
     }
 
+    private startSpaceEventBattle(ev: ServerSpaceEventState): void {
+        void this.requestAndEnterBattle('event', 0, false, undefined, undefined, ev);
+    }
+
     private async requestAndEnterBattle(
         mode: PlayMode,
         levelOrWave: number,
         isTutorial: boolean,
         boosterId?: 'booster_overclock',
-        endlessStage?: ServerEndlessNodeStage
+        endlessStage?: ServerEndlessNodeStage,
+        spaceEvent?: ServerSpaceEventState
     ): Promise<void> {
         if (this.battleRequestPending) return;
         this.battleRequestPending = true;
@@ -5507,9 +5708,32 @@ export class GameController extends Component {
                     expectedSeedOffset = gs.getLevelClearCount(levelOrWave);
                     expectedCost = getCampaignStaminaCost(levelOrWave, expectedSeedOffset);
                     if (expectedCost > 0 && gs.getLiveStamina() < expectedCost) {
-                        this.showStaminaRefillModal();
+                        this.showStaminaRefillModal({
+                            requiredStamina: expectedCost,
+                            onReady: () => {
+                                void this.requestAndEnterBattle(mode, levelOrWave, isTutorial, boosterId, endlessStage, spaceEvent);
+                            },
+                        });
                         return;
                     }
+                } else if (mode === 'event') {
+                    const activeEv = spaceEvent || gs.getSpaceEvent();
+                    if (!activeEv || activeEv.shieldIntercepted) {
+                        this.showToast('当前危机事件不存在或已处理');
+                        return;
+                    }
+                    const hasEnoughCores = gs.cores >= activeEv.repairCostCores;
+                    const hasEnoughMats = activeEv.repairCostMaterials.every(
+                        (m) => gs.getMaterialCount(m.itemId) >= m.quantity
+                    );
+                    if (!hasEnoughCores || !hasEnoughMats) {
+                        this.showToast('修复所需的晶核或材料不足');
+                        this.showSpaceEventModal();
+                        return;
+                    }
+                    spaceEvent = activeEv;
+                    expectedCost = 0;
+                    expectedSeedOffset = 0;
                 } else if (mode === 'endless') {
                     if (!gs.isEndlessUnlocked()) {
                         this.showToast('请先通关星际矿场全部 20 关');
@@ -5521,14 +5745,29 @@ export class GameController extends Component {
                     }
                     expectedCost = getEndlessStaminaCost(endlessStage?.tier);
                     if (gs.getLiveStamina() < expectedCost) {
-                        this.showStaminaRefillModal();
+                        this.showStaminaRefillModal({
+                            requiredStamina: expectedCost,
+                            onReady: () => {
+                                void this.requestAndEnterBattle(mode, levelOrWave, isTutorial, boosterId, endlessStage, spaceEvent);
+                            },
+                        });
                         return;
                     }
                 }
             }
 
+            const eventAttempt = mode === 'event' ? ++this.eventBattleAttempt : 0;
             const makeHandle = (): StagedGenerationHandle | null => {
                 if (isTutorial) return null;
+                if (mode === 'event' && spaceEvent) {
+                    return createEventStageStepper({
+                        eventId: spaceEvent.id,
+                        eventType: spaceEvent.type,
+                        eventTitle: spaceEvent.title,
+                        sceneId: spaceEvent.targetSceneId || getSceneForLevel(gs.save.currentLevel).id,
+                        attemptSeed: eventAttempt,
+                    });
+                }
                 if (mode === 'endless') {
                     return endlessStage ? createEndlessNodeStageStepper(endlessStage) : null;
                 }
@@ -5550,7 +5789,8 @@ export class GameController extends Component {
                     boosterId,
                     endlessStage,
                     expectedCost,
-                    expectedSeedOffset
+                    expectedSeedOffset,
+                    spaceEvent
                 );
                 return;
             }
@@ -5562,6 +5802,7 @@ export class GameController extends Component {
                 mode,
                 levelOrWave,
                 endlessNodeId: endlessStage?.nodeId,
+                eventId: spaceEvent?.id,
                 isTutorial,
             };
             if (GameState.instance.phase === 'playing') {
@@ -5575,9 +5816,11 @@ export class GameController extends Component {
             this.applyGameplayUnifiedBg();
 
             const sceneName =
-                mode === 'endless'
-                    ? '无尽裂隙 · 正在测绘深空星图'
-                    : `${getSceneForLevel(levelOrWave).name} · 正在测绘星域坐标`;
+                mode === 'event'
+                    ? `${spaceEvent?.title || '危机行动'} · 正在部署应急抢修战局`
+                    : mode === 'endless'
+                        ? '无尽裂隙 · 正在测绘深空星图'
+                        : `${getSceneForLevel(levelOrWave).name} · 正在测绘星域坐标`;
             this.showPlayLoadingOverlay(sceneName);
 
             this.pendingStageGen = {
@@ -5586,6 +5829,7 @@ export class GameController extends Component {
                 isTutorial,
                 boosterId,
                 endlessStage,
+                spaceEvent,
                 expectedCost,
                 expectedSeedOffset,
                 stepHandle: handle,
@@ -5606,7 +5850,8 @@ export class GameController extends Component {
         boosterId: 'booster_overclock' | undefined,
         endlessStage: ServerEndlessNodeStage | undefined,
         expectedCost: number,
-        expectedSeedOffset: number
+        expectedSeedOffset: number,
+        spaceEvent?: ServerSpaceEventState
     ): void {
         const gs = GameState.instance;
         const neededPool = stage.rows * stage.cols;
@@ -5622,10 +5867,14 @@ export class GameController extends Component {
         this.enterPlayStage(stage, isTutorial, {
             sessionId: undefined,
             staminaCost: expectedCost,
-            overclockActive: boosterId === 'booster_overclock',
+            overclockActive: mode !== 'event' && boosterId === 'booster_overclock',
             seedOffset: expectedSeedOffset,
             endlessNodeId: endlessStage?.nodeId,
             endlessNodeConfig: endlessStage,
+            eventId: spaceEvent?.id,
+            eventType: spaceEvent?.type,
+            eventTitle: spaceEvent?.title,
+            spaceEvent,
         });
         const currentSes = this.session!;
 
@@ -5635,7 +5884,8 @@ export class GameController extends Component {
                 mode,
                 levelOrWave,
                 endlessNodeId: endlessStage?.nodeId,
-                boosterId,
+                eventId: spaceEvent?.id,
+                boosterId: mode === 'event' ? undefined : boosterId,
                 requestId: ApiClient.genRequestId('bstart'),
             });
             if (typeof res.remainingStamina === 'number') {
@@ -5655,7 +5905,23 @@ export class GameController extends Component {
             currentSes.finished = true;
             this.navigateBack();
             if (err instanceof ApiError && err.code === 'INSUFFICIENT_STAMINA') {
-                this.showStaminaRefillModal();
+                this.showStaminaRefillModal(
+                    expectedCost > 0
+                        ? {
+                              requiredStamina: expectedCost,
+                              onReady: () => {
+                                  void this.requestAndEnterBattle(
+                                      mode,
+                                      levelOrWave,
+                                      isTutorial,
+                                      boosterId,
+                                      endlessStage,
+                                      spaceEvent
+                                  );
+                              },
+                          }
+                        : undefined
+                );
             } else if (err instanceof ApiError && err.code === 'SCENE_EVENT_BLOCKED') {
                 this.showSpaceEventModal();
             } else {
@@ -5749,6 +6015,10 @@ export class GameController extends Component {
             seedOffset: number;
             endlessNodeId?: string;
             endlessNodeConfig?: ServerEndlessNodeStage;
+            eventId?: string;
+            eventType?: string;
+            eventTitle?: string;
+            spaceEvent?: ServerSpaceEventState;
         }
     ): void {
         this.closeModal();
@@ -5763,6 +6033,10 @@ export class GameController extends Component {
             levelOrWave: stage.levelOrWave,
             endlessNodeId: meta?.endlessNodeId,
             endlessNodeConfig: meta?.endlessNodeConfig,
+            eventId: meta?.eventId,
+            eventType: meta?.eventType,
+            eventTitle: meta?.eventTitle,
+            spaceEvent: meta?.spaceEvent,
             patternName: stage.patternName,
             finished: false,
             stuckShown: false,
@@ -5788,6 +6062,7 @@ export class GameController extends Component {
             mode: stage.mode,
             levelOrWave: stage.levelOrWave,
             endlessNodeId: meta?.endlessNodeId,
+            eventId: meta?.eventId,
             isTutorial,
         };
         if (GameState.instance.phase === 'playing') {
@@ -5821,6 +6096,10 @@ export class GameController extends Component {
             this.playTitleLabel.string = `新手教学 · ${stage.patternName}`;
             this.playSubLabel.string = lore;
             this.playSubLabel.color = new Color().fromHEX('#FDE047');
+        } else if (stage.mode === 'event') {
+            this.playTitleLabel.string = `${meta?.eventTitle || '危机行动'} · ${stage.patternName}`;
+            this.playSubLabel.string = '0 能量特别行动 · 16×16 6槽 · 通关后扣除修复物资';
+            this.playSubLabel.color = new Color().fromHEX('#FDA4AF');
         } else if (stage.mode === 'endless') {
             this.playTitleLabel.string = `无尽第 ${stage.levelOrWave} 波 · ${stage.patternName}`;
             this.playSubLabel.string = lore;
@@ -5832,9 +6111,9 @@ export class GameController extends Component {
         }
         this.clearPlayHint();
 
-        // 教学关隐藏道具栏，聚焦核心搬运体验
+        // 教学关隐藏道具栏；危机行动隐藏超频模块按钮（避免浪费道具）
         if (this.undoBtnNode) this.undoBtnNode.active = !isTutorial;
-        if (this.speedPropNode) this.speedPropNode.active = !isTutorial;
+        if (this.speedPropNode) this.speedPropNode.active = !isTutorial && stage.mode !== 'event';
         for (const k of Object.keys(this.propButtons) as PropType[]) {
             if (this.propButtons[k]?.node) {
                 this.propButtons[k]!.node.active = !isTutorial;
@@ -6525,6 +6804,11 @@ export class GameController extends Component {
             if (this.winSettleToken !== token || !this.modalLayer.active) return;
             if (initialPanel && this.activeWinPanel !== initialPanel) return;
 
+            if (ses.mode === 'event') {
+                this.showVictoryModal(ses, stars, settle, prevEndlessUnlocked);
+                return;
+            }
+
             if (ses.mode === 'endless') {
                 const drops: Array<{ materialId: string; name: string; quantity: number }> = settle?.materialsDropped ?? [];
                 if (drops.length > 0) {
@@ -6598,11 +6882,108 @@ export class GameController extends Component {
         const gs = GameState.instance;
         const settlePending = settle === null;
 
+        if (ses.mode === 'event') {
+            const evRes = settle?.eventResolution;
+            const restored: Array<{ itemType: string; itemId: string; quantity: number }> = evRes?.restoredMaterials ?? [];
+            const rewardMats: Array<{ materialId: string; name: string; quantity: number }> = evRes?.rewardMaterials ?? [];
+            const cardItems: Array<{ materialId: string; name: string; quantity: number }> = [
+                ...rewardMats,
+                ...restored.map((rm) => ({
+                    materialId: rm.itemId,
+                    name: `${getMaterialDef(rm.itemId)?.name || rm.itemId}(追回)`,
+                    quantity: rm.quantity,
+                })),
+            ];
+            const hasCards = cardItems.length > 0;
+            const panelH = hasCards ? 576 : 444;
+            const finishAndGoHome = () => {
+                this.closeModal();
+                void this.settleGate.waitPending().then(async () => {
+                    await gs.refreshFromServer().catch(() => {});
+                    this.refreshHomeHUD();
+                });
+                this.showHome();
+            };
+            const panel = this.clearAndShowModal(
+                560,
+                panelH,
+                settle?.eventExpired ? '危机已自动结束' : '危机已解除！',
+                settle?.eventExpired ? Colors.secondary : '#34D399',
+                finishAndGoHome
+            );
+            if (hasCards) {
+                this.createDroppedMaterialCards('WinEventDropCards', panel, cardItems, 114);
+            }
+            const lines: string[] = [];
+            if (settlePending) {
+                lines.push(`已完成「${ses.eventTitle || '深空危机'}」抢修任务`);
+                lines.push('正在同步修复结算…');
+            } else if (settle?.eventExpired) {
+                lines.push('危机已过有效期自动结束');
+                lines.push('未扣除任何晶核或材料');
+            } else if (evRes) {
+                lines.push(`已解除【${evRes.eventTitle || ses.eventTitle || '深空危机'}】`);
+                const spentParts: string[] = [];
+                if (evRes.coresSpent > 0) spentParts.push(`${evRes.coresSpent} 晶核`);
+                for (const m of evRes.materialsSpent || []) {
+                    spentParts.push(`${getMaterialDef(m.itemId)?.name || m.itemId}×${m.quantity}`);
+                }
+                if (spentParts.length > 0) lines.push(`消耗修复：${spentParts.join('、')}`);
+                if (restored.length > 0) {
+                    const rStr = restored.map((m) => `${getMaterialDef(m.itemId)?.name || m.itemId}×${m.quantity}`).join('、');
+                    lines.push(`追回物资：${rStr}`);
+                }
+                const gainParts: string[] = [];
+                if (evRes.coresAwarded > 0) gainParts.push(`+${evRes.coresAwarded} 晶核`);
+                if (rewardMats.length > 0) {
+                    gainParts.push(rewardMats.map((m) => `${m.name}×${m.quantity}`).join('、'));
+                }
+                if (gainParts.length > 0) lines.push(`修复回报：${gainParts.join(' · ')}`);
+            } else {
+                lines.push(`已完成「${ses.eventTitle || '深空危机'}」`);
+                lines.push('结算同步失败，请稍后返回刷新');
+            }
+            const descH = hasCards ? 148 : 164;
+            const descBox = createUINode('WinEventDescBox', panel, 496, descH);
+            descBox.setPosition(0, hasCards ? -58 : 32);
+            drawRoundRect(descBox, 496, descH, 16, '#071024E0', '#334155', 1.6);
+            const descLb = createLabel(
+                'WinEventDesc',
+                descBox,
+                lines.join('\n'),
+                18,
+                Colors.textMain,
+                false,
+                464,
+                descH - 18,
+                true
+            );
+            descLb.lineHeight = 28;
+
+            createButton(
+                'EventCompleteBtn',
+                panel,
+                '完成修复',
+                392,
+                74,
+                Colors.primary,
+                Colors.textMain,
+                25,
+                finishAndGoHome,
+                '#FFD08A',
+                'btn_primary',
+                'home'
+            ).node.setPosition(0, hasCards ? -212 : -134);
+
+            this.activeWinPanel = panel;
+            return panel;
+        }
+
         if (ses.mode === 'endless') {
             const coresAwarded = settle?.coresAwarded ?? 0;
             const drops: Array<{ materialId: string; name: string; quantity: number }> = settle?.materialsDropped ?? [];
             const hasDrops = drops.length > 0;
-            const panelH = hasDrops ? 640 : 496;
+            const panelH = hasDrops ? 668 : 496;
             const panel = this.clearAndShowModal(
                 560,
                 panelH,
@@ -6612,14 +6993,14 @@ export class GameController extends Component {
             );
 
             if (hasDrops) {
-                this.createDroppedMaterialCards('WinEndlessDropCards', panel, drops, 138);
+                this.createDroppedMaterialCards('WinEndlessDropCards', panel, drops, 162);
             }
 
             const dropText = hasDrops
                 ? `\n掉落材料：${drops.map((d) => `${d.name}×${d.quantity}`).join('、')}`
                 : '';
             const descBox = createUINode('WinEndlessDescBox', panel, 496, hasDrops ? 142 : 122);
-            descBox.setPosition(0, hasDrops ? 12 : 102);
+            descBox.setPosition(0, hasDrops ? -6 : 102);
             drawRoundRect(descBox, 496, hasDrops ? 142 : 122, 16, '#071024E0', '#334155', 1.6);
 
             const descLb = createLabel(
@@ -6637,9 +7018,9 @@ export class GameController extends Component {
             );
             descLb.lineHeight = 29;
 
-            const nextBtnY = hasDrops ? -102 : -14;
-            const actionRowY = hasDrops ? -184 : -98;
-            const clubY = hasDrops ? -248 : -168;
+            const nextBtnY = hasDrops ? -134 : -14;
+            const actionRowY = hasDrops ? -214 : -98;
+            const clubY = hasDrops ? -276 : -168;
 
             createButton('NextWaveBtn', panel, '返回无尽裂隙', 392, 74, Colors.primary, Colors.textMain, 25, () => {
                 if (this.router.previous()?.page === 'endless') {
@@ -6684,7 +7065,7 @@ export class GameController extends Component {
             const guideActive = guide.kind !== 'none';
             const guideShift = guideActive ? 32 : 0;
 
-            const panelH = (hasDrops ? 688 : 516) + (guideActive ? 64 : 0);
+            const panelH = (hasDrops ? 708 : 536) + (guideActive ? 64 : 0);
             const panel = this.clearAndShowModal(
                 560,
                 panelH,
@@ -6708,9 +7089,9 @@ export class GameController extends Component {
                     34
                 ).node.setPosition(0, 12 - guideShift);
 
-                const detailBox = createUINode('WinDetailBox', panel, 504, 90);
-                detailBox.setPosition(0, -48 - guideShift);
-                drawRoundRect(detailBox, 504, 90, 14, '#071024E0', '#334155', 1.4);
+                const detailBox = createUINode('WinDetailBox', panel, 504, 88);
+                detailBox.setPosition(0, -54 - guideShift);
+                drawRoundRect(detailBox, 504, 88, 14, '#071024E0', '#334155', 1.4);
                 const detailLb = createLabel(
                     'WinDetail',
                     detailBox,
@@ -6724,9 +7105,9 @@ export class GameController extends Component {
                 );
                 detailLb.lineHeight = 25;
             } else {
-                createLabel('WinStars', panel, starStr, 46, Colors.warning, true, 400, 56).node.setPosition(0, 158 + guideShift);
+                createLabel('WinStars', panel, starStr, 46, Colors.warning, true, 400, 56).node.setPosition(0, 150 + guideShift);
                 const detailBox = createUINode('WinDetailBox', panel, 496, 110);
-                detailBox.setPosition(0, 62 - guideShift);
+                detailBox.setPosition(0, 58 - guideShift);
                 drawRoundRect(detailBox, 496, 110, 16, '#071024E0', '#334155', 1.6);
                 const detailLb = createLabel(
                     'WinDetail',
@@ -6754,13 +7135,45 @@ export class GameController extends Component {
                 guideLbl.node.setPosition(16, 0);
             }
 
-            const nextBtnY = (hasDrops ? -144 : -42) - guideShift;
-            const actionRowY = (hasDrops ? -222 : -124) - guideShift;
-            const clubY = (hasDrops ? -288 : -190) - guideShift;
+            const nextBtnY = (hasDrops ? -152 : -46) - guideShift;
+            const actionRowY = (hasDrops ? -230 : -128) - guideShift;
+            const clubY = (hasDrops ? -296 : -194) - guideShift;
 
-            const hasNext = ses.levelOrWave < TOTAL_CAMPAIGN_LEVELS;
-            if (hasNext) {
-                const nextLv = ses.levelOrWave + 1;
+            const isNonMainlineJump = !gs.isLevelSequential(ses.levelOrWave);
+            const mainlineLv = gs.save.currentLevel;
+            const curScene = getSceneForLevel(ses.levelOrWave);
+            let nextLv = ses.levelOrWave + 1;
+            if (!isNonMainlineJump && ses.levelOrWave === mainlineLv) {
+                while (nextLv <= curScene.endLevel && nextLv < TOTAL_CAMPAIGN_LEVELS && gs.isLevelCleared(nextLv)) {
+                    nextLv += 1;
+                }
+            }
+            const hasNext = isNonMainlineJump ? true : ses.levelOrWave < TOTAL_CAMPAIGN_LEVELS;
+            if (isNonMainlineJump) {
+                this.scheduleStagePrewarm(() => prewarmCampaignStage(mainlineLv, gs.getLevelClearCount(mainlineLv)));
+                createButton('ReturnStarMapBtn', panel, '返回星域', 392, 74, Colors.primary, Colors.textMain, 26, () => {
+                    this.closeModal();
+                    this.navigateReplace({ page: 'starmap', focusSceneId: curScene.id });
+                }, '#FFD08A', 'btn_primary', 'planet').node.setPosition(0, nextBtnY);
+
+                createButton('WinMainlineBtn', panel, `主线第 ${mainlineLv} 关`, 210, 54, Colors.secondary, Colors.textMain, 18, () => {
+                    this.startCampaignLevel(mainlineLv);
+                }, Colors.cardBorder, 'btn_secondary', 'play').node.setPosition(-116, actionRowY);
+                createButton('WinHomeBtn', panel, '返回首页', 210, 54, Colors.slotEmpty, Colors.textMain, 18, () => {
+                    this.showHome();
+                }, Colors.cardBorder, 'btn_disabled', 'home').node.setPosition(116, actionRowY);
+
+                if (Platform.caps.share) {
+                    this.createUnderlinedLinkButton('WinShareLink', panel, '分享战绩', 120, 40, () => {
+                        this.onShareClick('win');
+                    }).setPosition(-116, clubY);
+                }
+                if (Platform.caps.communityPost) {
+                    this.createUnderlinedLinkButton('WinGameClubBtn', panel, Platform.caps.communityPostLabel, 200, 40, () => {
+                        this.onGameClubClick('win');
+                    }).setPosition(Platform.caps.share ? 116 : 0, clubY);
+                }
+            } else if (hasNext) {
                 this.scheduleStagePrewarm(() => prewarmCampaignStage(nextLv, gs.getLevelClearCount(nextLv)));
                 if (guideActive && guide.nextSceneId) {
                     // 全通引导：主按钮「前往星域」，续打路径下沉次按钮行
@@ -7149,22 +7562,33 @@ export class GameController extends Component {
         ).node.setPosition(0, -14);
 
         const restartCost = this.session
-            ? this.getStageStaminaCost(this.session.mode, this.session.levelOrWave, Boolean(this.session.isTutorial))
+            ? this.getStageStaminaCost(
+                  this.session.mode,
+                  this.session.levelOrWave,
+                  Boolean(this.session.isTutorial),
+                  this.session.endlessNodeConfig?.tier
+              )
             : 0;
-        const restartBtnText = restartCost > 0 ? `重开本关(-${restartCost}能量)` : '重开本关';
-        const restartBtnFont = restartCost > 0 ? 15 : 19;
-        const onRestartClick = (): void => {
+        const isEventMode = this.session?.mode === 'event';
+        const restartBtnText = isEventMode
+            ? '再次出击'
+            : restartCost > 0
+                ? `重开本关(-${restartCost}能量)`
+                : '重开本关';
+        const restartBtnFont = !isEventMode && restartCost > 0 ? 15 : 19;
+        const execRestart = (): void => {
             if (!this.session) return;
             const mode = this.session.mode;
             const lv = this.session.levelOrWave;
-            if (restartCost > 0 && GameState.instance.getLiveStamina() < restartCost) {
-                this.showStaminaRefillModal();
-                return;
-            }
+            const evCfg = this.session.spaceEvent || GameState.instance.getSpaceEvent();
+            const endlessCfg = this.session.endlessNodeConfig;
             const settle = this.settleBattleExitIfNeeded('failed');
-            if (mode === 'endless') {
-                if (this.session.endlessNodeConfig) {
-                    this.startEndlessNode(this.session.endlessNodeConfig);
+            if (mode === 'event') {
+                if (evCfg) this.startSpaceEventBattle(evCfg);
+                else this.navigateHome();
+            } else if (mode === 'endless') {
+                if (endlessCfg) {
+                    this.startEndlessNode(endlessCfg);
                 } else {
                     this.startEndlessWave(lv);
                 }
@@ -7172,6 +7596,17 @@ export class GameController extends Component {
                 this.startCampaignLevel(lv);
             }
             void settle;
+        };
+        const onRestartClick = (): void => {
+            if (!this.session) return;
+            if (restartCost > 0 && GameState.instance.getLiveStamina() < restartCost) {
+                this.showStaminaRefillModal({
+                    requiredStamina: restartCost,
+                    onReady: execRestart,
+                });
+                return;
+            }
+            execRestart();
         };
 
         // 返回首页：立即切页，失败结算后台串行（复用 settleGate 顺序闸门，不阻塞交互）
@@ -7206,6 +7641,18 @@ export class GameController extends Component {
     // 4. 通用弹窗与绘制辅助
     // =========================================================================
 
+    private static readonly MODAL_MIN_HEIGHT = 420;
+    private static readonly MODAL_MAX_HEIGHT = 860;
+
+    private clampModalHeight(rawHeight: number): number {
+        const screenMax = Math.max(
+            GameController.MODAL_MIN_HEIGHT,
+            Math.floor(this.fullHeight - Math.max(120, this.safeTop + this.safeBottom + 88))
+        );
+        const maxH = Math.min(GameController.MODAL_MAX_HEIGHT, screenMax);
+        return Math.max(GameController.MODAL_MIN_HEIGHT, Math.min(maxH, Math.round(rawHeight)));
+    }
+
     private clearAndShowModal(
         width: number,
         height: number,
@@ -7214,6 +7661,7 @@ export class GameController extends Component {
         onClose?: () => void,
         options?: { closeOnMaskTap?: boolean }
     ): Node {
+        const panelH = this.clampModalHeight(height);
         Platform.auth.unmountProfileAuthTrigger();
         this.activeWinPanel = null;
         if (this.activeModalPanel?.isValid) Tween.stopAllByTarget(this.activeModalPanel);
@@ -7237,9 +7685,9 @@ export class GameController extends Component {
         });
         this.activeModalMask = mask;
 
-        const panel = createUINode('ModalPanel', this.modalLayer, width, height);
-        UIKit.attachSkin(panel, 'panel_modal', width, height, (fb) => {
-            drawRoundRect(fb, width, height, 30, Colors.card, borderHex, 3);
+        const panel = createUINode('ModalPanel', this.modalLayer, width, panelH);
+        UIKit.attachSkin(panel, 'panel_modal', width, panelH, (fb) => {
+            drawRoundRect(fb, width, panelH, 30, Colors.card, borderHex, 3);
         });
         panel.on(Input.EventType.TOUCH_START, (e: any) => {
             if (e && typeof e.propagationStopped === 'boolean') e.propagationStopped = true;
@@ -7248,7 +7696,7 @@ export class GameController extends Component {
         // 统一顶部标题装饰带与发光分割线
         const headerBandW = Math.max(200, width - 52);
         const headerBand = createUINode('ModalHeaderBand', panel, headerBandW, 56);
-        headerBand.setPosition(0, height / 2 - 48);
+        headerBand.setPosition(0, panelH / 2 - 48);
         const hbg = headerBand.addComponent(Graphics);
         hbg.fillColor = new Color(16, 36, 76, 175);
         hbg.roundRect(-headerBandW / 2, -26, headerBandW, 52, 14);
@@ -7280,7 +7728,7 @@ export class GameController extends Component {
         titleLbl.shadowColor = new Color(4, 10, 26, 240);
         titleLbl.shadowOffset = new Vec2(0, -2);
         titleLbl.shadowBlur = 4;
-        titleLbl.node.setPosition(0, height / 2 - 48);
+        titleLbl.node.setPosition(0, panelH / 2 - 48);
 
         createIconButton(
             'ModalClose',
@@ -7300,7 +7748,7 @@ export class GameController extends Component {
             },
             Colors.secondary,
             'home_btn_round'
-        ).node.setPosition(width / 2 - 44, height / 2 - 46);
+        ).node.setPosition(width / 2 - 44, panelH / 2 - 46);
 
         // 全局统一 Q 弹跳动弹出动效（总时长 0.30s）
         const panelOp = panel.addComponent(UIOpacity);
@@ -7379,7 +7827,7 @@ export class GameController extends Component {
         const rowGap = 8;
         const costListH = costRows.length * (rowH + rowGap);
         const seizedH = hasSeized ? 76 : 0;
-        const panelH = Math.min(760, Math.max(460, 390 + seizedH + costListH));
+        const panelH = this.clampModalHeight(Math.max(480, 418 + seizedH + costListH));
         const panel = this.clearAndShowModal(panelW, panelH, ev.title, accentHex, undefined, { closeOnMaskTap: true });
 
         const remTxt = ServerClock.formatCountdown(ev.remainingSeconds);
@@ -7391,13 +7839,13 @@ export class GameController extends Component {
             isShield ? '#FEF08A' : '#FFE4E6',
             false,
             panelW - 60,
-            66,
+            68,
             true
         );
         descLbl.lineHeight = 26;
-        descLbl.node.setPosition(0, panelH / 2 - 114);
+        descLbl.node.setPosition(0, panelH / 2 - 124);
 
-        let yCursor = panelH / 2 - 168;
+        let yCursor = panelH / 2 - 176;
 
         if (hasSeized) {
             const box = createUINode('EventSeizedBox', panel, panelW - 52, 62);
@@ -7419,7 +7867,7 @@ export class GameController extends Component {
         const snapshot = this.buildSpaceEventSnapshot();
         let allMet = true;
         if (costRows.length > 0) {
-            const ct = createLabel('EventCostTitle', panel, '修复所需（不消耗能量）', 18, '#7DD3FC', true, panelW - 56, 26);
+            const ct = createLabel('EventCostTitle', panel, '通关后扣除（0 能量 · 失败不扣）', 18, '#7DD3FC', true, panelW - 56, 26);
             ct.horizontalAlign = Label.HorizontalAlign.LEFT;
             ct.node.setPosition(0, yCursor - 12);
             yCursor -= 32;
@@ -7478,10 +7926,10 @@ export class GameController extends Component {
         const ctaLabel = isShield
             ? '领取护盾捷报'
             : ev.type === 'meteor_storm'
-                ? '立即抢修'
+                ? '出击抢修（0 能量）'
                 : ev.type === 'alien_blockade'
-                    ? '启动破障'
-                    : '拦截追回';
+                    ? '出击破障（0 能量）'
+                    : '出击拦截（0 能量）';
 
         createButton(
             'EventResolveBtn',
@@ -7495,6 +7943,11 @@ export class GameController extends Component {
             () => {
                 if (!allMet && !isShield) {
                     this.showToast('请先按上方路径补齐修复所需的晶核或材料');
+                    return;
+                }
+                if (!isShield) {
+                    this.closeModal();
+                    this.startSpaceEventBattle(ev);
                     return;
                 }
                 void ApiClient.resolveSpaceEvent(ev.id)
@@ -7519,7 +7972,7 @@ export class GameController extends Component {
             allMet || isShield ? '#FEF08A' : Colors.cardBorder,
             allMet || isShield ? 'btn_primary' : 'btn_disabled',
             allMet || isShield ? 'play' : undefined
-        ).node.setPosition(0, -panelH / 2 + 58);
+        ).node.setPosition(0, -panelH / 2 + 66);
     }
 
     private createMilestoneRedDot(parent: Node, x: number, y: number): Node {
@@ -7683,8 +8136,8 @@ export class GameController extends Component {
         const shield = gs.getBaseShield();
         const pct = Math.max(0, Math.min(100, Math.round((shield.charge / Math.max(1, shield.maxCharge)) * 100)));
         const commonMats = getCommonMaterials();
-        const panel = this.clearAndShowModal(560, 490, '基地防御护盾充能', '#38BDF8', undefined, { closeOnMaskTap: true });
-        createLabel(
+        const panel = this.clearAndShowModal(560, 500, '基地防御护盾充能', '#38BDF8', undefined, { closeOnMaskTap: true });
+        const shieldDescLbl = createLabel(
             'ShieldModalDesc',
             panel,
             `当前护盾：${pct}% / 100%（投入 1 个任意普通材料 +${shield.chargePerCommon}%）\n满 100% 时自动拦截下次深空危机并转为福利捷报！`,
@@ -7692,16 +8145,18 @@ export class GameController extends Component {
             '#BAE6FD',
             false,
             500,
-            56,
+            66,
             true
-        ).node.setPosition(0, 152);
+        );
+        shieldDescLbl.lineHeight = 28;
+        shieldDescLbl.node.setPosition(0, 123);
 
-        let ry = 74;
+        let ry = 42;
         for (const m of commonMats) {
             const qty = gs.getMaterialCount(m.id);
-            const row = createUINode(`ShieldRow_${m.id}`, panel, 500, 62);
+            const row = createUINode(`ShieldRow_${m.id}`, panel, 500, 64);
             row.setPosition(0, ry);
-            drawRoundRect(row, 500, 62, 12, '#0F1E42F2', qty > 0 ? '#38BDF8' : '#334155', 1.4);
+            drawRoundRect(row, 500, 64, 12, '#0F1E42F2', qty > 0 ? '#38BDF8' : '#334155', 1.4);
             createMaterialIconNode(`ShIcon_${m.id}`, row, m.id, 42, { quality: m.quality, frameRadius: 8 }).setPosition(-212, 0);
             const nl = createLabel('ShName', row, `${m.name}（持有 ${qty}）`, 18, qty > 0 ? Colors.textMain : '#64748B', true, 260, 28);
             nl.horizontalAlign = Label.HorizontalAlign.LEFT;
@@ -7738,9 +8193,10 @@ export class GameController extends Component {
                             this.showToast(err instanceof ApiError ? err.message : '充能失败');
                         });
                 },
-                qty > 0 && shield.charge < shield.maxCharge ? '#7DD3FC' : Colors.cardBorder
+                qty > 0 && shield.charge < shield.maxCharge ? '#7DD3FC' : Colors.cardBorder,
+                qty > 0 && shield.charge < shield.maxCharge ? 'btn_secondary' : 'btn_disabled'
             ).node.setPosition(172, 0);
-            ry -= 72;
+            ry -= 76;
         }
     }
 
@@ -7880,11 +8336,15 @@ export class GameController extends Component {
         const panelW = 580;
         const rowW = 520;
         const rowH = 74;
-        const gap = 10;
-        const panelH = 198 + shown.length * rowH + Math.max(0, shown.length - 1) * gap;
+        const gap = 12;
+        const cardsH = shown.length * rowH + Math.max(0, shown.length - 1) * gap;
+        const panelH = this.clampModalHeight(218 + cardsH);
         const panel = this.clearAndShowModal(panelW, panelH, '星河领航简报', '#38BDF8', undefined, { closeOnMaskTap: true });
 
-        let ry = panelH / 2 - 102 - rowH / 2;
+        const bodyTop = panelH / 2 - 98;
+        const bodyBottom = -panelH / 2 + 114;
+        const startTop = (bodyTop + bodyBottom) / 2 + cardsH / 2;
+        let ry = Math.min(bodyTop, startTop) - rowH / 2;
         for (const it of shown) {
             const card = createUINode(`Brief_${it.key}`, panel, rowW, rowH);
             card.setPosition(0, ry);
@@ -7935,7 +8395,7 @@ export class GameController extends Component {
             '#38BDF8',
             'btn_secondary',
             'play'
-        ).node.setPosition(0, -panelH / 2 + 48);
+        ).node.setPosition(0, -panelH / 2 + 66);
         return true;
     }
 
@@ -8075,25 +8535,30 @@ export class GameController extends Component {
             const restartCost = this.getStageStaminaCost(
                 this.session.mode,
                 this.session.levelOrWave,
-                Boolean(this.session.isTutorial)
+                Boolean(this.session.isTutorial),
+                this.session.endlessNodeConfig?.tier
             );
-            const restartLabel = restartCost > 0
-                ? `重开本关(-${restartCost}能量)`
-                : '重开本关';
-            const restartFont = restartCost > 0 ? 15 : 19;
+            const isEventMode = this.session.mode === 'event';
+            const restartLabel = isEventMode
+                ? '再次出击'
+                : restartCost > 0
+                    ? `重开本关(-${restartCost}能量)`
+                    : '重开本关';
+            const restartFont = !isEventMode && restartCost > 0 ? 15 : 19;
 
-            const onRestart = () => {
+            const execSettingsRestart = () => {
                 if (!this.session) return;
                 const mode = this.session.mode;
                 const lv = this.session.levelOrWave;
-                if (restartCost > 0 && GameState.instance.getLiveStamina() < restartCost) {
-                    this.showStaminaRefillModal();
-                    return;
-                }
+                const evCfg = this.session.spaceEvent || GameState.instance.getSpaceEvent();
+                const endlessCfg = this.session.endlessNodeConfig;
                 const settle = this.settleBattleExitIfNeeded('abandoned');
-                if (mode === 'endless') {
-                    if (this.session.endlessNodeConfig) {
-                        this.startEndlessNode(this.session.endlessNodeConfig);
+                if (mode === 'event') {
+                    if (evCfg) this.startSpaceEventBattle(evCfg);
+                    else this.navigateHome();
+                } else if (mode === 'endless') {
+                    if (endlessCfg) {
+                        this.startEndlessNode(endlessCfg);
                     } else {
                         this.startEndlessWave(lv);
                     }
@@ -8101,6 +8566,17 @@ export class GameController extends Component {
                     this.startCampaignLevel(lv);
                 }
                 void settle;
+            };
+            const onRestart = () => {
+                if (!this.session) return;
+                if (restartCost > 0 && GameState.instance.getLiveStamina() < restartCost) {
+                    this.showStaminaRefillModal({
+                        requiredStamina: restartCost,
+                        onReady: execSettingsRestart,
+                    });
+                    return;
+                }
+                execSettingsRestart();
             };
 
             if (showQuickHome) {
@@ -8626,12 +9102,11 @@ export class GameController extends Component {
         const g = this.starMapEnterFxGfx;
         if (!g || !g.isValid) return;
         g.clear();
-        if (!this.starMapSelectedUnlocked) return;
 
-        // 2.9s 周期斜向流光扫过（纯 TS 凸六边形裁剪，兼容微信小游戏/鸿蒙）
+        // 2.9s 周期斜向流光扫过（适配新圆润胶囊按钮尺寸）
         const hw = 98;
-        const hh = 38;
-        const chamfer = 22;
+        const hh = 32;
+        const chamfer = 26;
         const cycle = t % 2.9;
         if (cycle < 0.68) {
             const u = cycle / 0.68;
@@ -8724,7 +9199,8 @@ export class GameController extends Component {
                         req.boosterId,
                         req.endlessStage,
                         req.expectedCost,
-                        req.expectedSeedOffset
+                        req.expectedSeedOffset,
+                        req.spaceEvent
                     );
                     this.playLoadingFadingOut = true;
                 } else if (this.pendingStageGen.elapsed >= 8.0) {
@@ -8885,8 +9361,10 @@ export class GameController extends Component {
             this.drawStarMapRouteFx(t);
 
             const focusRange = Math.max(240, this.starMapViewH * 0.48);
-            const fadeStart = this.starMapViewH * 0.40;
-            const fadeEnd = this.starMapViewH * 0.54;
+            const bottomFadeStart = this.starMapViewH * 0.38;
+            const bottomFadeEnd = this.starMapViewH * 0.52;
+            const topFadeStart = this.starMapViewH * 0.52;
+            const topFadeEnd = this.starMapViewH * 0.68;
             for (const cfg of STAR_MAP_NODES) {
                 const ref = this.starMapNodeRefs[cfg.sceneId];
                 if (!ref) continue;
@@ -8897,7 +9375,7 @@ export class GameController extends Component {
                     );
                 }
 
-                // 对称景深焦点缩放 + 分层铭牌缩放 + 上下边缘柔Fade
+                // 对称景深焦点缩放 + 分层铭牌缩放 + 仅底部面板侧柔Fade（顶部星域从屏幕顶端完整显现）
                 const vy = contentY + ref.holderBaseY;
                 const normDist = Math.min(1, Math.abs(vy - this.starMapFocusVy) / focusRange);
                 const smoothDist = normDist * normDist * (3 - 2 * normDist);
@@ -8905,11 +9383,16 @@ export class GameController extends Component {
 
                 const planetDepthScale = 0.76 + 0.39 * focusWeight; // 0.76x 远景 → 1.15x 焦点
                 const badgeDepthScale = 0.88 + 0.16 * focusWeight;  // 0.88x 远景 → 1.04x 焦点
-                const depthAlpha = 0.62 + 0.38 * focusWeight;
-                const absVy = Math.abs(vy);
-                const edgeFade = absVy <= fadeStart
-                    ? 1
-                    : Math.max(0, 1 - (absVy - fadeStart) / Math.max(1, fadeEnd - fadeStart));
+                const depthAlpha = 0.72 + 0.28 * focusWeight;
+                let edgeFade = 1;
+                if (vy < 0) {
+                    const down = -vy;
+                    edgeFade = down <= bottomFadeStart
+                        ? 1
+                        : Math.max(0, 1 - (down - bottomFadeStart) / Math.max(1, bottomFadeEnd - bottomFadeStart));
+                } else if (vy > topFadeStart) {
+                    edgeFade = Math.max(0, 1 - (vy - topFadeStart) / Math.max(1, topFadeEnd - topFadeStart));
+                }
                 if (ref.holderOpacity && ref.holderOpacity.isValid) {
                     ref.holderOpacity.opacity = Math.round(255 * depthAlpha * edgeFade);
                 }
@@ -8956,11 +9439,32 @@ export class GameController extends Component {
                 this.starMapThumbBoxNode.setPosition(this.starMapThumbBoxNode.position.x, Math.sin(t * 2.1) * 2.4);
             }
 
-            if (this.starMapSelectedUnlocked && this.starMapEnterGlowNode && this.starMapEnterGlowNode.isValid && this.starMapEnterGlowOpacity) {
+            if (this.starMapEnterGlowNode && this.starMapEnterGlowNode.isValid && this.starMapEnterGlowOpacity) {
                 const gp = (Math.sin(t * 3.0) + 1) * 0.5;
                 const gs = 1 + gp * 0.04;
                 this.starMapEnterGlowNode.setScale(gs, gs, 1);
                 this.starMapEnterGlowOpacity.opacity = Math.round(115 + gp * 115);
+            }
+            if (this.starMapEnterAdBadgeNode && this.starMapEnterAdBadgeNode.isValid && this.starMapEnterAdBadgeNode.active) {
+                const bs = 1 + 0.06 * Math.sin(t * 4.2);
+                this.starMapEnterAdBadgeNode.setScale(bs, bs, 1);
+            }
+            if (this.starMapEnterGuideTimer > 0 && this.starMapEnterGuideNode && this.starMapEnterGuideNode.isValid) {
+                this.starMapEnterGuideTimer = Math.max(0, this.starMapEnterGuideTimer - dt);
+                const bob = Math.abs(Math.sin(t * 7.2)) * 9;
+                this.starMapEnterGuideNode.setPosition(
+                    this.starMapEnterGuideNode.position.x,
+                    this.starMapEnterGuideBaseY + bob
+                );
+                if (this.starMapEnterGuideOpacity && this.starMapEnterGuideOpacity.isValid) {
+                    this.starMapEnterGuideOpacity.opacity =
+                        this.starMapEnterGuideTimer < 0.35
+                            ? Math.round((this.starMapEnterGuideTimer / 0.35) * 255)
+                            : 255;
+                }
+                if (this.starMapEnterGuideTimer <= 0) {
+                    this.starMapEnterGuideNode.active = false;
+                }
             }
             this.drawStarMapEnterFx(t);
             this.stepStarMapUnlockFxWait(dt);

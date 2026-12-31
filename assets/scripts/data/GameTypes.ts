@@ -9,7 +9,7 @@ export type SceneId =
     | 'lost_ruins'
     | 'event_horizon'
     | 'genesis_singularity';
-export type PlayMode = 'campaign' | 'endless';
+export type PlayMode = 'campaign' | 'endless' | 'event';
 export type PropType = 'shuffle' | 'extra_slot' | 'magnet';
 
 export interface SceneDefinition {

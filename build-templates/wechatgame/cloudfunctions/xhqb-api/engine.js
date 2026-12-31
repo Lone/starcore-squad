@@ -577,14 +577,22 @@ function isSceneUnlocked(doc, sceneId) {
   return getSceneClearedCount(doc, sc.unlockPrevSceneId) >= sc.unlockPrevCleared;
 }
 
+function areAllPriorLevelsInSceneCleared(doc, level) {
+  const sc = getSceneForLevel(level);
+  for (let lv = sc.startLevel; lv < level; lv++) {
+    if (((doc.levels[String(lv)] && doc.levels[String(lv)].bestStars) || 0) <= 0) return false;
+  }
+  return true;
+}
+
 function isLevelUnlocked(doc, level) {
   if (level < 1 || level > TOTAL_CAMPAIGN_LEVELS) return false;
   const sc = getSceneForLevel(level);
   if (!isSceneUnlocked(doc, sc.id)) return false;
   if (level === sc.startLevel) return true;
   const cur = doc.levels[String(level)];
-  const prev = doc.levels[String(level - 1)];
-  return Boolean(cur?.adUnlocked || (cur?.bestStars || 0) > 0 || (prev?.bestStars || 0) > 0);
+  if (Boolean(cur?.adUnlocked || (cur?.bestStars || 0) > 0)) return true;
+  return areAllPriorLevelsInSceneCleared(doc, level);
 }
 
 function getMatrixPassivesForDoc(doc) {
@@ -1240,9 +1248,9 @@ async function dispatch(action, rawPayload, ctx) {
     }
 
     if (action === 'battle/start') {
-      const mode = payload.mode === 'endless' ? 'endless' : 'campaign';
+      const mode = payload.mode === 'endless' ? 'endless' : payload.mode === 'event' ? 'event' : 'campaign';
       const levelOrWave = Number(payload.levelOrWave);
-      const boosterId = payload.boosterId === 'booster_overclock' ? 'booster_overclock' : null;
+      const boosterId = mode === 'event' ? null : payload.boosterId === 'booster_overclock' ? 'booster_overclock' : null;
       const requestId = String(payload.requestId || '');
       if (!Number.isInteger(levelOrWave) || levelOrWave < 0 || requestId.length < 4) {
         throw new AppError('VALIDATION_ERROR', 'Invalid battle/start payload');
@@ -1258,6 +1266,10 @@ async function dispatch(action, rawPayload, ctx) {
           mode: existing.mode,
           sceneId: existing.sceneId,
           levelOrWave: existing.levelOrWave,
+          endlessNodeId: existing.endlessNodeId || undefined,
+          eventId: existing.eventId || undefined,
+          eventType: existing.eventType || undefined,
+          eventTitle: existing.eventTitle || undefined,
           staminaCost: existing.staminaCost,
           boosterId: existing.boosterId || null,
           remainingStamina: doc.account.stamina,
@@ -1273,6 +1285,9 @@ async function dispatch(action, rawPayload, ctx) {
       let clearCount = 0;
       let endlessNodeId = null;
       let endlessSlotIndex = null;
+      let eventId = null;
+      let eventType = null;
+      let eventTitle = null;
 
       if (mode === 'campaign') {
         if (levelOrWave > TOTAL_CAMPAIGN_LEVELS) {
@@ -1300,6 +1315,25 @@ async function dispatch(action, rawPayload, ctx) {
                 ? 0
                 : LEVEL_STAMINA_COST;
         }
+      } else if (mode === 'event') {
+        const ev = syncSpaceEvent(doc, now, rng);
+        if (!ev || ev.shieldIntercepted || (payload.eventId && ev.id !== String(payload.eventId))) {
+          throw new AppError('EVENT_NOT_FOUND', 'Space event not found or expired');
+        }
+        const costCores = Math.max(0, Number(ev.repairCostCores || 0));
+        if (doc.account.cores < costCores) {
+          throw new AppError('INSUFFICIENT_CORES', 'Not enough cores to resolve event');
+        }
+        for (const mat of ev.repairCostMaterials || []) {
+          if (getInvQty(doc, mat.itemType, mat.itemId) < mat.quantity) {
+            throw new AppError('INSUFFICIENT_ITEM', `Insufficient ${mat.itemId}`);
+          }
+        }
+        staminaCost = 0;
+        sceneId = ev.targetSceneId || getSceneForLevel(doc.account.currentLevel || 1).id;
+        eventId = ev.id;
+        eventType = ev.type;
+        eventTitle = ev.title;
       } else {
         if (levelOrWave < 1) throw new AppError('INVALID_WAVE', 'Endless wave must be >= 1');
         if (getSceneClearedCount(doc, 'star_mine') < ENDLESS_UNLOCK_LEVEL) {
@@ -1349,6 +1383,9 @@ async function dispatch(action, rawPayload, ctx) {
         levelOrWave,
         endlessNodeId,
         endlessSlotIndex,
+        eventId,
+        eventType,
+        eventTitle,
         staminaCost,
         boosterId,
         status: 'playing',
@@ -1366,6 +1403,9 @@ async function dispatch(action, rawPayload, ctx) {
         sceneId,
         levelOrWave,
         endlessNodeId: endlessNodeId || undefined,
+        eventId: eventId || undefined,
+        eventType: eventType || undefined,
+        eventTitle: eventTitle || undefined,
         staminaCost,
         boosterId,
         remainingStamina: doc.account.stamina,
@@ -1495,8 +1535,16 @@ async function dispatch(action, rawPayload, ctx) {
         if (session.levelOrWave > doc.account.maxClearedLevel) {
           doc.account.maxClearedLevel = session.levelOrWave;
         }
-        if (session.levelOrWave >= doc.account.currentLevel) {
-          doc.account.currentLevel = Math.min(TOTAL_CAMPAIGN_LEVELS, Math.max(doc.account.currentLevel, session.levelOrWave + 1));
+        if (areAllPriorLevelsInSceneCleared(doc, session.levelOrWave)) {
+          let nextLv = Math.max(doc.account.currentLevel || 1, session.levelOrWave + 1);
+          while (
+            nextLv < TOTAL_CAMPAIGN_LEVELS &&
+            (doc.levels[String(nextLv)]?.bestStars || 0) > 0 &&
+            areAllPriorLevelsInSceneCleared(doc, nextLv)
+          ) {
+            nextLv += 1;
+          }
+          doc.account.currentLevel = Math.min(TOTAL_CAMPAIGN_LEVELS, nextLv);
         }
 
         // 1) 普通材料通用底池（所有主线关共享全局保底 0:pool_common；命中后按星域偏向抽取 1 种）
@@ -1556,6 +1604,77 @@ async function dispatch(action, rawPayload, ctx) {
           }
         }
         claimableMissions.push(...advanceMissions(doc, { type: 'clear_level', amount: 1 }, now));
+      } else if (session.mode === 'event') {
+        const ev = syncSpaceEvent(doc, now, rng);
+        if (!ev || ev.id !== session.eventId) {
+          await touchSave();
+          return {
+            result: 'won',
+            eventExpired: true,
+            coresAwarded: 0,
+            firstClearBonus: 0,
+            performanceBonus: 0,
+            materialsDropped: [],
+            pityUpdates: [],
+            claimableMissions: [],
+          };
+        }
+        const costCores = Math.max(0, Number(ev.repairCostCores || 0));
+        if (doc.account.cores < costCores) {
+          throw new AppError('INSUFFICIENT_CORES', 'Not enough cores to resolve event');
+        }
+        for (const mat of ev.repairCostMaterials || []) {
+          if (getInvQty(doc, mat.itemType, mat.itemId) < mat.quantity) {
+            throw new AppError('INSUFFICIENT_ITEM', `Insufficient ${mat.itemId}`);
+          }
+        }
+        doc.account.cores -= costCores;
+        for (const mat of ev.repairCostMaterials || []) {
+          addInvQty(doc, mat.itemType, mat.itemId, -mat.quantity);
+        }
+        const restoredMaterials = [];
+        for (const sm of ev.seizedMaterials || []) {
+          addInvQty(doc, sm.itemType, sm.itemId, sm.quantity);
+          restoredMaterials.push({ ...sm });
+        }
+        const evCoresAwarded = Math.max(0, Number(ev.rewardPreview?.cores || 0));
+        if (evCoresAwarded > 0) {
+          doc.account.cores += evCoresAwarded;
+          claimableMissions.push(...advanceMissions(doc, { type: 'earn_cores', amount: evCoresAwarded }, now));
+        }
+        const uncommonMats = MATERIALS.filter((m) => m.enabled && !m.sourceEndless && m.quality === 'uncommon');
+        const rareMats = MATERIALS.filter((m) => m.enabled && !m.sourceEndless && m.quality === 'rare');
+        const rewardPool =
+          ev.type === 'alien_blockade' && rng() < 0.45 && rareMats.length > 0
+            ? rareMats
+            : uncommonMats;
+        if (rewardPool.length > 0) {
+          const pick = rewardPool[Math.floor(rng() * rewardPool.length) % rewardPool.length];
+          addInvQty(doc, 'material', pick.id, 1);
+          materialsDropped.push({ materialId: pick.id, name: pick.name, quantity: 1 });
+          claimableMissions.push(...advanceMissions(doc, { type: 'collect_material', amount: 1, materialId: pick.id }, now));
+        }
+        doc.spaceEvent = null;
+        await touchSave();
+        return {
+          result: 'won',
+          coresAwarded: evCoresAwarded,
+          firstClearBonus: 0,
+          performanceBonus: 0,
+          materialsDropped,
+          pityUpdates: [],
+          claimableMissions: Array.from(new Set(claimableMissions)),
+          eventResolution: {
+            resolved: true,
+            eventType: ev.type,
+            eventTitle: ev.title,
+            coresSpent: costCores,
+            materialsSpent: (ev.repairCostMaterials || []).map((m) => ({ ...m })),
+            coresAwarded: evCoresAwarded,
+            restoredMaterials,
+            rewardMaterials: materialsDropped.slice(),
+          },
+        };
       } else {
         const group = ensureEndlessGroup(doc, now, rng);
         const stage = session.endlessNodeId

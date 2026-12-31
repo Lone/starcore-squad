@@ -638,3 +638,110 @@ describe('RuntimeConfig online/standalone switching', () => {
         assert.equal(rankSyncCalls, 0);
     });
 });
+
+describe('Ad-unlock sequential mainline & Event battle flow', () => {
+    it('does not chain-unlock next level or skip currentLevel when clearing an ad-unlocked jump level', async () => {
+        const store = new LocalSaveStore();
+        store.clear();
+        const nowMs = Date.parse('2026-12-31T01:00:00.000Z');
+        const engine = new LocalGameEngine({
+            store,
+            nowFn: () => new Date(nowMs),
+            rngFn: () => 0.5,
+        });
+        await engine.dispatch('player/state');
+        const doc = engine.doc;
+        doc.account.stamina = 100;
+        // 仅通关第 1 关，正常主线应停在第 2 关
+        doc.levels['1'] = { bestStars: 3, clearCount: 1, firstClearedAt: new Date(nowMs).toISOString(), adUnlocked: false };
+        doc.account.currentLevel = 2;
+        doc.account.maxClearedLevel = 1;
+
+        // 广告解锁第 12 关并通关
+        const ul = await engine.dispatch('ad/reward', { adScene: 'unlock_level', targetLevel: 12, requestId: 'ad_jmp_12' });
+        assert.equal(ul.ok, true);
+        const s12 = await engine.dispatch('battle/start', { mode: 'campaign', levelOrWave: 12, requestId: 'bs_jmp_12' });
+        assert.equal(s12.ok, true);
+        const f12 = await engine.dispatch('battle/finish', { sessionId: s12.data.sessionId, result: 'won', stars: 3 });
+        assert.equal(f12.ok, true);
+
+        const stAfterJump = await engine.dispatch('player/state');
+        assert.equal(stAfterJump.data.state.account.currentLevel, 2, 'currentLevel must remain on normal mainline');
+        // 第 13 关不得被跳关顺带解锁
+        const s13Locked = await engine.dispatch('battle/start', { mode: 'campaign', levelOrWave: 13, requestId: 'bs_jmp_13' });
+        assert.equal(s13Locked.ok, false);
+        assert.equal(s13Locked.code, 'LEVEL_LOCKED');
+
+        // 补通 2~10 后仍锁 13；再通第 11 关时自动跳过已通的 12，主线推进至 13 并解锁 13
+        for (let lv = 2; lv <= 10; lv++) {
+            doc.levels[String(lv)] = { bestStars: 3, clearCount: 1, firstClearedAt: new Date(nowMs).toISOString(), adUnlocked: false };
+        }
+        doc.account.currentLevel = 11;
+        const s11 = await engine.dispatch('battle/start', { mode: 'campaign', levelOrWave: 11, requestId: 'bs_seq_11' });
+        assert.equal(s11.ok, true);
+        await engine.dispatch('battle/finish', { sessionId: s11.data.sessionId, result: 'won', stars: 3 });
+        const stAfterSeq = await engine.dispatch('player/state');
+        assert.equal(stAfterSeq.data.state.account.currentLevel, 13);
+        const s13Unlocked = await engine.dispatch('battle/start', { mode: 'campaign', levelOrWave: 13, requestId: 'bs_seq_13' });
+        assert.equal(s13Unlocked.ok, true);
+    });
+
+    it('runs space event battle with 0 stamina, deducts only on win, and resolves crisis atomically', async () => {
+        const store = new LocalSaveStore();
+        store.clear();
+        const nowMs = Date.parse('2026-12-31T01:00:00.000Z');
+        const engine = new LocalGameEngine({
+            store,
+            nowFn: () => new Date(nowMs),
+            rngFn: () => 0.1,
+        });
+        await engine.dispatch('player/state');
+        const doc = engine.doc;
+        doc.account.stamina = 0;
+        doc.account.cores = 500;
+        doc.inventory['material:mat_energy_common'] = 5;
+        doc.spaceEvent = {
+            id: 'ev_battle_1',
+            type: 'pirate_raid',
+            status: 'active',
+            dayKey: '2026-12-31',
+            title: '星际海盗劫掠',
+            description: 'test',
+            effectText: 'test',
+            createdAt: new Date(nowMs).toISOString(),
+            expiresAt: new Date(nowMs + 24 * 3600 * 1000).toISOString(),
+            seizedMaterials: [{ itemType: 'material', itemId: 'mat_mech_common', quantity: 2 }],
+            repairCostCores: 120,
+            repairCostMaterials: [{ itemType: 'material', itemId: 'mat_energy_common', quantity: 1 }],
+            rewardPreview: { cores: 0, rewardText: '全额追回被劫材料 + 随机精良材料 ×1' },
+            shieldIntercepted: false,
+        };
+
+        // 0 能量也可进入，且进局不预扣晶核/材料
+        const evStart1 = await engine.dispatch('battle/start', { mode: 'event', levelOrWave: 0, eventId: 'ev_battle_1', requestId: 'ev_b1' });
+        assert.equal(evStart1.ok, true);
+        assert.equal(evStart1.data.staminaCost, 0);
+        assert.equal(doc.account.cores, 500);
+        assert.equal(doc.inventory['material:mat_energy_common'], 5);
+
+        // 失败不扣物资、事件仍存在
+        const evFail = await engine.dispatch('battle/finish', { sessionId: evStart1.data.sessionId, result: 'failed' });
+        assert.equal(evFail.ok, true);
+        assert.equal(doc.account.cores, 500);
+        assert.equal(doc.inventory['material:mat_energy_common'], 5);
+        assert.ok(doc.spaceEvent);
+
+        // 再次出击并通关：扣除 120 晶核 + 1 个能量材料，追回 2 个机械材料，发放 1 个奖励材料并解除危机
+        const evStart2 = await engine.dispatch('battle/start', { mode: 'event', levelOrWave: 0, eventId: 'ev_battle_1', requestId: 'ev_b2' });
+        assert.equal(evStart2.ok, true);
+        const evWin = await engine.dispatch('battle/finish', { sessionId: evStart2.data.sessionId, result: 'won', stars: 3 });
+        assert.equal(evWin.ok, true);
+        assert.equal(evWin.data.eventResolution.resolved, true);
+        assert.equal(evWin.data.eventResolution.coresSpent, 120);
+        assert.equal(doc.account.cores, 380);
+        assert.equal(doc.inventory['material:mat_energy_common'], 4);
+        assert.equal(doc.inventory['material:mat_mech_common'], 2);
+        assert.equal(evWin.data.eventResolution.rewardMaterials.length, 1);
+        assert.equal(doc.spaceEvent, null);
+    });
+});

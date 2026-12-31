@@ -13,7 +13,16 @@ import { GameState, ServerMissionState } from '../core/GameState';
 import { getItemDisplayName } from '../data/V2Config';
 import { ApiClient, ApiError } from '../net/ApiClient';
 import { Colors } from './Theme';
-import { attachCommonPageBackground, createButton, createGlobalPageHeader, createLabel, createUINode, drawRoundRect } from './UIHelper';
+import {
+    attachCommonPageBackground,
+    createBookmarkTabPanel,
+    createButton,
+    createGlobalPageHeader,
+    createLabel,
+    createUINode,
+    drawGlowProgressBar,
+    drawSoftGlassCard,
+} from './UIHelper';
 
 export type MissionSubTab = 'construction' | 'daily';
 
@@ -104,20 +113,26 @@ export class MissionPageView {
             dailyList.filter((m) => m.status === 'claimable').length + (bonus?.status === 'claimable' ? 1 : 0);
         const totalClaimable = conClaimable + dailyClaimable;
 
-        // 顶部通讯塔收益摘要条 + 一键领取按钮
+        // 顶部柔和磨砂胶囊通讯塔收益摘要条 + 一键领取按钮
         const commsLv = gs.getBuildingState('comms_tower')?.level ?? 0;
         const multMap = [1.0, 1.0, 1.1, 1.2, 1.3, 1.4];
         const mult = multMap[Math.min(5, Math.max(0, commsLv))];
         const sumY = this.capsuleBarY - 68;
         const sumBar = createUINode('MissionSummaryBar', this.root, 672, 54);
         sumBar.setPosition(0, sumY);
-        drawRoundRect(sumBar, 672, 54, 14, '#102045F2', '#FDE047', 1.6);
+        drawSoftGlassCard(sumBar, 672, 54, {
+            radius: 27,
+            fillHex: '#091533DC',
+            strokeHex: totalClaimable > 0 ? '#FDE04788' : '#38BDF855',
+            lineWidth: 1.5,
+            highlightAlpha: 30,
+        });
         const sumLbl = createLabel(
             'MissionSumTxt',
             sumBar,
             `待领：${totalClaimable} 项 · 通讯塔 Lv.${commsLv}（每日晶核 ×${mult.toFixed(1)}）`,
             18,
-            '#FEF08A',
+            totalClaimable > 0 ? '#FEF08A' : '#BAE6FD',
             true,
             totalClaimable > 0 ? 488 : 640,
             34
@@ -129,10 +144,10 @@ export class MissionPageView {
                 'MissionClaimAllBtn',
                 sumBar,
                 '一键领取',
-                138,
-                40,
-                Colors.warning,
-                '#1E1B18',
+                144,
+                44,
+                Colors.primary,
+                Colors.textMain,
                 18,
                 () => {
                     if (this.busy) return;
@@ -155,43 +170,35 @@ export class MissionPageView {
                         this.busy = false;
                     });
                 },
-                '#FEF08A'
-            ).node.setPosition(256, 0);
+                '#FFD08A',
+                'btn_primary'
+            ).node.setPosition(250, 0);
         }
 
-        // 页内 2 子标签
-        const tabY = sumY - 62;
-        const tabs: Array<{ key: MissionSubTab; label: string }> = [
-            { key: 'construction', label: conClaimable > 0 ? `建设委托 (${conClaimable})` : '建设委托' },
-            { key: 'daily', label: dailyClaimable > 0 ? `每日委托 (${dailyClaimable})` : '每日委托' },
-        ];
-        tabs.forEach((t, idx) => {
-            const active = this.activeTab === t.key;
-            createButton(
-                `MissionTab_${t.key}`,
-                this.root,
-                t.label,
-                326,
-                56,
-                active ? '#422006' : '#0F1C3D',
-                active ? '#FDE047' : Colors.textSub,
-                22,
-                () => {
-                    if (this.activeTab !== t.key) {
-                        this.activeTab = t.key;
-                        this.callbacks.onTabChange?.(t.key);
-                        this.rebuild();
-                    }
-                },
-                active ? '#FDE047' : Colors.cardBorder
-            ).node.setPosition((idx === 0 ? -1 : 1) * 173, tabY);
+        // 统一书签卡 + 无缝玻璃内容承接框
+        const tabPanel = createBookmarkTabPanel<MissionSubTab>('MissionBookmarkTabs', this.root, {
+            tabs: [
+                { key: 'construction', label: '建设委托', badgeCount: conClaimable },
+                { key: 'daily', label: '每日委托', badgeCount: dailyClaimable },
+            ],
+            activeKey: this.activeTab,
+            width: 684,
+            panelTopY: sumY - 38,
+            panelBottomY: -this.fullHeight / 2 + Math.max(20, this.safeBottom) + 10,
+            onSelect: (key) => {
+                if (this.activeTab !== key) {
+                    this.activeTab = key;
+                    this.callbacks.onTabChange?.(key);
+                    this.rebuild();
+                }
+            },
         });
 
-        // 列表区
-        const viewTop = tabY - 38;
-        const viewBottom = -this.fullHeight / 2 + Math.max(20, this.safeBottom) + 12;
-        const viewW = 684;
-        const viewH = Math.max(380, Math.floor(viewTop - viewBottom));
+        // 列表区（内嵌于书签内容承接框内）
+        const viewW = tabPanel.innerWidth;
+        const viewTop = tabPanel.contentTopY - 8;
+        const viewBottom = tabPanel.contentBottomY + 12;
+        const viewH = Math.max(360, Math.floor(viewTop - viewBottom));
         const viewCenterY = Math.round((viewTop + viewBottom) / 2);
 
         const scrollNode = createUINode('MissionScrollView', this.root, viewW, viewH);
@@ -229,7 +236,7 @@ export class MissionPageView {
             return;
         }
 
-        const cardW = 660;
+        const cardW = 648;
         const cardH = 178;
         let yCursor = -12;
         const trackedId = gs.serverState?.account.trackedMissionId;
@@ -241,15 +248,12 @@ export class MissionPageView {
             const bH = 148;
             const bCard = createUINode('DailyBonusChestCard', content, cardW, bH);
             bCard.setPosition(0, yCursor - bH / 2);
-            drawRoundRect(
-                bCard,
-                cardW,
-                bH,
-                18,
-                bClaimed ? '#0F172AE8' : bClaimable ? '#3B1D06F4' : '#16274FF4',
-                bClaimable ? '#FDE047' : bClaimed ? '#334155' : '#38BDF8',
-                bClaimable ? 2.6 : 1.8
-            );
+            drawSoftGlassCard(bCard, cardW, bH, {
+                radius: 20,
+                fillHex: bClaimed ? '#0B152ECC' : bClaimable ? '#1E2A58F0' : '#0E1D42E6',
+                strokeHex: bClaimable ? '#FDE047AA' : bClaimed ? '#47556955' : '#38BDF86E',
+                lineWidth: bClaimable ? 2.2 : 1.6,
+            });
 
             const bTitle = createLabel(
                 'DailyBonusTitle',
@@ -258,26 +262,16 @@ export class MissionPageView {
                 22,
                 bClaimable ? '#FEF08A' : bClaimed ? '#64748B' : '#7DD3FC',
                 true,
-                444,
+                436,
                 32
             );
             bTitle.horizontalAlign = Label.HorizontalAlign.LEFT;
-            bTitle.node.setPosition(-92, 42);
+            bTitle.node.setPosition(-90, 42);
 
-            const bBarW = 300;
-            const bBarH = 16;
             const bRatio = Math.max(0, Math.min(1, bonus.completed / Math.max(1, bonus.total)));
-            const bBar = createUINode('DailyBonusBar', bCard, bBarW, bBarH);
-            bBar.setPosition(-162, 2);
-            const bG = bBar.addComponent(Graphics);
-            bG.fillColor = new Color(15, 23, 42, 240);
-            bG.roundRect(-bBarW / 2, -bBarH / 2, bBarW, bBarH, 8);
-            bG.fill();
-            if (bRatio > 0.01) {
-                bG.fillColor = new Color().fromHEX(bClaimable || bClaimed ? '#FACC15' : '#38BDF8');
-                bG.roundRect(-bBarW / 2, -bBarH / 2, Math.max(12, bBarW * bRatio), bBarH, 8);
-                bG.fill();
-            }
+            drawGlowProgressBar(bCard, 'DailyBonusBar', 300, 16, bRatio, {
+                fillHex: bClaimable || bClaimed ? '#FACC15' : '#38BDF8',
+            }).setPosition(-158, 2);
 
             const bRewards: string[] = [`${bonus.rewardCores} 晶核`];
             for (const ri of bonus.rewardItems || []) {
@@ -290,22 +284,22 @@ export class MissionPageView {
                 15,
                 bClaimed ? '#475569' : '#FCD34D',
                 true,
-                446,
+                438,
                 40,
                 true
             );
             bRewLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
-            bRewLbl.node.setPosition(-90, -38);
+            bRewLbl.node.setPosition(-88, -38);
 
             if (bClaimable) {
                 createButton(
                     'ClaimDailyBonusBtn',
                     bCard,
                     '领取宝箱',
-                    148,
-                    60,
-                    Colors.warning,
-                    '#1E1B18',
+                    152,
+                    62,
+                    Colors.primary,
+                    Colors.textMain,
                     20,
                     () => {
                         if (this.busy) return;
@@ -327,13 +321,20 @@ export class MissionPageView {
                             this.busy = false;
                         });
                     },
-                    '#FEF08A'
-                ).node.setPosition(234, 0);
+                    '#FFD08A',
+                    'btn_primary'
+                ).node.setPosition(226, 0);
             } else {
-                const tag = createUINode('DailyBonusStatus', bCard, 136, 48);
-                tag.setPosition(234, 0);
-                drawRoundRect(tag, 136, 48, 12, '#0F172A', '#334155', 1.2);
-                createLabel('DailyBonusStatusTxt', tag, bClaimed ? '已领取' : '进行中', 18, '#64748B', true, 124, 28);
+                const tag = createUINode('DailyBonusStatus', bCard, 136, 44);
+                tag.setPosition(226, 0);
+                drawSoftGlassCard(tag, 136, 44, {
+                    radius: 22,
+                    fillHex: '#0D1936CC',
+                    strokeHex: '#47556966',
+                    lineWidth: 1.2,
+                    highlightAlpha: 18,
+                });
+                createLabel('DailyBonusStatusTxt', tag, bClaimed ? '已领取' : '进行中', 18, '#94A3B8', true, 124, 28);
             }
 
             yCursor -= bH + 14;
@@ -346,15 +347,12 @@ export class MissionPageView {
 
             const card = createUINode(`MissionCard_${m.missionId}`, content, cardW, cardH);
             card.setPosition(0, yCursor - cardH / 2);
-            drawRoundRect(
-                card,
-                cardW,
-                cardH,
-                16,
-                claimed ? '#0C162EDD' : '#122248F4',
-                claimable ? '#FDE047' : tracked ? '#38BDF8' : claimed ? '#334155' : Colors.cardBorder,
-                claimable ? 2.4 : tracked ? 2.0 : 1.4
-            );
+            drawSoftGlassCard(card, cardW, cardH, {
+                radius: 20,
+                fillHex: claimed ? '#0B152ECC' : claimable ? '#152958F2' : '#0E1D42E6',
+                strokeHex: claimable ? '#FDE047AA' : tracked ? '#38BDF899' : claimed ? '#47556944' : '#5B82C258',
+                lineWidth: claimable ? 2.2 : tracked ? 1.9 : 1.4,
+            });
 
             const title = createLabel(
                 `MTitle_${m.missionId}`,
@@ -384,20 +382,10 @@ export class MissionPageView {
             desc.node.setPosition(-94, 16);
 
             // 进度条
-            const barW = 292;
-            const barH = 16;
             const ratio = Math.max(0, Math.min(1, m.target > 0 ? m.progress / m.target : 0));
-            const barNode = createUINode(`MBar_${m.missionId}`, card, barW, barH);
-            barNode.setPosition(-166, -24);
-            const bgG = barNode.addComponent(Graphics);
-            bgG.fillColor = new Color(15, 23, 42, 240);
-            bgG.roundRect(-barW / 2, -barH / 2, barW, barH, 8);
-            bgG.fill();
-            if (ratio > 0.01) {
-                bgG.fillColor = new Color().fromHEX(claimable || claimed ? '#34D399' : '#38BDF8');
-                bgG.roundRect(-barW / 2, -barH / 2, Math.max(12, barW * ratio), barH, 8);
-                bgG.fill();
-            }
+            drawGlowProgressBar(card, `MBar_${m.missionId}`, 292, 16, ratio, {
+                fillHex: claimable || claimed ? '#34D399' : '#38BDF8',
+            }).setPosition(-162, -24);
             const progLbl = createLabel(
                 `MProg_${m.missionId}`,
                 card,
@@ -441,10 +429,10 @@ export class MissionPageView {
                     `MClaim_${m.missionId}`,
                     card,
                     '领取',
-                    144,
+                    148,
                     62,
-                    Colors.warning,
-                    '#1E1B18',
+                    Colors.success,
+                    Colors.textMain,
                     22,
                     () => {
                         if (this.busy) return;
@@ -466,36 +454,43 @@ export class MissionPageView {
                             this.busy = false;
                         });
                     },
-                    '#FEF08A'
-                ).node.setPosition(234, 0);
+                    '#6EE7B7',
+                    'btn_success'
+                ).node.setPosition(226, 0);
             } else if (claimed) {
-                const doneTag = createUINode(`MDone_${m.missionId}`, card, 136, 48);
-                doneTag.setPosition(234, 0);
-                drawRoundRect(doneTag, 136, 48, 12, '#0F172A', '#334155', 1.2);
-                createLabel(`MDoneTxt_${m.missionId}`, doneTag, '已完成', 18, '#64748B', true, 124, 28);
+                const doneTag = createUINode(`MDone_${m.missionId}`, card, 136, 44);
+                doneTag.setPosition(226, 0);
+                drawSoftGlassCard(doneTag, 136, 44, {
+                    radius: 22,
+                    fillHex: '#0D1936CC',
+                    strokeHex: '#47556966',
+                    lineWidth: 1.2,
+                    highlightAlpha: 18,
+                });
+                createLabel(`MDoneTxt_${m.missionId}`, doneTag, '已完成', 18, '#94A3B8', true, 124, 28);
             } else {
                 createButton(
                     `MGo_${m.missionId}`,
                     card,
                     '前往',
-                    140,
-                    54,
+                    146,
+                    56,
                     Colors.primary,
                     Colors.textMain,
                     20,
                     () => this.callbacks.onJumpMission(m),
                     '#FFD08A',
                     'btn_primary'
-                ).node.setPosition(234, 30);
+                ).node.setPosition(226, 30);
 
                 createButton(
                     `MTrack_${m.missionId}`,
                     card,
                     tracked ? '已追踪' : '追踪',
-                    140,
-                    44,
-                    tracked ? '#0E7490' : Colors.slotEmpty,
-                    tracked ? '#E0F2FE' : Colors.textSub,
+                    146,
+                    46,
+                    tracked ? Colors.secondary : Colors.slotEmpty,
+                    tracked ? Colors.textMain : Colors.textSub,
                     17,
                     () => {
                         if (this.busy || tracked) return;
@@ -509,8 +504,9 @@ export class MissionPageView {
                             this.busy = false;
                         });
                     },
-                    tracked ? '#38BDF8' : Colors.cardBorder
-                ).node.setPosition(236, -28);
+                    tracked ? '#7DD3FC' : Colors.cardBorder,
+                    tracked ? 'btn_secondary' : 'btn_disabled'
+                ).node.setPosition(226, -30);
             }
 
             yCursor -= cardH + 12;

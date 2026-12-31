@@ -1599,6 +1599,77 @@ export function generateEndlessNodeStage(cfg: EndlessNodeStageConfig): Generated
     return setCachedStage(cacheKey, buildStage('endless', sceneId, cfg.slotIndex + 1, pattern, tune, seedOffset, style));
 }
 
+export interface EventStageConfig {
+    eventId: string;
+    eventType: 'meteor_storm' | 'alien_blockade' | 'pirate_raid';
+    eventTitle: string;
+    sceneId: SceneId;
+    attemptSeed?: number;
+}
+
+function hashEventSeed(str: string): number {
+    let h = 2166136261 >>> 0;
+    for (let i = 0; i < str.length; i++) {
+        h ^= str.charCodeAt(i);
+        h = Math.imul(h, 16777619) >>> 0;
+    }
+    return h >>> 0;
+}
+
+function resolveEventStageParams(cfg: EventStageConfig) {
+    const attempt = Math.max(0, Math.floor(cfg.attemptSeed || 0));
+    const seedHash = hashEventSeed(`${cfg.eventId}:${cfg.eventType}:${attempt}`);
+    const patternIdx = seedHash % CAMPAIGN_LEVELS.length;
+    const pattern = CAMPAIGN_LEVELS[patternIdx];
+    const seedOffset = (seedHash % 9973) + 1;
+    const cacheKey = `event:${cfg.eventId}:${attempt}:${pattern.level}:16x16:6`;
+    const tune: StageTune = {
+        gridSize: 16,
+        initialSlots: MAX_DOCK_SLOTS,
+        minCap: 6,
+        maxCap: 18,
+        bgZones: 2,
+        burialStrength: 0.80,
+        crossMergeProb: 0.45,
+        targetRandomWinMax: 0.08,
+        mysteryRatio: 0.14,
+        iceRatio: 0.08,
+        linkedPairs: 1,
+        difficultyLabel: '危机行动 16×16 · 6槽',
+    };
+    return { pattern, sceneId: cfg.sceneId, style: 'gem' as const, tune, seedOffset, cacheKey };
+}
+
+export function createEventStageStepper(cfg: EventStageConfig): StagedGenerationHandle {
+    const { pattern, sceneId, style, tune, seedOffset, cacheKey } = resolveEventStageParams(cfg);
+    const cached = getCachedStage(cacheKey);
+    if (cached) {
+        return {
+            cached,
+            cacheKey,
+            step: () => true,
+            finalize: () => cached,
+        };
+    }
+    const stepper = createStageBuildStepper('event', sceneId, 0, pattern, tune, seedOffset, style);
+    return {
+        cached: null,
+        cacheKey,
+        step: (budgetMs = 8) => stepper.step(budgetMs),
+        finalize: () => setCachedStage(cacheKey, stepper.getResult()),
+    };
+}
+
+/**
+ * 突发危机事件特别行动关卡：固定 16×16 画幅 + 6 初始槽位，0 能量消耗。
+ */
+export function generateEventStage(cfg: EventStageConfig): GeneratedStage {
+    const { pattern, sceneId, style, tune, seedOffset, cacheKey } = resolveEventStageParams(cfg);
+    const cached = getCachedStage(cacheKey);
+    if (cached) return cached;
+    return setCachedStage(cacheKey, buildStage('event', sceneId, 0, pattern, tune, seedOffset, style));
+}
+
 /**
  * 首次进入游戏的新手教学关：
  * 8×6 彩虹星核矩阵（4 色各 12 颗，从底部到顶部层层递进）+ 4 个调度槽位 + 4 支对应小队。

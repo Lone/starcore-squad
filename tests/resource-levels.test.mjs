@@ -37,6 +37,7 @@ registerHooks({
 
 const {
     generateCampaignStage,
+    generateEventStage,
     canSolveStage,
     prewarmCampaignStage,
     clearStageCacheForTest,
@@ -120,5 +121,27 @@ describe('ResourceLevels 图底饱和度分层', () => {
         assert.equal(s2.cells[0].state, origState);
         assert.equal(s2.queues[0][0].capacity, origCap);
         assert.equal(s2.cells.length, s1.cells.length);
+    });
+
+    it('危机事件关固定生成 16×16 画幅与 6 槽位且可解', () => {
+        const evStage = generateEventStage({
+            eventId: 'ev_unit_test_1',
+            eventType: 'meteor_storm',
+            eventTitle: '陨石磁暴来袭',
+            sceneId: 'deep_lab',
+            attemptSeed: 1,
+        });
+        assert.equal(evStage.mode, 'event');
+        assert.equal(evStage.rows, 16);
+        assert.equal(evStage.cols, 16);
+        assert.equal(evStage.initialSlots, 6);
+        assert.equal(evStage.maxSlots, 6);
+        assert.ok(evStage.cells.length === 256);
+        assert.ok(evStage.queues.flat().length > 0);
+        assert.equal(
+            canSolveStage(evStage.rows, evStage.cols, evStage.cells, evStage.queues, evStage.initialSlots, 450),
+            true,
+            '危机事件关应可解'
+        );
     });
 });

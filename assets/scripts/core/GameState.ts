@@ -535,6 +535,15 @@ export class GameState {
         };
     }
 
+    public isLevelSequential(level: number): boolean {
+        if (level < 1 || level > TOTAL_CAMPAIGN_LEVELS) return false;
+        const scene = getSceneForLevel(level);
+        for (let lv = scene.startLevel; lv < level; lv++) {
+            if (!this.isLevelCleared(lv)) return false;
+        }
+        return true;
+    }
+
     public isLevelUnlocked(level: number): boolean {
         if (level < 1 || level > TOTAL_CAMPAIGN_LEVELS) return false;
         const scene = getSceneForLevel(level);
@@ -542,8 +551,8 @@ export class GameState {
         return (
             level === scene.startLevel
             || this.isLevelAdUnlocked(level)
-            || this.isLevelCleared(level - 1)
             || this.isLevelCleared(level)
+            || this.isLevelSequential(level)
         );
     }
 
