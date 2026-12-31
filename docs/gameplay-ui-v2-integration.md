@@ -214,13 +214,12 @@
 
 ---
 
-## 11. 仓库「能量与加速 / 道具与图鉴」像素画图标与排版修复（2026-12-31）
+## 11. 仓库「能量与加速 / 道具与图鉴」图标与排版修复（2026-12-31）
 
-- **10 枚 16×16 透明底像素画图标（`MaterialPixelArt.ts` `WAREHOUSE_ITEM_PIXEL_ARTS`）**：
-  - 「能量与加速」Tab：`stamina_pack_small`（小型能量包）、`stamina_pack_medium`（中型能量包）、`stamina_refill`（紧急能量补给）、`booster_build_speedup`（工坊加速卡）；
-  - 「道具与图鉴」Tab：`undo`（回溯单元）、`shuffle`（重排信标）、`extra_slot`（扩容坞位）、`magnet`（磁吸核心）、`booster_overclock`（超频模块）、`codex_entry`（探险图鉴）。
-- **`MaterialIconView.ts`**：抽取共享 `drawPixelArtGrid()`，支持 `borderHex` 与物品像素画无缝复用 `createMaterialIconNode()`。
-- **`WarehousePageView.ts` 排版修复**：修复 `buildStaminaTab` 卡片高度 `130` 与步进 `126`/`128` 导致的 2~4px 重叠错位，统一改为 `132px` 高 + `14px` 间距（`146px` 步进），并为「能量与加速」「道具与图鉴」全部卡片统一配置左侧 `80×80` 像素画图标框 + 中间 `360px` 左对齐文案 + 右侧操作按钮。
+- **「能量与加速」4 枚 16×16 透明底像素画图标（`MaterialPixelArt.ts` `WAREHOUSE_ITEM_PIXEL_ARTS`）**：`stamina_pack_small`（小型能量包）、`stamina_pack_medium`（中型能量包）、`stamina_refill`（紧急能量补给）、`booster_build_speedup`（工坊加速卡）。
+- **「道具与图鉴」复用已有正式图标贴图（`WarehousePageView.ts` `createFramedBundleIcon`）**：直接复用 `gameplay/ui/icon_prop_undo.png`、`icon_prop_shuffle.png`、`icon_prop_expand.png`、`icon_prop_magnet.png`、`icon_prop_speed_2x.png` 与 `lobby/ui/icons/icon_codex.png`（矢量 `drawUIIcon` 兜底）。
+- **`MaterialIconView.ts`**：抽取共享 `drawPixelArtGrid()`，支持 `borderHex` 与像素画复用 `createMaterialIconNode()`。
+- **`WarehousePageView.ts` 排版修复**：修复 `buildStaminaTab` 卡片高度 `130` 与步进 `126`/`128` 导致的 2~4px 重叠错位，统一改为 `132px` 高 + `14px` 间距（`146px` 步进），并为「能量与加速」「道具与图鉴」全部卡片统一配置左侧 `80×80` 图标框 + 中间 `360px` 左对齐文案 + 右侧操作按钮。
 
 ---
 

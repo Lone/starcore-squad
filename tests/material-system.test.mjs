@@ -201,7 +201,6 @@ describe('Material System V2.1 parity & pixel art', () => {
 
         const whKeys = [
             'stamina_pack_small', 'stamina_pack_medium', 'stamina_refill', 'booster_build_speedup',
-            'undo', 'shuffle', 'extra_slot', 'magnet', 'booster_overclock', 'codex_entry',
         ];
         for (const id of whKeys) {
             const art = getWarehouseItemPixelArt(id);
@@ -216,7 +215,7 @@ describe('Material System V2.1 parity & pixel art', () => {
                 }
             }
         }
-        assert.equal(Object.keys(WAREHOUSE_ITEM_PIXEL_ARTS).length, 10);
+        assert.equal(Object.keys(WAREHOUSE_ITEM_PIXEL_ARTS).length, 4);
     });
 
     it('runs global common pool pity, cross-scene rare pity, and 10->1 direct rare crafting', async () => {

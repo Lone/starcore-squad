@@ -540,7 +540,7 @@ export function getMaterialPixelArt(materialId: string): MaterialPixelArtDef | u
 }
 
 /**
- * 仓库「能量与加速 / 道具与图鉴」16×16 透明底像素画库（与战略材料保持一致的像素画质感）
+ * 仓库「能量与加速」16×16 透明底像素画库（与战略材料保持一致的像素画质感）
  */
 export const WAREHOUSE_ITEM_PIXEL_ARTS: Record<string, MaterialPixelArtDef> = {
     // 1. 小型能量包（翡翠绿紧凑闪电能量罐）
@@ -639,7 +639,7 @@ export const WAREHOUSE_ITEM_PIXEL_ARTS: Record<string, MaterialPixelArtDef> = {
         ],
     },
 
-    // 4. 工坊加速卡（青蓝精密时钟芯片 + 加速箭头）
+    // 4. 工坊加速卡（青蓝精密时钟芯片）
     booster_build_speedup: {
         id: 'booster_build_speedup',
         palette: {
@@ -665,193 +665,6 @@ export const WAREHOUSE_ITEM_PIXEL_ARTS: Record<string, MaterialPixelArtDef> = {
             '.DBCCYYYYYYCCBD.',
             '..DBBBBBBBBBBD..',
             '...DDDDDDDDDD...',
-            '................',
-            '................',
-        ],
-    },
-
-    // 5. 回溯单元（翡翠绿逆时针回溯箭头）
-    undo: {
-        id: 'undo',
-        palette: {
-            D: '#064E3B',
-            E: '#10B981',
-            G: '#34D399',
-            L: '#A7F3D0',
-            W: '#F0FDF4',
-            Y: '#FDE047',
-        },
-        grid: [
-            '......DDDDDD....',
-            '....DDLLLLLLDD..',
-            '...DLLGGGGGGGLD.',
-            '..DLGGDDDDDDGGED',
-            '.DLGD........DED',
-            '.DLGD..DYYD..DED',
-            'DLWGD..DYYD..DED',
-            'DLGD...DYYD..DED',
-            'DLWGD........DED',
-            '.DDD..DGGGGGGEED',
-            '.DLGD.DEEEEEEED.',
-            '..DGD..DDDDDDD..',
-            '..DDD...........',
-            '................',
-            '................',
-            '................',
-        ],
-    },
-
-    // 6. 重排信标（天蓝双交叉洗牌箭头 + 金星点）
-    shuffle: {
-        id: 'shuffle',
-        palette: {
-            D: '#0C4A6E',
-            B: '#0284C7',
-            C: '#38BDF8',
-            L: '#BAE6FD',
-            W: '#F8FAFC',
-            Y: '#FDE047',
-        },
-        grid: [
-            '................',
-            '...........DD...',
-            '..DDDD....DWCD..',
-            '.DLLLLD..DWWCCD.',
-            '.DCCCCCDDWCCBCD.',
-            '..DDDDDCCCBCD...',
-            '.....DCCCBD.....',
-            '....DYYCCYYD....',
-            '.....DCCCBD.....',
-            '..DDDDCCCBCD....',
-            '.DCCCCCDDWCCBCD.',
-            '.DBBBBD..DWWCCD.',
-            '..DDDD....DBCD..',
-            '...........DD...',
-            '................',
-            '................',
-        ],
-    },
-
-    // 7. 扩容坞位（紫罗兰槽位框 + 亮金加号）
-    extra_slot: {
-        id: 'extra_slot',
-        palette: {
-            D: '#2E1065',
-            P: '#7C3AED',
-            V: '#C084FC',
-            L: '#E9D5FF',
-            Y: '#FDE047',
-            W: '#FEF9C3',
-        },
-        grid: [
-            '..DDDDDDDDDDDD..',
-            '.DPVVVVVVVVVVPD.',
-            '.DPVLLLLLLLLVPD.',
-            '.DPVLDDDDDDLVPD.',
-            '.DPVLDYYYYDLVPD.',
-            '.DPVLDYWWYDLVPD.',
-            '.DPVLYWWWWYLVPD.',
-            '.DPVLYWWWWYLVPD.',
-            '.DPVLDYWWYDLVPD.',
-            '.DPVLDYYYYDLVPD.',
-            '.DPVLDDDDDDLVPD.',
-            '.DPVLLLLLLLLVPD.',
-            '.DPPPPPPPPPPPPD.',
-            '..DDDDDDDDDDDD..',
-            '................',
-            '................',
-        ],
-    },
-
-    // 8. 磁吸核心（红银 U 型强磁铁 + 金色磁力波）
-    magnet: {
-        id: 'magnet',
-        palette: {
-            D: '#450A0A',
-            R: '#EF4444',
-            K: '#B91C1C',
-            L: '#E2E8F0',
-            W: '#F8FAFC',
-            Y: '#FDE047',
-        },
-        grid: [
-            '.....YY..YY.....',
-            '....Y......Y....',
-            '..DDDD....DDDD..',
-            '.DWWWW....WWWW..',
-            '.DLLLLD..DLLLLD.',
-            '.DRRRRD..DRRRRD.',
-            '.DRRRRD..DRRRRD.',
-            '.DRRRRD..DRRRRD.',
-            '.DRKKRD..DRKKRD.',
-            '.DRKKRDDDDKKRRD.',
-            '..DRKKKKKKKKRD..',
-            '..DDRRRRRRRRDD..',
-            '...DDRRRRRRDD...',
-            '....DDDDDDDD....',
-            '................',
-            '................',
-        ],
-    },
-
-    // 9. 超频模块（炽金双箭头极速芯片）
-    booster_overclock: {
-        id: 'booster_overclock',
-        palette: {
-            D: '#451A03',
-            O: '#EA580C',
-            A: '#F59E0B',
-            Y: '#FDE047',
-            W: '#FEF9C3',
-            L: '#FDBA74',
-        },
-        grid: [
-            '...DDDDDDDDDD...',
-            '..DOOOOOOOOOOD..',
-            '.DOAAAAAAAAAOOD.',
-            '.DOAYYD..DYYAOD.',
-            '.DOAYWYDDYWYAOD.',
-            '.DOAYWWYYWWYAOD.',
-            '.DOAYYWWWWYYAOD.',
-            '.DOAYWWYYWWYAOD.',
-            '.DOAYWYDDYWYAOD.',
-            '.DOAYYD..DYYAOD.',
-            '.DOALLLLLLLLAOD.',
-            '.DOOOOOOOOOOOOD.',
-            '..DDDDDDDDDDDD..',
-            '................',
-            '................',
-            '................',
-        ],
-    },
-
-    // 10. 探险图鉴（星际青绿百科书 + 晶核徽章）
-    codex_entry: {
-        id: 'codex_entry',
-        palette: {
-            D: '#064E3B',
-            E: '#059669',
-            G: '#34D399',
-            L: '#A7F3D0',
-            W: '#F8FAFC',
-            C: '#38BDF8',
-            Y: '#FDE047',
-        },
-        grid: [
-            '..DDDDDDDDDDDD..',
-            '.DGGGGGGGGGGGGD.',
-            '.DGLLLLWLLLLLGD.',
-            '.DGLWWWWWWWWLGD.',
-            '.DGLWWCCWWYYLGD.',
-            '.DGLWCCCCWWWLGD.',
-            '.DGLWWCCWWWWLGD.',
-            '.DGLWWLLWWWWLGD.',
-            '.DGLWLLLLWWWLGD.',
-            '.DGLWWWWWWWWLGD.',
-            '.DGEEEEEEEEEEGD.',
-            '.DEEEEEEEEEEEED.',
-            '..DDDDDDDDDDDD..',
-            '................',
             '................',
             '................',
         ],

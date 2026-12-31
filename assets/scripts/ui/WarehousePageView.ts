@@ -1,15 +1,19 @@
 import {
     Button,
+    Color,
+    Graphics,
     Label,
     Mask,
     Node,
     ScrollView,
+    Sprite,
     SpriteFrame,
     UITransform,
     Vec2,
 } from 'cc';
 import { AdService } from '../core/AdService';
 import { AudioManager } from '../core/AudioManager';
+import { BundleLoader } from '../core/BundleLoader';
 import { GameState, InventoryPropKey } from '../core/GameState';
 import { getSceneById, SceneId } from '../data/GameTypes';
 import {
@@ -32,6 +36,7 @@ import { ServerClock } from '../net/ServerClock';
 import { Platform } from '../platform/Platform';
 import { createMaterialIconNode } from './MaterialIconView';
 import { Colors } from './Theme';
+import { drawUIIcon, type UIIconType } from './UIIcons';
 import { attachCommonPageBackground, createButton, createGlobalPageHeader, createLabel, createUINode, drawRoundRect } from './UIHelper';
 
 export type WarehouseSubTab = 'materials' | 'stamina' | 'props';
@@ -64,6 +69,7 @@ export class WarehousePageView {
     private activeTab: WarehouseSubTab = 'materials';
     private qualityFilter: 'all' | 'common' | 'uncommon' | 'rare' | 'legendary' = 'all';
     private selectedMaterialId: string = V2_MATERIALS[0]?.id || '';
+    private propIconCache = new Map<string, SpriteFrame>();
     private busy = false;
 
     constructor(
@@ -598,14 +604,16 @@ export class WarehousePageView {
         const propDefs: Array<{
             key: InventoryPropKey;
             adScene: 'prop_undo' | 'prop_shuffle' | 'prop_extra_slot' | 'prop_magnet';
+            spritePath: string;
+            fallbackIcon: UIIconType;
             title: string;
             desc: string;
             color: string;
         }> = [
-            { key: 'undo', adScene: 'prop_undo', title: '回溯单元', desc: '撤销上一步派出操作，将机器人退回队列。', color: '#34D399' },
-            { key: 'shuffle', adScene: 'prop_shuffle', title: '重排信标', desc: '打乱当前队列，将急需颜色调整至前排。', color: '#38BDF8' },
-            { key: 'extra_slot', adScene: 'prop_extra_slot', title: '扩容坞位', desc: '本局额外增加 1 个调度槽位。', color: '#C084FC' },
-            { key: 'magnet', adScene: 'prop_magnet', title: '磁吸核心', desc: '直接吸走指定槽位机器人需要的同色晶核。', color: '#F59E0B' },
+            { key: 'undo', adScene: 'prop_undo', spritePath: 'ui/icon_prop_undo', fallbackIcon: 'undo', title: '回溯单元', desc: '撤销上一步派出操作，将机器人退回队列。', color: '#34D399' },
+            { key: 'shuffle', adScene: 'prop_shuffle', spritePath: 'ui/icon_prop_shuffle', fallbackIcon: 'shuffle', title: '重排信标', desc: '打乱当前队列，将急需颜色调整至前排。', color: '#38BDF8' },
+            { key: 'extra_slot', adScene: 'prop_extra_slot', spritePath: 'ui/icon_prop_expand', fallbackIcon: 'plus_slot', title: '扩容坞位', desc: '本局额外增加 1 个调度槽位。', color: '#C084FC' },
+            { key: 'magnet', adScene: 'prop_magnet', spritePath: 'ui/icon_prop_magnet', fallbackIcon: 'magnet', title: '磁吸核心', desc: '直接吸走指定槽位机器人需要的同色晶核。', color: '#F59E0B' },
         ];
 
         const cardW = 660;
@@ -620,11 +628,7 @@ export class WarehousePageView {
             card.setPosition(0, yCursor - 67);
             drawRoundRect(card, cardW, 134, 16, '#101E42F0', d.color, 1.8);
 
-            createMaterialIconNode(`PropIcon_${d.key}`, card, d.key, 80, {
-                borderHex: d.color,
-                showGlow: cnt > 0,
-                frameRadius: 14,
-            }).setPosition(-272, 0);
+            this.createFramedBundleIcon(`PropIcon_${d.key}`, card, 'gameplay', d.spritePath, d.fallbackIcon, d.color, 80, cnt > 0).setPosition(-272, 0);
 
             const pt = createLabel(`PTitle_${d.key}`, card, `${d.title}（${capTxt} · 余 ${quota.remaining}/${quota.dailyLimit}）`, 20, d.color, true, 360, 30);
             pt.horizontalAlign = Label.HorizontalAlign.LEFT;
@@ -694,11 +698,7 @@ export class WarehousePageView {
             ocCard.setPosition(0, yCursor - 67);
             drawRoundRect(ocCard, cardW, 134, 16, '#101E42F0', '#FDE047', 1.8);
 
-            createMaterialIconNode('PropIcon_booster_overclock', ocCard, 'booster_overclock', 80, {
-                borderHex: '#FDE047',
-                showGlow: ocCnt > 0,
-                frameRadius: 14,
-            }).setPosition(-272, 0);
+            this.createFramedBundleIcon('PropIcon_booster_overclock', ocCard, 'gameplay', 'ui/icon_prop_speed_2x', 'speed_2', '#FDE047', 80, ocCnt > 0).setPosition(-272, 0);
 
             const ot = createLabel(
                 'PTitle_booster_overclock',
@@ -779,11 +779,7 @@ export class WarehousePageView {
         const codexCard = createUINode('WhCodexEntry', content, cardW, 132);
         codexCard.setPosition(0, yCursor - 66);
         drawRoundRect(codexCard, cardW, 132, 18, '#0D2736F4', '#6EE7B7', 2.2);
-        createMaterialIconNode('CodexEntryIcon', codexCard, 'codex_entry', 80, {
-            borderHex: '#6EE7B7',
-            showGlow: true,
-            frameRadius: 14,
-        }).setPosition(-272, 0);
+        this.createFramedBundleIcon('CodexEntryIcon', codexCard, 'lobby', 'ui/icons/icon_codex', 'book', '#6EE7B7', 80, true).setPosition(-272, 0);
         const ct = createLabel('CodexT', codexCard, '探险图鉴与玩法百科', 22, '#6EE7B7', true, 360, 32);
         ct.horizontalAlign = Label.HorizontalAlign.LEFT;
         ct.node.setPosition(-36, 22);
@@ -806,5 +802,70 @@ export class WarehousePageView {
         yCursor -= 128;
 
         content.getComponent(UITransform)!.setContentSize(viewW, Math.max(viewH, Math.abs(yCursor) + 20));
+    }
+
+    /**
+     * 复用项目中已设计的 SpriteFrame 图标（严格隔离 Frame/Fallback Graphics 与 Sprite 于独立子节点）
+     */
+    private createFramedBundleIcon(
+        name: string,
+        parent: Node,
+        bundleName: 'gameplay' | 'lobby',
+        assetPath: string,
+        fallbackIcon: UIIconType,
+        borderHex: string,
+        size: number,
+        showGlow: boolean
+    ): Node {
+        const root = createUINode(name, parent, size, size);
+        const borderCol = new Color().fromHEX(borderHex);
+        const radius = Math.max(6, Math.round(size * 0.18));
+
+        const frameNode = createUINode(`${name}_Frame`, root, size + 16, size + 16);
+        const fg = frameNode.addComponent(Graphics);
+        const half = size / 2;
+        if (showGlow) {
+            fg.fillColor = new Color(borderCol.r, borderCol.g, borderCol.b, 48);
+            fg.roundRect(-half - 5, -half - 5, size + 10, size + 10, radius + 4);
+            fg.fill();
+        }
+        fg.fillColor = new Color().fromHEX('#0C1836EE');
+        fg.roundRect(-half, -half, size, size, radius);
+        fg.fill();
+        fg.strokeColor = borderCol;
+        fg.lineWidth = 2.4;
+        fg.roundRect(-half, -half, size, size, radius);
+        fg.stroke();
+
+        const fallbackNode = createUINode(`${name}_Fallback`, root, size, size);
+        drawUIIcon(fallbackNode.addComponent(Graphics), fallbackIcon, Math.round(size * 0.56), borderHex);
+
+        const imgSize = Math.round(size * 0.74);
+        const imgNode = createUINode(`${name}_Img`, root, imgSize, imgSize);
+        const sp = imgNode.addComponent(Sprite);
+        sp.sizeMode = Sprite.SizeMode.CUSTOM;
+        sp.trim = false;
+        imgNode.active = false;
+
+        const cacheKey = `${bundleName}:${assetPath}`;
+        const cached = this.propIconCache.get(cacheKey);
+        if (cached) {
+            sp.spriteFrame = cached;
+            imgNode.active = true;
+            fallbackNode.active = false;
+        } else {
+            void BundleLoader.loadSpriteFrame(bundleName, assetPath).then((sf) => {
+                if (!sf) return;
+                this.propIconCache.set(cacheKey, sf);
+                if (sp.isValid && imgNode.isValid) {
+                    sp.spriteFrame = sf;
+                    imgNode.active = true;
+                }
+                if (fallbackNode.isValid) {
+                    fallbackNode.active = false;
+                }
+            });
+        }
+        return root;
     }
 }
