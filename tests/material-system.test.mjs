@@ -297,7 +297,12 @@ describe('Material System V2.1 parity & pixel art', () => {
         assert.equal(V2_AD_RULES.stamina_refill.staminaAmount, 10);
         assert.deepEqual(ITEM_INVENTORY_CAPS, cloudCfg.ITEM_INVENTORY_CAPS);
         assert.equal(getItemInventoryCap('stamina_pack', 'stamina_pack_small'), 5);
-        assert.equal(getItemInventoryCap('prop', 'shuffle'), 5);
+        assert.equal(getItemInventoryCap('prop', 'undo'), 3);
+        assert.equal(getItemInventoryCap('prop', 'magnet'), 3);
+        assert.equal(getItemInventoryCap('prop', 'extra_slot'), 3);
+        assert.equal(getItemInventoryCap('prop', 'shuffle'), 3);
+        assert.equal(getItemInventoryCap('booster', 'booster_overclock'), 3);
+        assert.equal(getItemInventoryCap('booster', 'booster_build_speedup'), 3);
 
         // No daily mission awards stamina packs
         for (const dm of cloudCfg.DAILY_MISSION_POOL) {
@@ -336,13 +341,13 @@ describe('Material System V2.1 parity & pixel art', () => {
         assert.equal(adCap.ok, false);
         assert.equal(adCap.code, 'ITEM_CAP_REACHED');
 
-        // Workshop start blocks when owned + queued reaches cap (undo cap = 10; use Lv.2 for 2 queue slots)
+        // Workshop start blocks when owned + queued reaches cap (undo cap = 3; use Lv.2 for 2 queue slots)
         doc.buildings.supply_workshop.level = 2;
         doc.buildings.supply_workshop.status = 'idle';
         doc.account.cores = 2000;
         doc.inventory['material:mat_mech_common'] = 10;
         doc.inventory['material:mat_circuit_common'] = 10;
-        doc.inventory['prop:undo'] = 9;
+        doc.inventory['prop:undo'] = 2;
         const u1 = await engine.dispatch('base/craft/start', { recipeId: 'craft_prop_undo', requestId: 'u_cap_1' });
         assert.equal(u1.ok, true);
         const u2 = await engine.dispatch('base/craft/start', { recipeId: 'craft_prop_undo', requestId: 'u_cap_2' });
@@ -350,7 +355,7 @@ describe('Material System V2.1 parity & pixel art', () => {
         assert.equal(u2.code, 'ITEM_CAP_REACHED');
 
         // Craft claim keeps item in queue if stock became full meanwhile
-        doc.inventory['prop:undo'] = 10;
+        doc.inventory['prop:undo'] = 3;
         nowMs += 400 * 1000;
         const uClaim = await engine.dispatch('base/craft/claim', {
             buildingId: 'supply_workshop',

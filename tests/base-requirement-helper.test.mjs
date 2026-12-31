@@ -71,9 +71,7 @@ describe('BaseRequirementHelper', () => {
         assert.match(res.items[0].detail, /1 \/ 3/);
         assert.match(res.items[0].detail, /还差 2 关/);
         assert.deepEqual(res.items[0].action, {
-            type: 'level',
-            sceneId: 'star_mine',
-            level: 2,
+            type: 'mainline',
             label: '前往闯关',
         });
         assert.equal(res.items[1].met, false);
@@ -111,9 +109,7 @@ describe('BaseRequirementHelper', () => {
             currentLevel: 5,
         }));
         assert.deepEqual(a3, {
-            type: 'level',
-            sceneId: 'star_mine',
-            level: 5,
+            type: 'mainline',
             label: '前往闯关',
         });
     });
@@ -126,9 +122,7 @@ describe('BaseRequirementHelper', () => {
             currentLevel: 6,
         }), 'mat_energy_common');
         assert.deepEqual(gLevel.action, {
-            type: 'level',
-            sceneId: 'star_mine',
-            level: 6,
+            type: 'mainline',
             label: '前往闯关',
         });
 

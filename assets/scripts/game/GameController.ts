@@ -59,6 +59,7 @@ import {
     getItemInventoryCap,
     getLevelDropMaterials,
     getMaterialDef,
+    getMaterialDropLevels,
     getQualityColor,
     getQualityLabel,
     getSceneClearRewards,
@@ -248,6 +249,9 @@ export class GameController extends Component {
     private rankSharedRefreshTimer = 0;
     private rankSharedViewW = 0;
     private rankSharedViewH = 0;
+    private rankCanvasSprite: Sprite | null = null;
+    private rankRetryElapsed = 0;
+    private rankRetryStage = 0;
     private rankTouchLastY = 0;
     private homeLevelHintPillNode!: Node;
     private homeLevelHintSpriteNode!: Node;
@@ -1366,12 +1370,12 @@ export class GameController extends Component {
         playBtnNode.on(Button.EventType.CLICK, () => {
             AudioManager.playClick();
             const gs = GameState.instance;
-            // 战役 200 关全通后只改跳转路径：前往星图聚焦最终星域（按钮样式/文字/角标保持不动）
-            if (gs.save.maxClearedLevel >= TOTAL_CAMPAIGN_LEVELS) {
+            // 按实际通关不同关卡总数判断是否 200 关全通（避免跳关打过 200 后首页无法继续主线）
+            if (Object.keys(gs.save.levelStars).length >= TOTAL_CAMPAIGN_LEVELS) {
                 this.showStarMap('genesis_singularity');
                 return;
             }
-            this.startCampaignLevel(gs.save.currentLevel);
+            this.startCampaignLevel(gs.getMainlineLevel());
         });
 
         // 次行动按钮：无尽裂隙（原样切图 home_btn_endless.png，含漩涡/文字/双箭头，未解锁时启用灰度效果）
@@ -1550,10 +1554,11 @@ export class GameController extends Component {
         }
     }
 
-    private disposeRankSharedCanvas(): void {
-        if (Platform.rank.getOpenDataContext()) {
+    private disposeRankSharedCanvas(sendClear = true): void {
+        if (sendClear && Platform.rank.getOpenDataContext()) {
             Platform.rank.postOpenDataMessage({ type: 'clear' });
         }
+        this.rankCanvasSprite = null;
         if (this.rankSharedSf) {
             this.rankSharedSf.destroy();
             this.rankSharedSf = null;
@@ -1594,6 +1599,9 @@ export class GameController extends Component {
                 oldTex.destroy();
             }
             this.rankSharedTex.uploadData(sc);
+            if (this.rankCanvasSprite && this.rankCanvasSprite.isValid) {
+                this.rankCanvasSprite.markForUpdateRenderData();
+            }
         } catch (err) {
             try { console.warn('[RANK]UPLOAD_FAIL', err); } catch { /* ignore */ }
         }
@@ -1752,11 +1760,37 @@ export class GameController extends Component {
         }
     }
 
+    private jumpToMainlineLevelSelect(): void {
+        const gs = GameState.instance;
+        const lv = gs.getMainlineLevel();
+        const sc = getSceneForLevel(lv);
+        this.showLevelSelect(sc.id, lv);
+    }
+
+    private jumpToSceneGuide(sceneId: SceneId, level?: number): void {
+        const gs = GameState.instance;
+        if (!gs.isSceneUnlocked(sceneId)) {
+            this.showStarMap(sceneId);
+            return;
+        }
+        if (typeof level === 'number') {
+            this.showLevelSelect(sceneId, level);
+        } else {
+            this.showLevelSelect(sceneId);
+        }
+    }
+
     private executeBaseGuideAction(action: BaseGuideAction): void {
         this.closeModal();
         switch (action.type) {
             case 'level':
-                this.showLevelSelect(action.sceneId, action.level);
+                this.jumpToSceneGuide(action.sceneId, action.level);
+                break;
+            case 'scene':
+                this.jumpToSceneGuide(action.sceneId);
+                break;
+            case 'mainline':
+                this.jumpToMainlineLevelSelect();
                 break;
             case 'starmap':
                 this.showStarMap(action.sceneId);
@@ -2062,11 +2096,23 @@ export class GameController extends Component {
         this.homeLayer.active = true;
         this.closeModal();
         this.refreshHomeHUD();
-        const curLv = GameState.instance.save.currentLevel;
+        const curLv = GameState.instance.getMainlineLevel();
         this.scheduleStagePrewarm(() => prewarmCampaignStage(curLv, GameState.instance.getLevelClearCount(curLv)));
         void this.checkHomeUserAuthAndAvatar();
         if (!this.tryShowDailyBriefingModal()) {
-            const ev = GameState.instance.getSpaceEvent();
+            const gs = GameState.instance;
+            const dayKey = ServerClock.getDayKey();
+            const gift = gs.getDailyLoginGift();
+            if (gift && gift.dayKey === dayKey && Platform.storage.getItem('xhqb_daily_gift_toast_day') !== dayKey) {
+                Platform.storage.setItem('xhqb_daily_gift_toast_day', dayKey);
+                this.showToast(
+                    gift.grantedQty > 0
+                        ? `每日上线赠礼：超频模块 +${gift.grantedQty}`
+                        : `每日上线赠礼：超频已满，折算 +${gift.overflowConvertedCores} 晶核`,
+                    2.4
+                );
+            }
+            const ev = gs.getSpaceEvent();
             if (ev && !this.autoShownEventIds.has(ev.id)) {
                 this.autoShownEventIds.add(ev.id);
                 this.showSpaceEventModal();
@@ -2373,10 +2419,35 @@ export class GameController extends Component {
             const craftBld = jt.buildingId === 'research_lab' || jt.buildingId === 'supply_workshop';
             const tab: BaseSubTab = craftBld && mission.config?.eventType === 'craft_item' ? 'craft' : 'buildings';
             this.showBase(tab, typeof jt.buildingId === 'string' ? jt.buildingId : undefined);
+        } else if (jt.view === 'mainline') {
+            this.jumpToMainlineLevelSelect();
+        } else if (jt.view === 'scene' && jt.sceneId) {
+            this.jumpToSceneGuide(jt.sceneId as SceneId);
         } else if (jt.view === 'select' && jt.sceneId) {
-            this.showLevelSelect(jt.sceneId as SceneId, typeof jt.level === 'number' ? jt.level : undefined);
+            this.jumpToSceneGuide(jt.sceneId as SceneId, typeof jt.level === 'number' ? jt.level : undefined);
+        } else if (jt.view === 'quality_drop') {
+            const q = String(jt.quality || 'uncommon');
+            const dk = ServerClock.getDayKey();
+            const gs = GameState.instance;
+            let foundLv: number | undefined;
+            for (const m of V2_MATERIALS) {
+                if (!m.enabled || m.sourceEndless || m.quality !== q) continue;
+                const lvs = getMaterialDropLevels(m.id, dk);
+                for (const lv of lvs) {
+                    if (gs.isLevelUnlocked(lv)) {
+                        foundLv = lv;
+                        break;
+                    }
+                }
+                if (foundLv !== undefined) break;
+            }
+            if (foundLv !== undefined) {
+                this.jumpToSceneGuide(getSceneForLevel(foundLv).id, foundLv);
+            } else {
+                this.jumpToMainlineLevelSelect();
+            }
         } else if (jt.view === 'starmap') {
-            this.showStarMap(getSceneForLevel(GameState.instance.save.currentLevel).id);
+            this.showStarMap(getSceneForLevel(GameState.instance.getMainlineLevel()).id);
         } else if (jt.view === 'endless') {
             this.onEndlessEntryClick(typeof jt.materialId === 'string' ? jt.materialId : undefined);
         } else if (jt.view === 'warehouse') {
@@ -4409,7 +4480,7 @@ export class GameController extends Component {
         this.rankLayer.active = true;
         this.closeModal();
         const gs = GameState.instance;
-        this.rebuildRankUI(true);
+        this.rebuildRankUI(false);
         if (Platform.caps.friendRank === 'open_data') {
             Platform.rank.syncScore(
                 {
@@ -4474,7 +4545,7 @@ export class GameController extends Component {
     }
 
     private rebuildRankUI(refreshFriends = false): void {
-        this.disposeRankSharedCanvas();
+        this.disposeRankSharedCanvas(false);
         this.rankLayer.removeAllChildren();
         const gs = GameState.instance;
         const contentTop = this.buildSubPageHeader(this.rankLayer, '好友榜单', '#E9D5FF');
@@ -4516,11 +4587,25 @@ export class GameController extends Component {
         if (sharedCanvas) {
             const viewW = 632;
             const viewH = listH - 24;
-            // 仅允许在主域调整 sharedCanvas 尺寸，开放数据域内禁止修改
-            sharedCanvas.width = viewW;
-            sharedCanvas.height = viewH;
+            // 仅在尺寸真实变化时修改 sharedCanvas 宽高（避免每次重绘强制清空缓冲导致闪白/空白）
+            if (sharedCanvas.width !== viewW || sharedCanvas.height !== viewH) {
+                sharedCanvas.width = viewW;
+                sharedCanvas.height = viewH;
+            }
             this.rankSharedViewW = viewW;
             this.rankSharedViewH = viewH;
+
+            // 主域底层轻量占位提示（防止开放数据域冷启动首帧前空白）
+            createLabel(
+                'RankLoadingPlaceholder',
+                rankPanel,
+                '正在加载好友战绩…',
+                20,
+                '#94A3B8',
+                true,
+                400,
+                40
+            );
 
             this.rankSharedImg = new ImageAsset(sharedCanvas);
             this.rankSharedTex = new Texture2D();
@@ -4536,6 +4621,7 @@ export class GameController extends Component {
             const sp = canvasNode.addComponent(Sprite);
             sp.sizeMode = Sprite.SizeMode.CUSTOM;
             sp.spriteFrame = this.rankSharedSf;
+            this.rankCanvasSprite = sp;
 
             canvasNode.on(Input.EventType.TOUCH_START, (ev: any) => {
                 this.rankTouchLastY = ev.getUILocation ? ev.getUILocation().y : 0;
@@ -4558,6 +4644,8 @@ export class GameController extends Component {
                 refresh: refreshFriends,
             });
             this.rankSharedRefreshTimer = 0;
+            this.rankRetryElapsed = 0;
+            this.rankRetryStage = 0;
             this.uploadRankSharedCanvas();
         } else {
             // 单机模式（self_only）或浏览器预览环境（preview）：仅展示本人战绩卡（带圆形头像）
@@ -8221,6 +8309,25 @@ export class GameController extends Component {
             onAction: (btnLbl: Label | null, rowCard: Node) => void;
         }> = [];
 
+        const dailyGift = gs.getDailyLoginGift();
+        if (dailyGift && dailyGift.dayKey === dayKey) {
+            items.push({
+                key: 'daily_overclock_gift',
+                iconKey: 'icon_energy',
+                fallbackIcon: 'revive',
+                title: '每日上线赠礼',
+                sub: dailyGift.grantedQty > 0
+                    ? `已自动发放超频模块 +${dailyGift.grantedQty}`
+                    : `超频库存已满，折算 +${dailyGift.overflowConvertedCores} 晶核`,
+                accent: '#FACC15',
+                btnLabel: '已入仓',
+                onAction: () => {
+                    this.closeModal();
+                    this.showWarehouse('props');
+                },
+            });
+        }
+
         const ev = gs.getSpaceEvent();
         if (ev) {
             items.push({
@@ -9267,6 +9374,28 @@ export class GameController extends Component {
 
         if (GameState.instance.phase === 'rank') {
             if (this.rankSharedTex) {
+                this.rankRetryElapsed += dt;
+                if (this.rankRetryStage === 0 && this.rankRetryElapsed >= 0.25) {
+                    this.rankRetryStage = 1;
+                    Platform.rank.postOpenDataMessage({
+                        type: 'renderRank',
+                        tab: this.rankTab,
+                        width: this.rankSharedViewW,
+                        height: this.rankSharedViewH,
+                        selfNickName: GameState.instance.save.userProfile?.nickName || '',
+                        refresh: false,
+                    });
+                } else if (this.rankRetryStage === 1 && this.rankRetryElapsed >= 0.9) {
+                    this.rankRetryStage = 2;
+                    Platform.rank.postOpenDataMessage({
+                        type: 'renderRank',
+                        tab: this.rankTab,
+                        width: this.rankSharedViewW,
+                        height: this.rankSharedViewH,
+                        selfNickName: GameState.instance.save.userProfile?.nickName || '',
+                        refresh: false,
+                    });
+                }
                 this.rankSharedRefreshTimer += dt;
                 if (this.rankSharedRefreshTimer >= 0.066) {
                     this.rankSharedRefreshTimer = 0;

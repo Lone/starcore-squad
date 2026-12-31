@@ -8,6 +8,7 @@ import { getSceneById, getSceneForLevel, SCENES, TOTAL_CAMPAIGN_LEVELS, ENDLESS_
 import {
     BASE_SHIELD_CHARGE_PER_COMMON,
     BASE_SHIELD_MAX,
+    BUILDING_SPEEDUP_CORES_PER_MINUTE,
     COMMON_POOL_PITY_CURVE,
     COMMON_POOL_PITY_KEY,
     ENDLESS_DAILY_FREE_REFRESHES,
@@ -164,47 +165,47 @@ interface MissionTemplate {
 
 const CONSTRUCTION_MISSIONS: MissionTemplate[] = [
     // Tier 1：仅晶核 / 普通材料（仅研究站里程碑送 1 小能量包）
-    { id: 'con_clear_3', category: 'construction', tier: 1, title: '星域先遣勘探', description: '完成 3 个星域关卡，解锁能源研究站蓝图。', eventType: 'clear_level', target: 3, rewardCores: 120, rewardItems: [{ itemType: 'material', itemId: 'mat_crystal_common', quantity: 2 }], jumpTarget: { view: 'select', sceneId: 'star_mine', level: 1 } },
+    { id: 'con_clear_3', category: 'construction', tier: 1, title: '星域先遣勘探', description: '完成 3 个星域关卡，解锁能源研究站蓝图。', eventType: 'clear_level', target: 3, rewardCores: 120, rewardItems: [{ itemType: 'material', itemId: 'mat_crystal_common', quantity: 2 }], jumpTarget: { view: 'mainline' } },
     { id: 'con_build_research_lab', category: 'construction', tier: 1, title: '建造能源研究站', description: '在星际基地建造「能源研究站」，开启材料加工合成。', eventType: 'build_or_upgrade', target: 1, targetBuildingId: 'research_lab', targetBuildingLevel: 1, rewardCores: 150, rewardItems: [{ itemType: 'stamina_pack', itemId: 'stamina_pack_small', quantity: 1 }], jumpTarget: { view: 'base', buildingId: 'research_lab' } },
     { id: 'con_upgrade_energy_core_2', category: 'construction', tier: 1, title: '扩容中央能源核心', description: '收集粗制晶矿簇与基础能源电池，将中央能源核心升至 2 级。', eventType: 'build_or_upgrade', target: 2, targetBuildingId: 'energy_core', targetBuildingLevel: 2, rewardCores: 200, rewardItems: [{ itemType: 'material', itemId: 'mat_circuit_common', quantity: 2 }, { itemType: 'material', itemId: 'mat_energy_common', quantity: 2 }], jumpTarget: { view: 'base', buildingId: 'energy_core' } },
 
     // Tier 2：超频 / 回溯 / 精良材料（仅通讯塔里程碑送 1 小能量包）
     { id: 'con_build_supply_workshop', category: 'construction', tier: 2, title: '建造战术补给工坊', description: '通关 6 关后建造「战术补给工坊」，可限量制造超频与回溯。', eventType: 'build_or_upgrade', target: 1, targetBuildingId: 'supply_workshop', targetBuildingLevel: 1, rewardCores: 220, rewardItems: [{ itemType: 'booster', itemId: 'booster_overclock', quantity: 1 }], jumpTarget: { view: 'base', buildingId: 'supply_workshop' } },
     { id: 'con_build_comms_tower', category: 'construction', tier: 2, title: '建造星际通讯塔', description: '通关 10 关后建造「星际通讯塔」，扩展每日委托槽位并提升奖励。', eventType: 'build_or_upgrade', target: 1, targetBuildingId: 'comms_tower', targetBuildingLevel: 1, rewardCores: 260, rewardItems: [{ itemType: 'stamina_pack', itemId: 'stamina_pack_small', quantity: 1 }], jumpTarget: { view: 'base', buildingId: 'comms_tower' } },
-    { id: 'con_clear_20', category: 'construction', tier: 2, title: '征服星际矿场', description: '累计通关 20 个星域关卡，解锁无尽裂隙模式。', eventType: 'clear_level', target: 20, rewardCores: 280, rewardItems: [{ itemType: 'booster', itemId: 'booster_overclock', quantity: 1 }, { itemType: 'prop', itemId: 'undo', quantity: 1 }], jumpTarget: { view: 'select', sceneId: 'star_mine', level: 20 } },
+    { id: 'con_clear_20', category: 'construction', tier: 2, title: '征服星际矿场', description: '累计通关 20 个星域关卡，解锁无尽裂隙模式。', eventType: 'clear_level', target: 20, rewardCores: 280, rewardItems: [{ itemType: 'booster', itemId: 'booster_overclock', quantity: 1 }, { itemType: 'prop', itemId: 'undo', quantity: 1 }], jumpTarget: { view: 'scene', sceneId: 'star_mine' } },
     { id: 'con_upgrade_research_lab_2', category: 'construction', tier: 2, title: '升级能源研究站', description: '将能源研究站升至 2 级，解锁精良→稀有合成。', eventType: 'build_or_upgrade', target: 2, targetBuildingId: 'research_lab', targetBuildingLevel: 2, rewardCores: 320, rewardItems: [{ itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 1 }, { itemType: 'prop', itemId: 'undo', quantity: 1 }], jumpTarget: { view: 'base', buildingId: 'research_lab' } },
     { id: 'con_upgrade_workshop_2', category: 'construction', tier: 2, title: '扩建战术补给工坊', description: '将战术补给工坊升至 2 级，解锁磁吸核心制造。', eventType: 'build_or_upgrade', target: 2, targetBuildingId: 'supply_workshop', targetBuildingLevel: 2, rewardCores: 360, rewardItems: [{ itemType: 'prop', itemId: 'magnet', quantity: 1 }, { itemType: 'booster', itemId: 'booster_overclock', quantity: 1 }], jumpTarget: { view: 'base', buildingId: 'supply_workshop' } },
     { id: 'con_upgrade_energy_core_3', category: 'construction', tier: 2, title: '三级能源中枢', description: '将中央能源核心升至 3 级，能量上限提升至 40 并解锁离线能量包凝结。', eventType: 'build_or_upgrade', target: 3, targetBuildingId: 'energy_core', targetBuildingLevel: 3, rewardCores: 400, rewardItems: [{ itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 2 }], jumpTarget: { view: 'base', buildingId: 'energy_core' } },
 
     // Tier 3：精良/稀有材料 + 磁吸/扩容坞位
-    { id: 'con_clear_40', category: 'construction', tier: 3, title: '进军星环天区', description: '累计通关 40 个星域关卡。', eventType: 'clear_level', target: 40, rewardCores: 450, rewardItems: [{ itemType: 'material', itemId: 'mat_crystal_uncommon', quantity: 2 }, { itemType: 'booster', itemId: 'booster_overclock', quantity: 1 }], jumpTarget: { view: 'select', sceneId: 'cyber_city', level: 21 } },
+    { id: 'con_clear_40', category: 'construction', tier: 3, title: '进军星环天区', description: '累计通关 40 个星域关卡。', eventType: 'clear_level', target: 40, rewardCores: 450, rewardItems: [{ itemType: 'material', itemId: 'mat_crystal_uncommon', quantity: 2 }, { itemType: 'booster', itemId: 'booster_overclock', quantity: 1 }], jumpTarget: { view: 'scene', sceneId: 'cyber_city' } },
     { id: 'con_upgrade_comms_tower_3', category: 'construction', tier: 3, title: '升级星际通讯塔', description: '将星际通讯塔升至 3 级，每日晶核奖励提升至 ×1.2。', eventType: 'build_or_upgrade', target: 3, targetBuildingId: 'comms_tower', targetBuildingLevel: 3, rewardCores: 480, rewardItems: [{ itemType: 'material', itemId: 'mat_circuit_uncommon', quantity: 1 }, { itemType: 'prop', itemId: 'undo', quantity: 2 }], jumpTarget: { view: 'base', buildingId: 'comms_tower' } },
-    { id: 'con_clear_60', category: 'construction', tier: 3, title: '深入深空实验室', description: '累计通关 60 个星域关卡。', eventType: 'clear_level', target: 60, rewardCores: 560, rewardItems: [{ itemType: 'material', itemId: 'mat_energy_rare', quantity: 1 }, { itemType: 'prop', itemId: 'magnet', quantity: 1 }], jumpTarget: { view: 'select', sceneId: 'deep_lab', level: 41 } },
-    { id: 'con_clear_80', category: 'construction', tier: 3, title: '攻克星际要塞', description: '累计通关 80 个星域关卡。', eventType: 'clear_level', target: 80, rewardCores: 660, rewardItems: [{ itemType: 'material', itemId: 'mat_mech_rare', quantity: 1 }, { itemType: 'prop', itemId: 'extra_slot', quantity: 1 }], jumpTarget: { view: 'select', sceneId: 'star_fortress', level: 61 } },
+    { id: 'con_clear_60', category: 'construction', tier: 3, title: '深入深空实验室', description: '累计通关 60 个星域关卡。', eventType: 'clear_level', target: 60, rewardCores: 560, rewardItems: [{ itemType: 'material', itemId: 'mat_energy_rare', quantity: 1 }, { itemType: 'prop', itemId: 'magnet', quantity: 1 }], jumpTarget: { view: 'scene', sceneId: 'deep_lab' } },
+    { id: 'con_clear_80', category: 'construction', tier: 3, title: '攻克星际要塞', description: '累计通关 80 个星域关卡。', eventType: 'clear_level', target: 80, rewardCores: 660, rewardItems: [{ itemType: 'material', itemId: 'mat_mech_rare', quantity: 1 }, { itemType: 'prop', itemId: 'extra_slot', quantity: 1 }], jumpTarget: { view: 'scene', sceneId: 'star_fortress' } },
 
     // Tier 4：稀有材料 + 扩容坞位 / 重排信标（仅能源核心满级送 1 中能量包）
     { id: 'con_upgrade_energy_core_5', category: 'construction', tier: 4, title: '满载能源核心', description: '将中央能源核心升至满级 5 级，能量上限达 50。', eventType: 'build_or_upgrade', target: 5, targetBuildingId: 'energy_core', targetBuildingLevel: 5, rewardCores: 750, rewardItems: [{ itemType: 'stamina_pack', itemId: 'stamina_pack_medium', quantity: 1 }, { itemType: 'material', itemId: 'mat_crystal_rare', quantity: 1 }, { itemType: 'prop', itemId: 'extra_slot', quantity: 1 }], jumpTarget: { view: 'base', buildingId: 'energy_core' } },
-    { id: 'con_clear_120', category: 'construction', tier: 4, title: '远征深空星域', description: '累计通关 120 个星域关卡。', eventType: 'clear_level', target: 120, rewardCores: 800, rewardItems: [{ itemType: 'material', itemId: 'mat_circuit_rare', quantity: 1 }, { itemType: 'prop', itemId: 'shuffle', quantity: 1 }], jumpTarget: { view: 'starmap' } },
+    { id: 'con_clear_120', category: 'construction', tier: 4, title: '远征深空星域', description: '累计通关 120 个星域关卡。', eventType: 'clear_level', target: 120, rewardCores: 800, rewardItems: [{ itemType: 'material', itemId: 'mat_circuit_rare', quantity: 1 }, { itemType: 'prop', itemId: 'shuffle', quantity: 1 }], jumpTarget: { view: 'mainline' } },
 ];
 
 const DAILY_MISSION_POOL: MissionTemplate[] = [
     // Tier 1：仅晶核 / 普通材料（移除能量包）
-    { id: 'daily_clear_2', category: 'daily', tier: 1, title: '日常巡航闯关', description: '今日成功通关任意 2 个星域关卡。', eventType: 'clear_level', target: 2, rewardCores: 80, rewardItems: [{ itemType: 'material', itemId: 'mat_crystal_common', quantity: 1 }], jumpTarget: { view: 'starmap' } },
-    { id: 'daily_earn_cores_100', category: 'daily', tier: 1, title: '收集晶核资源', description: '今日累计获取 100 晶核。', eventType: 'earn_cores', target: 100, rewardCores: 95, rewardItems: [{ itemType: 'material', itemId: 'mat_energy_common', quantity: 1 }], jumpTarget: { view: 'starmap' } },
+    { id: 'daily_clear_2', category: 'daily', tier: 1, title: '日常巡航闯关', description: '今日成功通关任意 2 个星域关卡。', eventType: 'clear_level', target: 2, rewardCores: 80, rewardItems: [{ itemType: 'material', itemId: 'mat_crystal_common', quantity: 1 }], jumpTarget: { view: 'mainline' } },
+    { id: 'daily_earn_cores_100', category: 'daily', tier: 1, title: '收集晶核资源', description: '今日累计获取 100 晶核。', eventType: 'earn_cores', target: 100, rewardCores: 95, rewardItems: [{ itemType: 'material', itemId: 'mat_energy_common', quantity: 1 }], jumpTarget: { view: 'mainline' } },
     { id: 'daily_claim_prod', category: 'daily', tier: 1, title: '基地产出巡检', description: '前往基地领取 1 次中央能源核心离线产出。', eventType: 'claim_base_prod', target: 1, rewardCores: 60, jumpTarget: { view: 'base', buildingId: 'energy_core' } },
-    { id: 'daily_collect_energy_common', category: 'daily', tier: 1, title: '回收能源电池', description: '通关任意主线关卡收集 1 个基础能源电池。', eventType: 'collect_material', target: 1, targetMaterialId: 'mat_energy_common', requiredMinClearedLevels: 2, requiredSceneId: 'star_mine', rewardCores: 90, rewardItems: [{ itemType: 'material', itemId: 'mat_mech_common', quantity: 1 }], jumpTarget: { view: 'starmap' } },
-    { id: 'daily_collect_mech_common', category: 'daily', tier: 1, title: '补给合金齿轮', description: '通关任意主线关卡收集 1 个合金齿轮组。', eventType: 'collect_material', target: 1, targetMaterialId: 'mat_mech_common', requiredMinClearedLevels: 2, requiredSceneId: 'star_mine', rewardCores: 90, rewardItems: [{ itemType: 'material', itemId: 'mat_energy_common', quantity: 1 }], jumpTarget: { view: 'starmap' } },
-    { id: 'daily_collect_circuit_common', category: 'daily', tier: 1, title: '采集基础电路板', description: '通关任意主线关卡收集 1 个基础电路板。', eventType: 'collect_material', target: 1, targetMaterialId: 'mat_circuit_common', requiredMinClearedLevels: 3, requiredSceneId: 'star_mine', rewardCores: 95, rewardItems: [{ itemType: 'material', itemId: 'mat_crystal_common', quantity: 1 }], jumpTarget: { view: 'starmap' } },
+    { id: 'daily_collect_energy_common', category: 'daily', tier: 1, title: '回收能源电池', description: '通关任意主线关卡收集 1 个基础能源电池。', eventType: 'collect_material', target: 1, targetMaterialId: 'mat_energy_common', requiredMinClearedLevels: 2, requiredSceneId: 'star_mine', rewardCores: 90, rewardItems: [{ itemType: 'material', itemId: 'mat_mech_common', quantity: 1 }], jumpTarget: { view: 'mainline' } },
+    { id: 'daily_collect_mech_common', category: 'daily', tier: 1, title: '补给合金齿轮', description: '通关任意主线关卡收集 1 个合金齿轮组。', eventType: 'collect_material', target: 1, targetMaterialId: 'mat_mech_common', requiredMinClearedLevels: 2, requiredSceneId: 'star_mine', rewardCores: 90, rewardItems: [{ itemType: 'material', itemId: 'mat_energy_common', quantity: 1 }], jumpTarget: { view: 'mainline' } },
+    { id: 'daily_collect_circuit_common', category: 'daily', tier: 1, title: '采集基础电路板', description: '通关任意主线关卡收集 1 个基础电路板。', eventType: 'collect_material', target: 1, targetMaterialId: 'mat_circuit_common', requiredMinClearedLevels: 3, requiredSceneId: 'star_mine', rewardCores: 95, rewardItems: [{ itemType: 'material', itemId: 'mat_crystal_common', quantity: 1 }], jumpTarget: { view: 'mainline' } },
 
     // Tier 2：超频 / 回溯 / 精良材料（移除能量包）
     { id: 'daily_craft_1', category: 'daily', tier: 2, title: '工坊加工委托', description: '在能源研究站或战术补给工坊完成 1 次加工/制造。', eventType: 'craft_item', target: 1, requiredBuildingId: 'research_lab', rewardCores: 120, rewardItems: [{ itemType: 'booster', itemId: 'booster_overclock', quantity: 1 }], jumpTarget: { view: 'base', buildingId: 'research_lab' } },
-    { id: 'daily_use_overclock', category: 'daily', tier: 2, title: '极速超频调度', description: '今日在局内激活 1 次「超频」模块。', eventType: 'use_overclock', target: 1, requiredBuildingId: 'supply_workshop', rewardCores: 145, rewardItems: [{ itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 1 }], jumpTarget: { view: 'starmap' } },
-    { id: 'daily_clear_4_mid', category: 'daily', tier: 2, title: '深度星域推进', description: '今日成功通关任意 4 个星域关卡。', eventType: 'clear_level', target: 4, requiredMinClearedLevels: 15, rewardCores: 140, rewardItems: [{ itemType: 'prop', itemId: 'undo', quantity: 1 }], jumpTarget: { view: 'starmap' } },
-    { id: 'daily_collect_uncommon', category: 'daily', tier: 2, title: '采集精良材料', description: '今日通关获取任意 1 个精良品质材料。', eventType: 'collect_material', targetQuality: 'uncommon', target: 1, requiredMinClearedLevels: 18, rewardCores: 150, rewardItems: [{ itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 1 }], jumpTarget: { view: 'select', sceneId: 'cyber_city', level: 25 } },
+    { id: 'daily_use_overclock', category: 'daily', tier: 2, title: '极速超频调度', description: '今日在局内激活 1 次「超频」模块。', eventType: 'use_overclock', target: 1, requiredBuildingId: 'supply_workshop', rewardCores: 145, rewardItems: [{ itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 1 }], jumpTarget: { view: 'mainline' } },
+    { id: 'daily_clear_4_mid', category: 'daily', tier: 2, title: '深度星域推进', description: '今日成功通关任意 4 个星域关卡。', eventType: 'clear_level', target: 4, requiredMinClearedLevels: 15, rewardCores: 140, rewardItems: [{ itemType: 'prop', itemId: 'undo', quantity: 1 }], jumpTarget: { view: 'mainline' } },
+    { id: 'daily_collect_uncommon', category: 'daily', tier: 2, title: '采集精良材料', description: '今日通关获取任意 1 个精良品质材料。', eventType: 'collect_material', targetQuality: 'uncommon', target: 1, requiredMinClearedLevels: 18, rewardCores: 150, rewardItems: [{ itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 1 }], jumpTarget: { view: 'quality_drop', quality: 'uncommon' } },
 
     // Tier 3：精良/稀有材料 / 磁吸 / 扩容坞位（移除能量包）
-    { id: 'daily_clear_6_high', category: 'daily', tier: 3, title: '星域强袭行动', description: '今日成功通关任意 6 个星域关卡。', eventType: 'clear_level', target: 6, requiredMinClearedLevels: 35, rewardCores: 190, rewardItems: [{ itemType: 'prop', itemId: 'magnet', quantity: 1 }], jumpTarget: { view: 'starmap' } },
-    { id: 'daily_collect_rare', category: 'daily', tier: 3, title: '回收稀有战略品', description: '今日通关攻坚关获取任意 1 个稀有品质材料。', eventType: 'collect_material', targetQuality: 'rare', target: 1, requiredMinClearedLevels: 45, rewardCores: 230, rewardItems: [{ itemType: 'material', itemId: 'mat_circuit_uncommon', quantity: 1 }], jumpTarget: { view: 'select', sceneId: 'deep_lab', level: 50 } },
+    { id: 'daily_clear_6_high', category: 'daily', tier: 3, title: '星域强袭行动', description: '今日成功通关任意 6 个星域关卡。', eventType: 'clear_level', target: 6, requiredMinClearedLevels: 35, rewardCores: 190, rewardItems: [{ itemType: 'prop', itemId: 'magnet', quantity: 1 }], jumpTarget: { view: 'mainline' } },
+    { id: 'daily_collect_rare', category: 'daily', tier: 3, title: '回收稀有战略品', description: '今日通关攻坚关获取任意 1 个稀有品质材料。', eventType: 'collect_material', targetQuality: 'rare', target: 1, requiredMinClearedLevels: 45, rewardCores: 230, rewardItems: [{ itemType: 'material', itemId: 'mat_circuit_uncommon', quantity: 1 }], jumpTarget: { view: 'quality_drop', quality: 'rare' } },
     { id: 'daily_endless_1', category: 'daily', tier: 3, title: '无尽裂隙试炼', description: '今日在无尽裂隙中通关任意 1 个裂隙关卡。', eventType: 'endless_clear', target: 1, requiredMinClearedLevels: ENDLESS_UNLOCK_LEVEL, requiredEndlessUnlocked: true, rewardCores: 180, rewardItems: [{ itemType: 'material', itemId: 'mat_crystal_uncommon', quantity: 1 }], jumpTarget: { view: 'endless' } },
     { id: 'daily_collect_rift_shard', category: 'daily', tier: 3, title: '裂隙星晶采集', description: '前往无尽裂隙收集 1 个裂隙星晶。', eventType: 'collect_material', target: 1, targetMaterialId: 'mat_rift_shard', requiredMinClearedLevels: ENDLESS_UNLOCK_LEVEL, requiredEndlessUnlocked: true, rewardCores: 250, rewardItems: [{ itemType: 'material', itemId: 'mat_energy_rare', quantity: 1 }], jumpTarget: { view: 'endless', materialId: 'mat_rift_shard' } },
     { id: 'daily_collect_void_core', category: 'daily', tier: 3, title: '虚空碎片回收', description: '前往无尽裂隙收集 1 个虚空核心碎片。', eventType: 'collect_material', target: 1, targetMaterialId: 'mat_void_core', requiredMinClearedLevels: ENDLESS_UNLOCK_LEVEL, requiredEndlessUnlocked: true, rewardCores: 240, rewardItems: [{ itemType: 'prop', itemId: 'magnet', quantity: 1 }], jumpTarget: { view: 'endless', materialId: 'mat_void_core' } },
@@ -596,6 +597,78 @@ export class LocalGameEngine {
         const cur = doc.levels[String(level)];
         if (Boolean(cur?.adUnlocked || (cur?.bestStars || 0) > 0)) return true;
         return this.areAllPriorLevelsInSceneCleared(doc, level);
+    }
+
+    private computeMainlineLevel(doc: any): number {
+        for (let lv = 1; lv <= TOTAL_CAMPAIGN_LEVELS; lv++) {
+            const sc = getSceneForLevel(lv);
+            if (
+                this.isSceneUnlocked(doc, sc.id)
+                && this.areAllPriorLevelsInSceneCleared(doc, lv)
+                && ((doc.levels[String(lv)]?.bestStars) || 0) <= 0
+            ) {
+                return lv;
+            }
+        }
+        for (let lv = 1; lv <= TOTAL_CAMPAIGN_LEVELS; lv++) {
+            if (this.isLevelUnlocked(doc, lv) && ((doc.levels[String(lv)]?.bestStars) || 0) <= 0) {
+                return lv;
+            }
+        }
+        return this.getTotalClearedLevels(doc) >= TOTAL_CAMPAIGN_LEVELS ? TOTAL_CAMPAIGN_LEVELS : 1;
+    }
+
+    private ensureDailyOverclockGift(doc: any, now: Date): boolean {
+        const dk = getDayKey(now);
+        if (doc.account.dailyOverclockGiftDayKey === dk) return false;
+        doc.account.dailyOverclockGiftDayKey = dk;
+        const g = this.grantItemWithCap(doc, 'booster', 'booster_overclock', 1);
+        doc.account.dailyOverclockGift = {
+            dayKey: dk,
+            grantedQty: g.grantedQty,
+            overflowConvertedCores: g.convertedCores,
+        };
+        return true;
+    }
+
+    private completeBuildingUpgrade(doc: any, buildingId: string, now: Date): string[] {
+        const cfg = getBuildingDef(buildingId);
+        const st = doc.buildings[buildingId];
+        if (!cfg || !st) return [];
+        const targetLv = Math.min(cfg.maxLevel, Number(st.upgradeTargetLevel) || (st.level + 1));
+        const nextCfg = cfg.levels.find((l) => l.level === targetLv);
+        st.level = targetLv;
+        st.status = 'idle';
+        st.upgradeTargetLevel = null;
+        st.upgradeStartedAt = null;
+        st.upgradeFinishAt = null;
+        st.upgradeEndAt = null;
+        if (buildingId === 'energy_core') {
+            if (nextCfg?.staminaMax) doc.account.staminaMax = nextCfg.staminaMax;
+            if (!st.prodLastClaimAt) st.prodLastClaimAt = now.toISOString();
+        }
+        this.ensureMissions(doc, now);
+        return this.advanceMissions(
+            doc,
+            { type: 'build_or_upgrade', buildingId, buildingLevel: targetLv },
+            now
+        );
+    }
+
+    private syncBuildingUpgrades(doc: any, now: Date): boolean {
+        let changed = false;
+        const nowMs = now.getTime();
+        for (const cfg of V2_BUILDINGS) {
+            if (!cfg.enabled) continue;
+            const st = doc.buildings[cfg.id];
+            if (!st) continue;
+            const finIso = st.upgradeFinishAt || st.upgradeEndAt;
+            if (st.status === 'upgrading' && finIso && Date.parse(finIso) <= nowMs) {
+                this.completeBuildingUpgrade(doc, cfg.id, now);
+                changed = true;
+            }
+        }
+        return changed;
     }
 
     private syncBuildingUnlocks(doc: any): void {
@@ -1410,7 +1483,10 @@ export class LocalGameEngine {
                 buildingId: cfg.id,
                 level: st.level,
                 status: st.status,
-                upgradeEndAt: st.upgradeEndAt || null,
+                upgradeEndAt: st.upgradeFinishAt || st.upgradeEndAt || null,
+                upgradeTargetLevel: st.upgradeTargetLevel || null,
+                upgradeStartedAt: st.upgradeStartedAt || null,
+                upgradeFinishAt: st.upgradeFinishAt || st.upgradeEndAt || null,
                 prodLastClaimAt: st.prodLastClaimAt || null,
                 pendingYield,
                 craftQueue: queue,
@@ -1488,6 +1564,7 @@ export class LocalGameEngine {
             buildings,
             missions,
             dailyBonus,
+            dailyLoginGift: doc.account.dailyOverclockGift || null,
             endlessGroup,
             baseShield,
             spaceEvent,
@@ -1591,10 +1668,14 @@ export class LocalGameEngine {
                 maxDropChance: MAX_DROP_CHANCE,
                 itemInventoryCaps: ITEM_INVENTORY_CAPS,
                 itemOverflowCores: ITEM_OVERFLOW_CORES,
+                buildingSpeedupCoresPerMinute: BUILDING_SPEEDUP_CORES_PER_MINUTE,
             };
         }
 
         if (action === 'player/state') {
+            this.syncBuildingUpgrades(doc, now);
+            this.ensureDailyOverclockGift(doc, now);
+            doc.account.currentLevel = this.computeMainlineLevel(doc);
             const state = this.formatStatePayload(doc, now);
             this.persist(now);
             return { configVersion: V2_CONFIG_VERSION, state };
@@ -1612,6 +1693,7 @@ export class LocalGameEngine {
         }
 
         if (action === 'battle/start') {
+            this.syncBuildingUpgrades(doc, now);
             const mode: 'campaign' | 'endless' | 'event' =
                 payload.mode === 'endless' ? 'endless' : payload.mode === 'event' ? 'event' : 'campaign';
             const levelOrWave = Number(payload.levelOrWave);
@@ -1812,6 +1894,7 @@ export class LocalGameEngine {
         }
 
         if (action === 'battle/finish') {
+            this.syncBuildingUpgrades(doc, now);
             const sessionId = String(payload.sessionId || '');
             const resultType =
                 payload.result === 'abandoned'
@@ -1906,17 +1989,7 @@ export class LocalGameEngine {
                 if (session.levelOrWave > doc.account.maxClearedLevel) {
                     doc.account.maxClearedLevel = session.levelOrWave;
                 }
-                if (this.areAllPriorLevelsInSceneCleared(doc, session.levelOrWave)) {
-                    let nextLv = Math.max(doc.account.currentLevel || 1, session.levelOrWave + 1);
-                    while (
-                        nextLv < TOTAL_CAMPAIGN_LEVELS &&
-                        (doc.levels[String(nextLv)]?.bestStars || 0) > 0 &&
-                        this.areAllPriorLevelsInSceneCleared(doc, nextLv)
-                    ) {
-                        nextLv += 1;
-                    }
-                    doc.account.currentLevel = Math.min(TOTAL_CAMPAIGN_LEVELS, nextLv);
-                }
+                doc.account.currentLevel = this.computeMainlineLevel(doc);
 
                 // 1) 普通材料通用底池（所有主线关共享全局保底 0:pool_common；命中后按星域偏向抽取 1 种）
                 const commonMats = getCommonMaterials();
@@ -2152,6 +2225,7 @@ export class LocalGameEngine {
 
         if (action === 'base/building/upgrade') {
             const { result } = this.runIdempotent(doc, String(payload.requestId || ''), 'building_upgrade', now, () => {
+                this.syncBuildingUpgrades(doc, now);
                 const buildingId = String(payload.buildingId || '');
                 const cfg = getBuildingDef(buildingId);
                 if (!cfg || !cfg.enabled) throw new LocalEngineError('BUILDING_NOT_AVAILABLE', '该建筑暂未开放');
@@ -2160,6 +2234,7 @@ export class LocalGameEngine {
 
                 const st = doc.buildings[buildingId];
                 if (!st) throw new LocalEngineError('BUILDING_NOT_FOUND', '建筑状态未初始化');
+                if (st.status === 'upgrading') throw new LocalEngineError('BUILDING_UPGRADING', '该建筑正在施工中');
                 if (st.level === 0 && this.getTotalClearedLevels(doc) < cfg.unlockMinClearedLevels) {
                     throw new LocalEngineError('BUILDING_LOCKED', cfg.unlockDescription);
                 }
@@ -2180,33 +2255,127 @@ export class LocalGameEngine {
                 for (const mat of nextCfg.upgradeMaterials) {
                     this.addInvQty(doc, mat.itemType, mat.itemId, -mat.quantity);
                 }
-                if (buildingId === 'energy_core' && nextCfg.staminaMax) {
-                    doc.account.staminaMax = nextCfg.staminaMax;
+                const durationSec = Math.max(0, Number(nextCfg.buildDurationSeconds) || 0);
+                if (durationSec <= 0) {
+                    st.upgradeTargetLevel = nextLevel;
+                    const claimableMissions = this.completeBuildingUpgrade(doc, buildingId, now);
+                    this.persist(now);
+                    return {
+                        buildingId,
+                        status: 'idle',
+                        level: st.level,
+                        targetLevel: st.level,
+                        durationSeconds: 0,
+                        spentCores: nextCfg.upgradeCores,
+                        spentMaterials: nextCfg.upgradeMaterials,
+                        claimableMissions,
+                    };
                 }
-                st.level = nextLevel;
-                st.status = 'idle';
-                if (buildingId === 'energy_core' && !st.prodLastClaimAt) {
-                    st.prodLastClaimAt = now.toISOString();
-                }
-                const claimableMissions = this.advanceMissions(
-                    doc,
-                    { type: 'build_or_upgrade', buildingId, buildingLevel: nextLevel },
-                    now
-                );
+                const finishIso = new Date(now.getTime() + durationSec * 1000).toISOString();
+                st.status = 'upgrading';
+                st.upgradeTargetLevel = nextLevel;
+                st.upgradeStartedAt = now.toISOString();
+                st.upgradeFinishAt = finishIso;
+                st.upgradeEndAt = finishIso;
                 this.persist(now);
                 return {
                     buildingId,
-                    level: nextLevel,
+                    status: 'upgrading',
+                    level: st.level,
+                    targetLevel: nextLevel,
+                    durationSeconds: durationSec,
+                    upgradeStartedAt: st.upgradeStartedAt,
+                    upgradeFinishAt: st.upgradeFinishAt,
                     spentCores: nextCfg.upgradeCores,
                     spentMaterials: nextCfg.upgradeMaterials,
-                    claimableMissions,
+                    claimableMissions: [],
                 };
+            });
+            return result;
+        }
+
+        if (action === 'base/building/speedup') {
+            const { result } = this.runIdempotent(doc, String(payload.requestId || ''), 'building_speedup', now, () => {
+                this.syncBuildingUpgrades(doc, now);
+                const buildingId = String(payload.buildingId || '');
+                const st = doc.buildings[buildingId];
+                if (!st) throw new LocalEngineError('BUILDING_NOT_FOUND', '建筑不存在');
+                if (st.status !== 'upgrading' || !(st.upgradeFinishAt || st.upgradeEndAt)) {
+                    return {
+                        buildingId,
+                        completed: true,
+                        alreadyCompleted: true,
+                        level: st.level,
+                        usedCard: false,
+                        speedupCoresSpent: 0,
+                        remainingSeconds: 0,
+                        claimableMissions: [],
+                    };
+                }
+                const finishIso = st.upgradeFinishAt || st.upgradeEndAt;
+                const remainingMs = Math.max(0, Date.parse(finishIso) - now.getTime());
+                if (payload.useCard) {
+                    if (this.getInvQty(doc, 'booster', 'booster_build_speedup') < 1) {
+                        throw new LocalEngineError('INSUFFICIENT_ITEM', '工坊加速卡不足');
+                    }
+                    this.addInvQty(doc, 'booster', 'booster_build_speedup', -1);
+                    const reduceSec = V2_BOOSTERS.booster_build_speedup.buildSpeedupSeconds || 1800;
+                    const newFinishMs = Date.parse(finishIso) - reduceSec * 1000;
+                    if (newFinishMs <= now.getTime()) {
+                        const claimableMissions = this.completeBuildingUpgrade(doc, buildingId, now);
+                        this.persist(now);
+                        return {
+                            buildingId,
+                            completed: true,
+                            level: st.level,
+                            usedCard: true,
+                            speedupCoresSpent: 0,
+                            remainingSeconds: 0,
+                            claimableMissions,
+                        };
+                    }
+                    const nextIso = new Date(newFinishMs).toISOString();
+                    st.upgradeFinishAt = nextIso;
+                    st.upgradeEndAt = nextIso;
+                    this.persist(now);
+                    return {
+                        buildingId,
+                        completed: false,
+                        level: st.level,
+                        targetLevel: st.upgradeTargetLevel,
+                        upgradeFinishAt: nextIso,
+                        remainingSeconds: Math.ceil((newFinishMs - now.getTime()) / 1000),
+                        usedCard: true,
+                        speedupCoresSpent: 0,
+                        claimableMissions: [],
+                    };
+                }
+                if (payload.speedupWithCores) {
+                    const cost = Math.max(1, Math.ceil(remainingMs / 60000)) * BUILDING_SPEEDUP_CORES_PER_MINUTE;
+                    if (doc.account.cores < cost) {
+                        throw new LocalEngineError('INSUFFICIENT_CORES', '晶核不足，无法加速');
+                    }
+                    doc.account.cores -= cost;
+                    const claimableMissions = this.completeBuildingUpgrade(doc, buildingId, now);
+                    this.persist(now);
+                    return {
+                        buildingId,
+                        completed: true,
+                        level: st.level,
+                        usedCard: false,
+                        speedupCoresSpent: cost,
+                        remainingSeconds: 0,
+                        claimableMissions,
+                    };
+                }
+                throw new LocalEngineError('INVALID_SPEEDUP_MODE', '请指定加速方式');
             });
             return result;
         }
 
         if (action === 'base/building/claim') {
             const { result } = this.runIdempotent(doc, String(payload.requestId || ''), 'building_claim', now, () => {
+                this.syncBuildingUpgrades(doc, now);
                 const buildingId = payload.buildingId;
                 if (buildingId !== 'energy_core') {
                     throw new LocalEngineError('INVALID_BUILDING', '仅中央能源核心支持离线产出领取');
@@ -2258,6 +2427,7 @@ export class LocalGameEngine {
 
         if (action === 'base/craft/start') {
             const { result } = this.runIdempotent(doc, String(payload.requestId || ''), 'craft_start', now, () => {
+                this.syncBuildingUpgrades(doc, now);
                 const dk = getDayKey(now);
                 const recipe = getRecipeDef(String(payload.recipeId || ''));
                 if (!recipe) throw new LocalEngineError('RECIPE_NOT_FOUND', '配方不存在');
@@ -2329,6 +2499,7 @@ export class LocalGameEngine {
 
         if (action === 'base/craft/claim') {
             const { result } = this.runIdempotent(doc, String(payload.requestId || ''), 'craft_claim', now, () => {
+                this.syncBuildingUpgrades(doc, now);
                 const buildingId = payload.buildingId;
                 const entryId = String(payload.entryId || '');
                 const st = doc.buildings[buildingId];
@@ -2376,6 +2547,7 @@ export class LocalGameEngine {
 
         if (action === 'mission/claim') {
             const { result } = this.runIdempotent(doc, String(payload.requestId || ''), 'mission_claim', now, () => {
+                this.syncBuildingUpgrades(doc, now);
                 this.ensureMissions(doc, now);
                 const missionId = String(payload.missionId || '');
                 const periodKey = String(payload.periodKey || 'permanent');
@@ -2430,6 +2602,7 @@ export class LocalGameEngine {
 
         if (action === 'mission/claim_all') {
             const { result } = this.runIdempotent(doc, String(payload.requestId || ''), 'mission_claim_all', now, () => {
+                this.syncBuildingUpgrades(doc, now);
                 this.ensureMissions(doc, now);
                 const dk = getDayKey(now);
                 this.syncSpaceEvent(doc, now);

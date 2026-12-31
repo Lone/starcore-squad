@@ -99,6 +99,9 @@ export interface ServerBuildingState {
     level: number;
     status: 'locked' | 'idle' | 'upgrading';
     upgradeEndAt: string | null;
+    upgradeTargetLevel?: number | null;
+    upgradeStartedAt?: string | null;
+    upgradeFinishAt?: string | null;
     prodLastClaimAt: string | null;
     pendingYield: ServerBuildingPendingYield | null;
     craftQueue: ServerCraftQueueEntry[];
@@ -232,6 +235,7 @@ export interface ServerPlayerState {
     buildings: ServerBuildingState[];
     missions: ServerMissionState[];
     dailyBonus?: ServerDailyBonusState;
+    dailyLoginGift?: { dayKey: string; grantedQty: number; overflowConvertedCores: number } | null;
     endlessGroup?: ServerEndlessGroupState;
     baseShield?: ServerBaseShieldState;
     spaceEvent?: ServerSpaceEventState | null;
@@ -325,8 +329,9 @@ export class GameState {
             this.pityMap.set(`${p.level}:${p.materialId}`, p.missCount);
         }
 
+        const resolvedCurrentLevel = this.computeMainlineLevel(levelStars);
         this.save = {
-            currentLevel: Math.max(1, Math.min(TOTAL_CAMPAIGN_LEVELS, state.account.currentLevel || 1)),
+            currentLevel: resolvedCurrentLevel,
             maxClearedLevel: Math.max(0, Math.min(TOTAL_CAMPAIGN_LEVELS, state.account.maxClearedLevel || 0)),
             levelStars,
             endlessBestWave: state.account.endlessBestWave || 0,
@@ -339,6 +344,45 @@ export class GameState {
                 avatarUrl: state.user?.avatarUrl || '',
             },
         };
+    }
+
+    private computeMainlineLevel(
+        levelStars: Record<number, number> = this.save.levelStars
+    ): number {
+        const isCleared = (lv: number) => (levelStars[lv] || 0) > 0;
+        const isSeq = (lv: number) => {
+            const sc = getSceneForLevel(lv);
+            for (let k = sc.startLevel; k < lv; k++) {
+                if (!isCleared(k)) return false;
+            }
+            return true;
+        };
+        // 第一遍：严格按主线顺序寻找首个已解锁星域内前置全通且未通关的关卡
+        for (let lv = 1; lv <= TOTAL_CAMPAIGN_LEVELS; lv++) {
+            const sc = getSceneForLevel(lv);
+            if (this.isSceneUnlocked(sc.id) && isSeq(lv) && !isCleared(lv)) {
+                return lv;
+            }
+        }
+        // 第二遍：兜底寻找首个已解锁但未通关的关卡
+        for (let lv = 1; lv <= TOTAL_CAMPAIGN_LEVELS; lv++) {
+            const sc = getSceneForLevel(lv);
+            const unlocked = this.isSceneUnlocked(sc.id) && (
+                lv === sc.startLevel || Boolean(this.levelMap.get(lv)?.adUnlocked) || isCleared(lv) || isSeq(lv)
+            );
+            if (unlocked && !isCleared(lv)) {
+                return lv;
+            }
+        }
+        return Object.keys(levelStars).length >= TOTAL_CAMPAIGN_LEVELS ? TOTAL_CAMPAIGN_LEVELS : 1;
+    }
+
+    public getMainlineLevel(): number {
+        return this.computeMainlineLevel(this.save.levelStars);
+    }
+
+    public getDailyLoginGift(): { dayKey: string; grantedQty: number; overflowConvertedCores: number } | null {
+        return this.serverState?.dailyLoginGift ?? null;
     }
 
     public async refreshFromServer(): Promise<ServerPlayerState> {

@@ -85,6 +85,7 @@ export interface MaterialDef {
 export interface BuildingLevelDef {
     level: number;
     requiredClearedLevels?: number;
+    buildDurationSeconds?: number;
     upgradeCores: number;
     upgradeMaterials: ResourceCost[];
     staminaMax?: number;
@@ -130,6 +131,7 @@ export interface BoosterDef {
 export let V2_CONFIG_VERSION = '2.2.0-phase1';
 
 export let MAX_DROP_CHANCE = 0.90;
+export let BUILDING_SPEEDUP_CORES_PER_MINUTE = 10;
 
 export let ENDLESS_DAILY_FREE_REFRESHES = 2;
 export let ENDLESS_MISSION_APPEAR_CURVE: number[] = [0.35, 0.55, 0.72, 0.85, 0.90];
@@ -173,12 +175,12 @@ export let COMMON_POOL_PITY_CURVE: number[] = [0.50, 0.72, 0.90];
 export let ITEM_INVENTORY_CAPS: Record<string, number> = {
     'stamina_pack:stamina_pack_small': 5,
     'stamina_pack:stamina_pack_medium': 3,
-    'booster:booster_overclock': 10,
-    'booster:booster_build_speedup': 10,
-    'prop:undo': 10,
-    'prop:magnet': 8,
-    'prop:extra_slot': 6,
-    'prop:shuffle': 5,
+    'booster:booster_overclock': 3,
+    'booster:booster_build_speedup': 3,
+    'prop:undo': 3,
+    'prop:magnet': 3,
+    'prop:extra_slot': 3,
+    'prop:shuffle': 3,
 };
 
 export let ITEM_OVERFLOW_CORES: Record<string, number> = {
@@ -420,11 +422,11 @@ export let V2_BUILDINGS: BuildingDef[] = [
         unlockDescription: '基地初始核心建筑',
         description: '提升能量上限，并离线自动生成备用能量包与基础晶核。',
         levels: [
-            { level: 1, upgradeCores: 0, upgradeMaterials: [], staminaMax: 30, coresPerHour: 15, coresStorageCap: 180, staminaPackIntervalSeconds: 0, staminaPackStorageCap: 0 },
-            { level: 2, upgradeCores: 300, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_crystal_common', quantity: 2 }, { itemType: 'material', itemId: 'mat_energy_common', quantity: 2 }], staminaMax: 35, coresPerHour: 22, coresStorageCap: 264, staminaPackIntervalSeconds: 0, staminaPackStorageCap: 0 },
-            { level: 3, upgradeCores: 750, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 2 }, { itemType: 'material', itemId: 'mat_mech_uncommon', quantity: 2 }], staminaMax: 40, coresPerHour: 30, coresStorageCap: 360, staminaPackIntervalSeconds: 12 * 3600, staminaPackStorageCap: 1 },
-            { level: 4, upgradeCores: 1500, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 3 }, { itemType: 'material', itemId: 'mat_crystal_uncommon', quantity: 3 }], staminaMax: 45, coresPerHour: 40, coresStorageCap: 480, staminaPackIntervalSeconds: 10 * 3600, staminaPackStorageCap: 1 },
-            { level: 5, upgradeCores: 2800, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_energy_rare', quantity: 2 }, { itemType: 'material', itemId: 'mat_crystal_rare', quantity: 2 }], staminaMax: 50, coresPerHour: 52, coresStorageCap: 624, staminaPackIntervalSeconds: 8 * 3600, staminaPackStorageCap: 2 },
+            { level: 1, buildDurationSeconds: 0, upgradeCores: 0, upgradeMaterials: [], staminaMax: 30, coresPerHour: 15, coresStorageCap: 180, staminaPackIntervalSeconds: 0, staminaPackStorageCap: 0 },
+            { level: 2, buildDurationSeconds: 300, upgradeCores: 300, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_crystal_common', quantity: 2 }, { itemType: 'material', itemId: 'mat_energy_common', quantity: 2 }], staminaMax: 35, coresPerHour: 22, coresStorageCap: 264, staminaPackIntervalSeconds: 0, staminaPackStorageCap: 0 },
+            { level: 3, buildDurationSeconds: 900, upgradeCores: 750, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 2 }, { itemType: 'material', itemId: 'mat_mech_uncommon', quantity: 2 }], staminaMax: 40, coresPerHour: 30, coresStorageCap: 360, staminaPackIntervalSeconds: 12 * 3600, staminaPackStorageCap: 1 },
+            { level: 4, buildDurationSeconds: 1800, upgradeCores: 1500, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 3 }, { itemType: 'material', itemId: 'mat_crystal_uncommon', quantity: 3 }], staminaMax: 45, coresPerHour: 40, coresStorageCap: 480, staminaPackIntervalSeconds: 10 * 3600, staminaPackStorageCap: 1 },
+            { level: 5, buildDurationSeconds: 3600, upgradeCores: 2800, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_energy_rare', quantity: 2 }, { itemType: 'material', itemId: 'mat_crystal_rare', quantity: 2 }], staminaMax: 50, coresPerHour: 52, coresStorageCap: 624, staminaPackIntervalSeconds: 8 * 3600, staminaPackStorageCap: 2 },
         ],
     },
     {
@@ -437,11 +439,11 @@ export let V2_BUILDINGS: BuildingDef[] = [
         unlockDescription: '通关 3 关后开放建造',
         description: '将低品质材料加工合成为精良或稀有材料（传说材料不可合成）。',
         levels: [
-            { level: 1, upgradeCores: 200, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_crystal_common', quantity: 2 }], queueSlots: 1, craftTimeMultiplier: 1.0 },
-            { level: 2, upgradeCores: 500, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_energy_common', quantity: 3 }, { itemType: 'material', itemId: 'mat_mech_common', quantity: 2 }], queueSlots: 1, craftTimeMultiplier: 0.9 },
-            { level: 3, upgradeCores: 1100, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_crystal_uncommon', quantity: 2 }, { itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 2 }], queueSlots: 2, craftTimeMultiplier: 0.8 },
-            { level: 4, upgradeCores: 2100, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_circuit_uncommon', quantity: 3 }, { itemType: 'material', itemId: 'mat_mech_uncommon', quantity: 3 }], queueSlots: 2, craftTimeMultiplier: 0.7 },
-            { level: 5, upgradeCores: 3600, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_circuit_rare', quantity: 2 }, { itemType: 'material', itemId: 'mat_energy_rare', quantity: 2 }], queueSlots: 3, craftTimeMultiplier: 0.6 },
+            { level: 1, buildDurationSeconds: 60, upgradeCores: 200, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_crystal_common', quantity: 2 }], queueSlots: 1, craftTimeMultiplier: 1.0 },
+            { level: 2, buildDurationSeconds: 300, upgradeCores: 500, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_energy_common', quantity: 3 }, { itemType: 'material', itemId: 'mat_mech_common', quantity: 2 }], queueSlots: 1, craftTimeMultiplier: 0.9 },
+            { level: 3, buildDurationSeconds: 900, upgradeCores: 1100, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_crystal_uncommon', quantity: 2 }, { itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 2 }], queueSlots: 2, craftTimeMultiplier: 0.8 },
+            { level: 4, buildDurationSeconds: 1800, upgradeCores: 2100, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_circuit_uncommon', quantity: 3 }, { itemType: 'material', itemId: 'mat_mech_uncommon', quantity: 3 }], queueSlots: 2, craftTimeMultiplier: 0.7 },
+            { level: 5, buildDurationSeconds: 3600, upgradeCores: 3600, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_circuit_rare', quantity: 2 }, { itemType: 'material', itemId: 'mat_energy_rare', quantity: 2 }], queueSlots: 3, craftTimeMultiplier: 0.6 },
         ],
     },
     {
@@ -454,11 +456,11 @@ export let V2_BUILDINGS: BuildingDef[] = [
         unlockDescription: '通关 6 关后开放建造',
         description: '按强度阶梯限量制造超频、回溯、磁吸、扩槽与重排信标（洗牌）。',
         levels: [
-            { level: 1, upgradeCores: 260, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_mech_common', quantity: 2 }, { itemType: 'material', itemId: 'mat_energy_common', quantity: 1 }], queueSlots: 1, craftTimeMultiplier: 1.0 },
-            { level: 2, upgradeCores: 600, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_mech_common', quantity: 3 }, { itemType: 'material', itemId: 'mat_crystal_common', quantity: 3 }], queueSlots: 2, craftTimeMultiplier: 0.9 },
-            { level: 3, upgradeCores: 1250, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_mech_uncommon', quantity: 2 }, { itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 2 }], queueSlots: 2, craftTimeMultiplier: 0.8 },
-            { level: 4, upgradeCores: 2300, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_mech_uncommon', quantity: 4 }, { itemType: 'material', itemId: 'mat_crystal_uncommon', quantity: 2 }], queueSlots: 3, craftTimeMultiplier: 0.7 },
-            { level: 5, upgradeCores: 3900, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_mech_rare', quantity: 2 }, { itemType: 'material', itemId: 'mat_energy_rare', quantity: 2 }], queueSlots: 3, craftTimeMultiplier: 0.6 },
+            { level: 1, buildDurationSeconds: 120, upgradeCores: 260, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_mech_common', quantity: 2 }, { itemType: 'material', itemId: 'mat_energy_common', quantity: 1 }], queueSlots: 1, craftTimeMultiplier: 1.0 },
+            { level: 2, buildDurationSeconds: 300, upgradeCores: 600, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_mech_common', quantity: 3 }, { itemType: 'material', itemId: 'mat_crystal_common', quantity: 3 }], queueSlots: 2, craftTimeMultiplier: 0.9 },
+            { level: 3, buildDurationSeconds: 900, upgradeCores: 1250, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_mech_uncommon', quantity: 2 }, { itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 2 }], queueSlots: 2, craftTimeMultiplier: 0.8 },
+            { level: 4, buildDurationSeconds: 1800, upgradeCores: 2300, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_mech_uncommon', quantity: 4 }, { itemType: 'material', itemId: 'mat_crystal_uncommon', quantity: 2 }], queueSlots: 3, craftTimeMultiplier: 0.7 },
+            { level: 5, buildDurationSeconds: 3600, upgradeCores: 3900, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_mech_rare', quantity: 2 }, { itemType: 'material', itemId: 'mat_energy_rare', quantity: 2 }], queueSlots: 3, craftTimeMultiplier: 0.6 },
         ],
     },
     {
@@ -471,11 +473,11 @@ export let V2_BUILDINGS: BuildingDef[] = [
         unlockDescription: '通关 10 关后开放建造',
         description: '扩展每日任务与委托槽位，并提升任务奖励倍率。',
         levels: [
-            { level: 1, upgradeCores: 320, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_circuit_common', quantity: 2 }, { itemType: 'material', itemId: 'mat_energy_common', quantity: 2 }], dailyMissionSlots: 3, missionRewardMultiplier: 1.0 },
-            { level: 2, upgradeCores: 700, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_circuit_common', quantity: 3 }, { itemType: 'material', itemId: 'mat_mech_common', quantity: 3 }], dailyMissionSlots: 4, missionRewardMultiplier: 1.1 },
-            { level: 3, upgradeCores: 1350, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_circuit_uncommon', quantity: 2 }, { itemType: 'material', itemId: 'mat_mech_uncommon', quantity: 2 }], dailyMissionSlots: 4, missionRewardMultiplier: 1.2 },
-            { level: 4, upgradeCores: 2450, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_circuit_uncommon', quantity: 3 }, { itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 3 }], dailyMissionSlots: 5, missionRewardMultiplier: 1.3 },
-            { level: 5, upgradeCores: 4100, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_circuit_rare', quantity: 2 }, { itemType: 'material', itemId: 'mat_crystal_rare', quantity: 2 }], dailyMissionSlots: 5, missionRewardMultiplier: 1.4 },
+            { level: 1, buildDurationSeconds: 180, upgradeCores: 320, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_circuit_common', quantity: 2 }, { itemType: 'material', itemId: 'mat_energy_common', quantity: 2 }], dailyMissionSlots: 3, missionRewardMultiplier: 1.0 },
+            { level: 2, buildDurationSeconds: 300, upgradeCores: 700, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_circuit_common', quantity: 3 }, { itemType: 'material', itemId: 'mat_mech_common', quantity: 3 }], dailyMissionSlots: 4, missionRewardMultiplier: 1.1 },
+            { level: 3, buildDurationSeconds: 900, upgradeCores: 1350, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_circuit_uncommon', quantity: 2 }, { itemType: 'material', itemId: 'mat_mech_uncommon', quantity: 2 }], dailyMissionSlots: 4, missionRewardMultiplier: 1.2 },
+            { level: 4, buildDurationSeconds: 1800, upgradeCores: 2450, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_circuit_uncommon', quantity: 3 }, { itemType: 'material', itemId: 'mat_energy_uncommon', quantity: 3 }], dailyMissionSlots: 5, missionRewardMultiplier: 1.3 },
+            { level: 5, buildDurationSeconds: 3600, upgradeCores: 4100, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_circuit_rare', quantity: 2 }, { itemType: 'material', itemId: 'mat_crystal_rare', quantity: 2 }], dailyMissionSlots: 5, missionRewardMultiplier: 1.4 },
         ],
     },
     {
@@ -488,11 +490,11 @@ export let V2_BUILDINGS: BuildingDef[] = [
         unlockDescription: '通关 20 关解锁终局奇观工程',
         description: '拯救母星的终局奇观：消耗传说与稀有材料逐阶修复，获得永久策略加成。',
         levels: [
-            { level: 1, requiredClearedLevels: 20, upgradeCores: 2500, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_rift_shard', quantity: 1 }, { itemType: 'material', itemId: 'mat_energy_rare', quantity: 2 }] },
-            { level: 2, requiredClearedLevels: 40, upgradeCores: 4000, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_void_core', quantity: 1 }, { itemType: 'material', itemId: 'mat_mech_rare', quantity: 2 }] },
-            { level: 3, requiredClearedLevels: 60, upgradeCores: 6000, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_astral_essence', quantity: 2 }, { itemType: 'material', itemId: 'mat_crystal_rare', quantity: 3 }] },
-            { level: 4, requiredClearedLevels: 80, upgradeCores: 8500, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_genesis_relic', quantity: 2 }, { itemType: 'material', itemId: 'mat_circuit_rare', quantity: 3 }] },
-            { level: 5, requiredClearedLevels: 100, upgradeCores: 12000, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_rift_shard', quantity: 2 }, { itemType: 'material', itemId: 'mat_void_core', quantity: 2 }, { itemType: 'material', itemId: 'mat_astral_essence', quantity: 2 }, { itemType: 'material', itemId: 'mat_genesis_relic', quantity: 2 }] },
+            { level: 1, requiredClearedLevels: 20, buildDurationSeconds: 900, upgradeCores: 2500, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_rift_shard', quantity: 1 }, { itemType: 'material', itemId: 'mat_energy_rare', quantity: 2 }] },
+            { level: 2, requiredClearedLevels: 40, buildDurationSeconds: 1800, upgradeCores: 4000, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_void_core', quantity: 1 }, { itemType: 'material', itemId: 'mat_mech_rare', quantity: 2 }] },
+            { level: 3, requiredClearedLevels: 60, buildDurationSeconds: 3600, upgradeCores: 6000, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_astral_essence', quantity: 2 }, { itemType: 'material', itemId: 'mat_crystal_rare', quantity: 3 }] },
+            { level: 4, requiredClearedLevels: 80, buildDurationSeconds: 5400, upgradeCores: 8500, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_genesis_relic', quantity: 2 }, { itemType: 'material', itemId: 'mat_circuit_rare', quantity: 3 }] },
+            { level: 5, requiredClearedLevels: 100, buildDurationSeconds: 7200, upgradeCores: 12000, upgradeMaterials: [{ itemType: 'material', itemId: 'mat_rift_shard', quantity: 2 }, { itemType: 'material', itemId: 'mat_void_core', quantity: 2 }, { itemType: 'material', itemId: 'mat_astral_essence', quantity: 2 }, { itemType: 'material', itemId: 'mat_genesis_relic', quantity: 2 }] },
         ],
     },
 ];
@@ -546,7 +548,7 @@ export let V2_BOOSTERS: Record<BoosterId, BoosterDef> = {
     booster_build_speedup: {
         id: 'booster_build_speedup',
         name: '工坊加速卡',
-        description: '立即缩短当前研究/合成队列 30 分钟等待时间。',
+        description: '立即缩短建筑建造/升级或工坊生产 30 分钟等待时间。',
         buildSpeedupSeconds: 1800,
     },
 };
@@ -634,6 +636,9 @@ export function applyRemoteConfigSummary(summary: any): void {
     }
     if (summary.itemOverflowCores && typeof summary.itemOverflowCores === 'object') {
         ITEM_OVERFLOW_CORES = { ...ITEM_OVERFLOW_CORES, ...summary.itemOverflowCores };
+    }
+    if (typeof summary.buildingSpeedupCoresPerMinute === 'number' && summary.buildingSpeedupCoresPerMinute > 0) {
+        BUILDING_SPEEDUP_CORES_PER_MINUTE = Math.floor(summary.buildingSpeedupCoresPerMinute);
     }
     if (typeof summary.endlessDailyFreeRefreshes === 'number' && summary.endlessDailyFreeRefreshes >= 0) {
         ENDLESS_DAILY_FREE_REFRESHES = Math.floor(summary.endlessDailyFreeRefreshes);

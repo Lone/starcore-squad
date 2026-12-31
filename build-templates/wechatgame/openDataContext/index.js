@@ -223,17 +223,32 @@ function fetchFriendsAndDraw() {
     draw();
     return;
   }
+  if (loading) return;
   loading = true;
   loadError = '';
   draw();
+  let settled = false;
+  const timer = setTimeout(() => {
+    if (settled) return;
+    settled = true;
+    loading = false;
+    loadError = '加载超时，请切换标签重试';
+    draw();
+  }, 8000);
   wx.getFriendCloudStorage({
     keyList: KEY_LIST,
     success: (res) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
       loading = false;
       friendRawList = (res && Array.isArray(res.data)) ? res.data : [];
       draw();
     },
     fail: (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
       try { console.warn('[ODC]getFriendCloudStorage fail', err && err.errMsg ? err.errMsg : err); } catch (e) { /* ignore */ }
       loading = false;
       loadError = '好友数据拉取失败，请稍后重试';
@@ -241,6 +256,10 @@ function fetchFriendsAndDraw() {
     },
   });
 }
+
+// 开放数据域冷启动立即绘制深空底色与加载提示，避免首帧透明空白
+loading = true;
+draw();
 
 if (typeof wx.onMessage === 'function') {
   wx.onMessage((msg) => {

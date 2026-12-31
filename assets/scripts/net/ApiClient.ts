@@ -189,6 +189,19 @@ class ApiClientImpl {
         return this.invoke<any>('base/building/upgrade', { buildingId, requestId });
     }
 
+    public speedupBuilding(
+        buildingId: string,
+        opts: { useCard?: boolean; speedupWithCores?: boolean },
+        requestId = this.genRequestId('bspd')
+    ): Promise<any> {
+        return this.invoke<any>('base/building/speedup', {
+            buildingId,
+            useCard: Boolean(opts.useCard),
+            speedupWithCores: Boolean(opts.speedupWithCores),
+            requestId,
+        });
+    }
+
     public claimBuilding(buildingId: 'energy_core', requestId = this.genRequestId('clm')): Promise<any> {
         return this.invoke<any>('base/building/claim', { buildingId, requestId });
     }

@@ -12,6 +12,8 @@ import type { BuildingDef, BuildingId, CraftRecipeDef } from '../data/V2Config';
 
 export type BaseGuideAction =
     | { type: 'level'; sceneId: SceneId; level: number; label: string }
+    | { type: 'scene'; sceneId: SceneId; label: string }
+    | { type: 'mainline'; label: string }
     | { type: 'starmap'; sceneId: SceneId; label: string }
     | { type: 'endless'; materialId?: string; label: string }
     | { type: 'mission'; label: string }
@@ -54,6 +56,7 @@ export interface BaseRequirementSnapshot {
     isSceneUnlocked: (sceneId: SceneId) => boolean;
     isLevelUnlocked: (level: number) => boolean;
     getBuildingLevel: (buildingId: string) => number;
+    isBuildingUpgrading?: (buildingId: string) => boolean;
     getBuildingQueueInfo: (buildingId: string) => BaseBuildingQueueInfo;
     getDailyCraftUsed: (buildingId: string, recipeId: string) => number;
     dayKey?: string;
@@ -66,9 +69,7 @@ export function resolveCoresGuideAction(snapshot: BaseRequirementSnapshot): Base
     if (snapshot.claimableMissionCount > 0) {
         return { type: 'mission', label: '领任务奖' };
     }
-    const lv = Math.max(1, snapshot.currentLevel);
-    const sc = getSceneForLevel(lv);
-    return { type: 'level', sceneId: sc.id, level: lv, label: '前往闯关' };
+    return { type: 'mainline', label: '前往闯关' };
 }
 
 export function resolveMaterialGuide(
@@ -81,11 +82,9 @@ export function resolveMaterialGuide(
     }
 
     if (matDef.sourceAllCampaign) {
-        const lv = Math.max(1, snapshot.currentLevel);
-        const sc = getSceneForLevel(lv);
         return {
             sourceHint: '产出：所有主线关卡均有概率掉落',
-            action: { type: 'level', sceneId: sc.id, level: lv, label: '前往闯关' },
+            action: { type: 'mainline', label: '前往闯关' },
         };
     }
 
@@ -230,6 +229,17 @@ export function evaluateBuildingUpgrade(
     snapshot: BaseRequirementSnapshot,
     def: BuildingDef
 ): BaseRequirementEvaluation {
+    if (snapshot.isBuildingUpgrading?.(def.id)) {
+        return {
+            ready: false,
+            missingCount: 0,
+            modalTitle: '',
+            summary: '',
+            items: [],
+            toastOnly: '该建筑正在施工中',
+        };
+    }
+
     const curLv = snapshot.getBuildingLevel(def.id);
     if (curLv >= def.maxLevel) {
         return {
@@ -261,15 +271,13 @@ export function evaluateBuildingUpgrade(
             met,
             action: met
                 ? undefined
-                : { type: 'level', sceneId: curScene.id, level: curLvTarget, label: '前往闯关' },
+                : { type: 'mainline', label: '前往闯关' },
         });
     }
 
     const tierNeed = nextCfg?.requiredClearedLevels ?? 0;
     if (tierNeed > 0 && !(curLv === 0 && tierNeed <= def.unlockMinClearedLevels)) {
         const met = snapshot.clearedLevels >= tierNeed;
-        const curLvTarget = Math.max(1, snapshot.currentLevel);
-        const curScene = getSceneForLevel(curLvTarget);
         items.push({
             key: 'tier_cleared',
             title: `第 ${nextLv} 阶工程门槛`,
@@ -279,7 +287,7 @@ export function evaluateBuildingUpgrade(
             met,
             action: met
                 ? undefined
-                : { type: 'level', sceneId: curScene.id, level: curLvTarget, label: '前往闯关' },
+                : { type: 'mainline', label: '前往闯关' },
         });
     }
 

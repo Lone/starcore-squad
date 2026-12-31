@@ -20,6 +20,7 @@ const {
   FREE_STAMINA_MAX_LEVEL,
   MAX_OFFLINE_PROD_SECONDS,
   SPEEDUP_CORES_PER_MINUTE,
+  BUILDING_SPEEDUP_CORES_PER_MINUTE,
   OVERCLOCK_CORE_MULTIPLIER,
   OVERCLOCK_DROP_BONUS,
   MAX_DROP_CHANCE,
@@ -623,6 +624,74 @@ function formatSceneMilestones(doc) {
   });
 }
 
+function computeMainlineLevel(doc) {
+  for (let lv = 1; lv <= TOTAL_CAMPAIGN_LEVELS; lv++) {
+    const sc = getSceneForLevel(lv);
+    if (
+      isSceneUnlocked(doc, sc.id) &&
+      areAllPriorLevelsInSceneCleared(doc, lv) &&
+      (doc.levels[String(lv)]?.bestStars || 0) <= 0
+    ) {
+      return lv;
+    }
+  }
+  for (let lv = 1; lv <= TOTAL_CAMPAIGN_LEVELS; lv++) {
+    if (isLevelUnlocked(doc, lv) && (doc.levels[String(lv)]?.bestStars || 0) <= 0) {
+      return lv;
+    }
+  }
+  return getTotalClearedLevels(doc) >= TOTAL_CAMPAIGN_LEVELS ? TOTAL_CAMPAIGN_LEVELS : 1;
+}
+
+function ensureDailyOverclockGift(doc, now) {
+  const dk = getDayKey(now);
+  if (doc.account.dailyOverclockGiftDayKey === dk) return false;
+  doc.account.dailyOverclockGiftDayKey = dk;
+  const g = grantItemWithCap(doc, 'booster', 'booster_overclock', 1);
+  doc.account.dailyOverclockGift = {
+    dayKey: dk,
+    grantedQty: g.grantedQty,
+    overflowConvertedCores: g.convertedCores,
+  };
+  return true;
+}
+
+function completeBuildingUpgrade(doc, buildingId, now) {
+  const cfg = BUILDING_MAP.get(buildingId);
+  const st = doc.buildings[buildingId];
+  if (!cfg || !st) return [];
+  const targetLv = Math.min(cfg.maxLevel, Number(st.upgradeTargetLevel) || st.level + 1);
+  const nextCfg = cfg.levels.find((l) => l.level === targetLv);
+  st.level = targetLv;
+  st.status = 'idle';
+  st.upgradeTargetLevel = null;
+  st.upgradeStartedAt = null;
+  st.upgradeFinishAt = null;
+  st.upgradeEndAt = null;
+  if (buildingId === 'energy_core') {
+    if (nextCfg?.staminaMax) doc.account.staminaMax = nextCfg.staminaMax;
+    if (!st.prodLastClaimAt) st.prodLastClaimAt = now.toISOString();
+  }
+  ensureMissions(doc, now);
+  return advanceMissions(doc, { type: 'build_or_upgrade', buildingId, buildingLevel: targetLv }, now);
+}
+
+function syncBuildingUpgrades(doc, now) {
+  let changed = false;
+  const nowMs = now.getTime();
+  for (const cfg of BUILDINGS) {
+    if (!cfg.enabled) continue;
+    const st = doc.buildings[cfg.id];
+    if (!st) continue;
+    const finIso = st.upgradeFinishAt || st.upgradeEndAt;
+    if (st.status === 'upgrading' && finIso && Date.parse(finIso) <= nowMs) {
+      completeBuildingUpgrade(doc, cfg.id, now);
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 function syncBuildingUnlocks(doc) {
   const cleared = getTotalClearedLevels(doc);
   for (const cfg of BUILDINGS) {
@@ -1102,7 +1171,10 @@ function formatStatePayload(doc, now, rng = Math.random) {
       buildingId: cfg.id,
       level: st.level,
       status: st.status,
-      upgradeEndAt: st.upgradeEndAt || null,
+      upgradeEndAt: st.upgradeFinishAt || st.upgradeEndAt || null,
+      upgradeTargetLevel: st.upgradeTargetLevel || null,
+      upgradeStartedAt: st.upgradeStartedAt || null,
+      upgradeFinishAt: st.upgradeFinishAt || st.upgradeEndAt || null,
       prodLastClaimAt: st.prodLastClaimAt || null,
       pendingYield,
       craftQueue: queue,
@@ -1172,6 +1244,7 @@ function formatStatePayload(doc, now, rng = Math.random) {
     buildings,
     missions,
     dailyBonus,
+    dailyLoginGift: doc.account.dailyOverclockGift || null,
     endlessGroup,
     baseShield,
     spaceEvent,
@@ -1231,6 +1304,9 @@ async function dispatch(action, rawPayload, ctx) {
     };
 
     if (action === 'player/state') {
+      syncBuildingUpgrades(doc, now);
+      ensureDailyOverclockGift(doc, now);
+      doc.account.currentLevel = computeMainlineLevel(doc);
       const state = formatStatePayload(doc, now, rng);
       await touchSave();
       return { configVersion: CONFIG_VERSION, state };
@@ -1248,6 +1324,7 @@ async function dispatch(action, rawPayload, ctx) {
     }
 
     if (action === 'battle/start') {
+      syncBuildingUpgrades(doc, now);
       const mode = payload.mode === 'endless' ? 'endless' : payload.mode === 'event' ? 'event' : 'campaign';
       const levelOrWave = Number(payload.levelOrWave);
       const boosterId = mode === 'event' ? null : payload.boosterId === 'booster_overclock' ? 'booster_overclock' : null;
@@ -1445,6 +1522,7 @@ async function dispatch(action, rawPayload, ctx) {
     }
 
     if (action === 'battle/finish') {
+      syncBuildingUpgrades(doc, now);
       const sessionId = String(payload.sessionId || '');
       const resultType =
         payload.result === 'abandoned'
@@ -1535,17 +1613,7 @@ async function dispatch(action, rawPayload, ctx) {
         if (session.levelOrWave > doc.account.maxClearedLevel) {
           doc.account.maxClearedLevel = session.levelOrWave;
         }
-        if (areAllPriorLevelsInSceneCleared(doc, session.levelOrWave)) {
-          let nextLv = Math.max(doc.account.currentLevel || 1, session.levelOrWave + 1);
-          while (
-            nextLv < TOTAL_CAMPAIGN_LEVELS &&
-            (doc.levels[String(nextLv)]?.bestStars || 0) > 0 &&
-            areAllPriorLevelsInSceneCleared(doc, nextLv)
-          ) {
-            nextLv += 1;
-          }
-          doc.account.currentLevel = Math.min(TOTAL_CAMPAIGN_LEVELS, nextLv);
-        }
+        doc.account.currentLevel = computeMainlineLevel(doc);
 
         // 1) 普通材料通用底池（所有主线关共享全局保底 0:pool_common；命中后按星域偏向抽取 1 种）
         const commonMats = getCommonMaterials();
@@ -1737,6 +1805,7 @@ async function dispatch(action, rawPayload, ctx) {
 
     if (action === 'base/building/upgrade') {
       const { result } = await runIdempotent(tx, openid, payload.requestId, 'building_upgrade', async () => {
+        syncBuildingUpgrades(doc, now);
         const buildingId = String(payload.buildingId || '');
         const cfg = BUILDING_MAP.get(buildingId);
         if (!cfg || !cfg.enabled) throw new AppError('BUILDING_NOT_AVAILABLE', 'Building not available in V2.0');
@@ -1745,6 +1814,7 @@ async function dispatch(action, rawPayload, ctx) {
 
         const st = doc.buildings[buildingId];
         if (!st) throw new AppError('BUILDING_NOT_FOUND', 'Building state not initialized');
+        if (st.status === 'upgrading') throw new AppError('BUILDING_UPGRADING', '该建筑正在施工中');
         if (st.level === 0 && getTotalClearedLevels(doc) < cfg.unlockMinClearedLevels) {
           throw new AppError('BUILDING_LOCKED', cfg.unlockDescription);
         }
@@ -1764,23 +1834,127 @@ async function dispatch(action, rawPayload, ctx) {
         for (const mat of nextCfg.upgradeMaterials) {
           addInvQty(doc, mat.itemType, mat.itemId, -mat.quantity);
         }
-        if (buildingId === 'energy_core' && nextCfg.staminaMax) {
-          doc.account.staminaMax = nextCfg.staminaMax;
+        const durationSec = Math.max(0, Number(nextCfg.buildDurationSeconds) || 0);
+        if (durationSec <= 0) {
+          st.upgradeTargetLevel = nextLevel;
+          const claimableMissions = completeBuildingUpgrade(doc, buildingId, now);
+          await touchSave();
+          return {
+            buildingId,
+            status: 'idle',
+            level: st.level,
+            targetLevel: st.level,
+            durationSeconds: 0,
+            spentCores: nextCfg.upgradeCores,
+            spentMaterials: nextCfg.upgradeMaterials,
+            claimableMissions,
+          };
         }
-        st.level = nextLevel;
-        st.status = 'idle';
-        if (buildingId === 'energy_core' && !st.prodLastClaimAt) {
-          st.prodLastClaimAt = now.toISOString();
-        }
-        const claimableMissions = advanceMissions(doc, { type: 'build_or_upgrade', buildingId, buildingLevel: nextLevel }, now);
+        const finishIso = new Date(now.getTime() + durationSec * 1000).toISOString();
+        st.status = 'upgrading';
+        st.upgradeTargetLevel = nextLevel;
+        st.upgradeStartedAt = now.toISOString();
+        st.upgradeFinishAt = finishIso;
+        st.upgradeEndAt = finishIso;
         await touchSave();
-        return { buildingId, level: nextLevel, spentCores: nextCfg.upgradeCores, spentMaterials: nextCfg.upgradeMaterials, claimableMissions };
+        return {
+          buildingId,
+          status: 'upgrading',
+          level: st.level,
+          targetLevel: nextLevel,
+          durationSeconds: durationSec,
+          upgradeStartedAt: st.upgradeStartedAt,
+          upgradeFinishAt: st.upgradeFinishAt,
+          spentCores: nextCfg.upgradeCores,
+          spentMaterials: nextCfg.upgradeMaterials,
+          claimableMissions: [],
+        };
+      });
+      return result;
+    }
+
+    if (action === 'base/building/speedup') {
+      const { result } = await runIdempotent(tx, openid, payload.requestId, 'building_speedup', async () => {
+        syncBuildingUpgrades(doc, now);
+        const buildingId = String(payload.buildingId || '');
+        const st = doc.buildings[buildingId];
+        if (!st) throw new AppError('BUILDING_NOT_FOUND', '建筑不存在');
+        if (st.status !== 'upgrading' || !(st.upgradeFinishAt || st.upgradeEndAt)) {
+          return {
+            buildingId,
+            completed: true,
+            alreadyCompleted: true,
+            level: st.level,
+            usedCard: false,
+            speedupCoresSpent: 0,
+            remainingSeconds: 0,
+            claimableMissions: [],
+          };
+        }
+        const finishIso = st.upgradeFinishAt || st.upgradeEndAt;
+        const remainingMs = Math.max(0, Date.parse(finishIso) - now.getTime());
+        if (payload.useCard) {
+          if (getInvQty(doc, 'booster', 'booster_build_speedup') < 1) {
+            throw new AppError('INSUFFICIENT_ITEM', '工坊加速卡不足');
+          }
+          addInvQty(doc, 'booster', 'booster_build_speedup', -1);
+          const reduceSec = BOOSTER_ITEMS.booster_build_speedup.buildSpeedupSeconds || 1800;
+          const newFinishMs = Date.parse(finishIso) - reduceSec * 1000;
+          if (newFinishMs <= now.getTime()) {
+            const claimableMissions = completeBuildingUpgrade(doc, buildingId, now);
+            await touchSave();
+            return {
+              buildingId,
+              completed: true,
+              level: st.level,
+              usedCard: true,
+              speedupCoresSpent: 0,
+              remainingSeconds: 0,
+              claimableMissions,
+            };
+          }
+          const nextIso = new Date(newFinishMs).toISOString();
+          st.upgradeFinishAt = nextIso;
+          st.upgradeEndAt = nextIso;
+          await touchSave();
+          return {
+            buildingId,
+            completed: false,
+            level: st.level,
+            targetLevel: st.upgradeTargetLevel,
+            upgradeFinishAt: nextIso,
+            remainingSeconds: Math.ceil((newFinishMs - now.getTime()) / 1000),
+            usedCard: true,
+            speedupCoresSpent: 0,
+            claimableMissions: [],
+          };
+        }
+        if (payload.speedupWithCores) {
+          const cost = Math.max(1, Math.ceil(remainingMs / 60000)) * BUILDING_SPEEDUP_CORES_PER_MINUTE;
+          if (doc.account.cores < cost) {
+            throw new AppError('INSUFFICIENT_CORES', '晶核不足，无法加速');
+          }
+          doc.account.cores -= cost;
+          const claimableMissions = completeBuildingUpgrade(doc, buildingId, now);
+          await touchSave();
+          return {
+            buildingId,
+            completed: true,
+            level: st.level,
+            usedCard: false,
+            speedupCoresSpent: cost,
+            remainingSeconds: 0,
+            claimableMissions,
+          };
+        }
+        throw new AppError('INVALID_SPEEDUP_MODE', '请指定加速方式');
       });
       return result;
     }
 
     if (action === 'base/building/claim') {
       const { result } = await runIdempotent(tx, openid, payload.requestId, 'building_claim', async () => {
+        syncBuildingUpgrades(doc, now);
         const buildingId = payload.buildingId;
         if (buildingId !== 'energy_core') throw new AppError('INVALID_BUILDING', 'Only energy_core produces offline yield');
         const st = doc.buildings.energy_core;
@@ -1822,6 +1996,7 @@ async function dispatch(action, rawPayload, ctx) {
 
     if (action === 'base/craft/start') {
       const { result } = await runIdempotent(tx, openid, payload.requestId, 'craft_start', async () => {
+        syncBuildingUpgrades(doc, now);
         const dayKey = getDayKey(now);
         const recipe = RECIPE_MAP.get(String(payload.recipeId || ''));
         if (!recipe) throw new AppError('RECIPE_NOT_FOUND', 'Craft recipe not found');
@@ -1880,6 +2055,7 @@ async function dispatch(action, rawPayload, ctx) {
 
     if (action === 'base/craft/claim') {
       const { result } = await runIdempotent(tx, openid, payload.requestId, 'craft_claim', async () => {
+        syncBuildingUpgrades(doc, now);
         const buildingId = payload.buildingId;
         const entryId = String(payload.entryId || '');
         const st = doc.buildings[buildingId];
@@ -1923,6 +2099,7 @@ async function dispatch(action, rawPayload, ctx) {
 
     if (action === 'mission/claim') {
       const { result } = await runIdempotent(tx, openid, payload.requestId, 'mission_claim', async () => {
+        syncBuildingUpgrades(doc, now);
         ensureMissions(doc, now);
         const missionId = String(payload.missionId || '');
         const periodKey = String(payload.periodKey || 'permanent');
@@ -1981,6 +2158,7 @@ async function dispatch(action, rawPayload, ctx) {
 
     if (action === 'mission/claim_all') {
       const { result } = await runIdempotent(tx, openid, payload.requestId, 'mission_claim_all', async () => {
+        syncBuildingUpgrades(doc, now);
         ensureMissions(doc, now);
         const dayKey = getDayKey(now);
         syncSpaceEvent(doc, now, rng);

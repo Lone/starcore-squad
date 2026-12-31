@@ -23,6 +23,7 @@ import {
 import { GameState } from '../core/GameState';
 import { SceneId } from '../data/GameTypes';
 import {
+    BUILDING_SPEEDUP_CORES_PER_MINUTE,
     getBuildingDef,
     getItemDisplayName,
     getItemInventoryCap,
@@ -96,6 +97,19 @@ export class BasePageView {
         ready: boolean;
         onReadyStateChange?: () => void;
     }> = [];
+    private buildingCountdownRefs: Array<{
+        buildingId: string;
+        buildingName: string;
+        startedMs: number;
+        finishMs: number;
+        label: Label;
+        progressFill?: Node;
+        progressWidth: number;
+        speedupBtnLabel?: Label;
+        useCardMode: boolean;
+        done: boolean;
+    }> = [];
+    private finishingBuilding = false;
 
     constructor(
         root: Node,
@@ -195,6 +209,7 @@ export class BasePageView {
             isSceneUnlocked: (sceneId) => gs.isSceneUnlocked(sceneId),
             isLevelUnlocked: (level) => gs.isLevelUnlocked(level),
             getBuildingLevel: (buildingId) => gs.getBuildingState(buildingId)?.level ?? 0,
+            isBuildingUpgrading: (buildingId) => gs.getBuildingState(buildingId)?.status === 'upgrading',
             getBuildingQueueInfo: (buildingId) => {
                 const st = gs.getBuildingState(buildingId);
                 const lv = st?.level ?? 0;
@@ -213,17 +228,77 @@ export class BasePageView {
 
     public dispose(): void {
         this.queueCountdownRefs = [];
+        this.buildingCountdownRefs = [];
         this.busy = false;
+        this.finishingBuilding = false;
+    }
+
+    private formatBuildDuration(seconds: number): string {
+        const s = Math.max(0, Math.round(seconds));
+        if (s < 60) return `${s}秒`;
+        if (s % 3600 === 0) return `${s / 3600}小时`;
+        if (s % 60 === 0) return `${s / 60}分钟`;
+        const m = Math.floor(s / 60);
+        const rem = s % 60;
+        return `${m}分${rem}秒`;
     }
 
     public tick(dt: number): void {
-        if (!this.root.isValid || !this.root.active || this.activeTab !== 'craft') return;
-        if (this.queueCountdownRefs.length === 0) return;
+        if (!this.root.isValid || !this.root.active) return;
+        const hasRefs =
+            (this.activeTab === 'craft' && this.queueCountdownRefs.length > 0)
+            || (this.activeTab === 'buildings' && this.buildingCountdownRefs.length > 0);
+        if (!hasRefs) return;
         this.tickTimer += dt;
         if (this.tickTimer < 1) return;
         this.tickTimer = 0;
 
         const nowMs = ServerClock.nowMs();
+        if (this.activeTab === 'buildings') {
+            let anyFinished = false;
+            let finishedName = '';
+            for (const ref of this.buildingCountdownRefs) {
+                if (!ref.label.isValid) continue;
+                const remSec = Math.max(0, Math.ceil((ref.finishMs - nowMs) / 1000));
+                if (ref.progressFill && ref.progressFill.isValid) {
+                    const totalMs = Math.max(1000, ref.finishMs - ref.startedMs);
+                    const ratio = Math.max(0.02, Math.min(1, 1 - (ref.finishMs - nowMs) / totalMs));
+                    const tf = ref.progressFill.getComponent(UITransform);
+                    if (tf) {
+                        const w = Math.max(8, Math.round(ref.progressWidth * ratio));
+                        tf.setContentSize(w, tf.height);
+                        ref.progressFill.setPosition(-ref.progressWidth / 2 + w / 2, 0);
+                    }
+                }
+                if (remSec <= 0) {
+                    ref.label.string = '施工已完成，正在同步…';
+                    ref.label.color = new Color().fromHEX('#6EE7B7');
+                    if (!ref.done) {
+                        ref.done = true;
+                        anyFinished = true;
+                        finishedName = ref.buildingName;
+                    }
+                } else {
+                    ref.label.string = `剩余 ${ServerClock.formatCountdown(remSec)}`;
+                    if (!ref.useCardMode && ref.speedupBtnLabel && ref.speedupBtnLabel.isValid) {
+                        const cost = Math.max(1, Math.ceil(remSec / 60)) * BUILDING_SPEEDUP_CORES_PER_MINUTE;
+                        ref.speedupBtnLabel.string = `晶核加速\n${cost} 晶核`;
+                    }
+                }
+            }
+            if (anyFinished && !this.finishingBuilding) {
+                this.finishingBuilding = true;
+                void GameState.instance.refreshFromServer().then(() => {
+                    this.callbacks.onStateChanged();
+                    this.callbacks.onShowToast(finishedName ? `【${finishedName}】施工已完成！` : '建筑施工已完成！');
+                    this.rebuild();
+                }).finally(() => {
+                    this.finishingBuilding = false;
+                });
+            }
+            return;
+        }
+
         let needsRebuild = false;
         for (const ref of this.queueCountdownRefs) {
             if (!ref.label.isValid) continue;
@@ -247,6 +322,7 @@ export class BasePageView {
     public rebuild(): void {
         if (!this.root.isValid) return;
         this.queueCountdownRefs = [];
+        this.buildingCountdownRefs = [];
         this.root.removeAllChildren();
         const gs = GameState.instance;
 
@@ -478,10 +554,19 @@ export class BasePageView {
             const isMax = lv >= def.maxLevel;
             const nextCfg = def.levels.find((l) => l.level === lv + 1);
             const matCosts = nextCfg?.upgradeMaterials || [];
-            const cardH = matCosts.length > 0 && !isMax ? 228 + (Math.ceil(matCosts.length / 2) - 1) * 54 : 180;
 
             const isHighlighted = Boolean(this.highlightBuildingId && this.highlightBuildingId === def.id);
             const isDamaged = gs.isBuildingDamaged(def.id);
+            const finishIso = st?.upgradeFinishAt || st?.upgradeEndAt || null;
+            const isUpgrading = Boolean(st?.status === 'upgrading' && finishIso);
+            const targetLv = Number(st?.upgradeTargetLevel) || (lv + 1);
+            const nowMs = ServerClock.nowMs();
+            const finishMs = finishIso ? Date.parse(finishIso) : 0;
+            const startedMs = st?.upgradeStartedAt ? Date.parse(st.upgradeStartedAt) : (finishMs - Math.max(60, Number(nextCfg?.buildDurationSeconds) || 60) * 1000);
+            const remSec = isUpgrading ? Math.max(0, Math.ceil((finishMs - nowMs) / 1000)) : 0;
+            const extraUpgradingH = isUpgrading ? 46 : 0;
+            const baseCardH = matCosts.length > 0 && !isMax ? 228 + (Math.ceil(matCosts.length / 2) - 1) * 54 : 180;
+            const cardH = isUpgrading ? 196 + extraUpgradingH : baseCardH;
             if (isHighlighted) {
                 highlightOffsetY = Math.max(0, Math.abs(yCursor) - 20);
             }
@@ -489,9 +574,9 @@ export class BasePageView {
             card.setPosition(0, yCursor - cardH / 2);
             drawSoftGlassCard(card, cardW, cardH, {
                 radius: 20,
-                fillHex: isDamaged ? '#2A1224F0' : isHighlighted ? '#152958F2' : locked ? '#0B152ECC' : '#0E1D42E6',
-                strokeHex: isDamaged ? '#FB7185CC' : isHighlighted ? '#FDE047CC' : locked ? '#47556966' : def.id === 'mother_matrix' ? '#D8B4FE88' : '#38BDF86E',
-                lineWidth: isDamaged || isHighlighted ? 2.6 : locked ? 1.3 : 1.7,
+                fillHex: isDamaged ? '#2A1224F0' : isUpgrading ? '#102A4AF2' : isHighlighted ? '#152958F2' : locked ? '#0B152ECC' : '#0E1D42E6',
+                strokeHex: isDamaged ? '#FB7185CC' : isUpgrading ? '#38BDF8CC' : isHighlighted ? '#FDE047CC' : locked ? '#47556966' : def.id === 'mother_matrix' ? '#D8B4FE88' : '#38BDF86E',
+                lineWidth: isDamaged || isUpgrading || isHighlighted ? 2.6 : locked ? 1.3 : 1.7,
             });
             if (isDamaged) {
                 const dmgTag = createUINode(`BldDmg_${def.id}`, card, 132, 28);
@@ -505,6 +590,11 @@ export class BasePageView {
                     AudioManager.playClick();
                     this.callbacks.onOpenSpaceEvent?.();
                 });
+            } else if (isUpgrading) {
+                const upgTag = createUINode(`BldUpgTag_${def.id}`, card, 144, 28);
+                upgTag.setPosition(cardW / 2 - 86, cardH / 2 - 22);
+                drawRoundRect(upgTag, 144, 28, 10, '#0C4A6E', '#38BDF8', 1.4);
+                createLabel(`BldUpgTagTxt_${def.id}`, upgTag, `施工中 → Lv.${targetLv}`, 14, '#E0F2FE', true, 132, 22);
             } else if (isHighlighted) {
                 const tag = createUINode(`BldTarget_${def.id}`, card, 68, 26);
                 tag.setPosition(cardW / 2 - 48, cardH / 2 - 22);
@@ -546,6 +636,84 @@ export class BasePageView {
                 const effLbl = createLabel(`BldEff_${def.id}`, card, bonusText, 17, '#6EE7B7', true, 444, 28);
                 effLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
                 effLbl.node.setPosition(-92, cardH / 2 - 122);
+            }
+
+            if (isUpgrading) {
+                const barW = 416;
+                const totalMs = Math.max(1000, finishMs - startedMs);
+                const ratio = Math.max(0.02, Math.min(1, 1 - (finishMs - nowMs) / totalMs));
+                const cdLbl = createLabel(
+                    `BldCd_${def.id}`,
+                    card,
+                    remSec > 0 ? `剩余 ${ServerClock.formatCountdown(remSec)}` : '施工已完成，正在同步…',
+                    18,
+                    remSec > 0 ? '#7DD3FC' : '#6EE7B7',
+                    true,
+                    416,
+                    26
+                );
+                cdLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
+                cdLbl.node.setPosition(-96, -cardH / 2 + 66);
+                const track = drawGlowProgressBar(card, `BldProg_${def.id}`, barW, 18, ratio, {
+                    fillHex: '#38BDF8',
+                });
+                track.setPosition(-96, -cardH / 2 + 34);
+                const fillNode = track.getChildByName(`BldProg_${def.id}_Fill`) || undefined;
+
+                const speedupCardCount = gs.getItemQuantity('booster', 'booster_build_speedup');
+                const useCardMode = speedupCardCount > 0;
+                const coreCost = Math.max(1, Math.ceil(remSec / 60)) * BUILDING_SPEEDUP_CORES_PER_MINUTE;
+                const spdTxt = useCardMode ? `加速卡(${speedupCardCount})\n-30分钟` : `晶核加速\n${coreCost} 晶核`;
+                const spdBtn = createButton(
+                    `BldSpd_${def.id}`,
+                    card,
+                    spdTxt,
+                    156,
+                    74,
+                    useCardMode ? Colors.success : Colors.secondary,
+                    Colors.textMain,
+                    18,
+                    () => {
+                        if (this.busy) return;
+                        this.busy = true;
+                        void ApiClient.speedupBuilding(
+                            def.id,
+                            useCardMode ? { useCard: true } : { speedupWithCores: true }
+                        ).then(async (res: any) => {
+                            await gs.refreshFromServer();
+                            this.callbacks.onStateChanged();
+                            if (res?.completed) {
+                                this.callbacks.onShowToast(`${def.name} 已加速完工！`);
+                            } else {
+                                this.callbacks.onShowToast(`已使用加速卡，剩余 ${ServerClock.formatCountdown(res?.remainingSeconds || 0)}`);
+                            }
+                            this.rebuild();
+                        }).catch((err: any) => {
+                            this.callbacks.onShowToast(err instanceof ApiError ? err.message : '加速失败');
+                        }).finally(() => {
+                            this.busy = false;
+                        });
+                    },
+                    useCardMode ? '#6EE7B7' : '#7DD3FC',
+                    useCardMode ? 'btn_success' : 'btn_secondary'
+                );
+                spdBtn.node.setPosition(232, -cardH / 2 + 64);
+                const btnLblNode = spdBtn.node.getChildByName('Label');
+                this.buildingCountdownRefs.push({
+                    buildingId: def.id,
+                    buildingName: def.name,
+                    startedMs,
+                    finishMs,
+                    label: cdLbl,
+                    progressFill: fillNode,
+                    progressWidth: barW,
+                    speedupBtnLabel: btnLblNode?.getComponent(Label) || undefined,
+                    useCardMode,
+                    done: remSec <= 0,
+                });
+
+                yCursor -= cardH + 12;
+                continue;
             }
 
             // 材料需求芯片（点击缺口可直达对应掉落关卡）
@@ -644,10 +812,16 @@ export class BasePageView {
                     }
                     if (this.busy) return;
                     this.busy = true;
-                    void ApiClient.upgradeBuilding(def.id).then(async () => {
+                    void ApiClient.upgradeBuilding(def.id).then(async (res: any) => {
                         await gs.refreshFromServer();
                         this.callbacks.onStateChanged();
-                        this.callbacks.onShowToast(`${def.name} 已升至 Lv.${lv + 1}`);
+                        if (res?.status === 'upgrading' && res?.durationSeconds > 0) {
+                            this.callbacks.onShowToast(
+                                `${def.name} 开始${lv === 0 ? '建造' : '升级'}（预计 ${this.formatBuildDuration(res.durationSeconds)}）`
+                            );
+                        } else {
+                            this.callbacks.onShowToast(`${def.name} 已升至 Lv.${lv + 1}`);
+                        }
                         this.rebuild();
                     }).catch((err: any) => {
                         this.callbacks.onShowToast(err instanceof ApiError ? err.message : '资源不足或未解锁');
@@ -658,6 +832,19 @@ export class BasePageView {
                 btnBorder,
                 btnSkin
             ).node.setPosition(232, 16);
+
+            if (!isMax && (nextCfg?.buildDurationSeconds ?? 0) > 0) {
+                createLabel(
+                    `BldDur_${def.id}`,
+                    card,
+                    `耗时 ${this.formatBuildDuration(nextCfg!.buildDurationSeconds!)}`,
+                    15,
+                    '#93C5FD',
+                    false,
+                    156,
+                    22
+                ).node.setPosition(232, -36);
+            }
 
             yCursor -= cardH + 12;
         }

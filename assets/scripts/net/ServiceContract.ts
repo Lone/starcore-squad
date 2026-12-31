@@ -12,6 +12,7 @@ export type ServiceAction =
     | 'battle/activate_booster'
     | 'battle/finish'
     | 'base/building/upgrade'
+    | 'base/building/speedup'
     | 'base/building/claim'
     | 'base/craft/start'
     | 'base/craft/claim'

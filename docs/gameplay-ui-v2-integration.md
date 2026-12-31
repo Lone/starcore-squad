@@ -297,3 +297,29 @@
    - `WORLD_MAP_CONFIGS` 现完整覆盖全部 10/10 星域（1~200 关）。
 3. **完整性单测（`tests/world-map-config.test.mjs`）**：
    - 校验 10 个星域均已配置 `WorldMapSceneConfig`、每星域严格覆盖 20 关且第 10/20 关为 Boss、200 个节点与拐点在安全边界内且间距 `>= nodeSize * 0.85`、全部底图切片/节点三态框文件与分包 `.meta` 均正确配置。
+
+---
+
+## 15. 主线自愈、榜单防空白、多建筑并发施工计时、引导统一与道具上限/每日超频（2026-12-31）
+
+1. **首页主线入口自愈（`GameState.ts` / `LocalGameEngine.ts` / `xhqb-api/engine.js` / `GameController.ts`）**：
+   - 三端统一 `computeMainlineLevel` / `getMainlineLevel()`：优先返回首个「星域已解锁 + 前置全通 + 未通关」的主线顺序关卡。
+   - `player/state` 与 `battle/finish` 自动校正并自愈历史异常 `account.currentLevel`（解决非主线广告解锁关导致首页“开始闯关”误报未解锁的问题）；200 关全通判断改为 `Object.keys(levelStars).length >= 200`。
+2. **好友榜偶现空白修复（`openDataContext/index.js` / `GameController.ts`）**：
+   - 开放数据域冷启动立即绘制深空底色与加载文案，`wx.getFriendCloudStorage` 增加防重入与 `8s` 超时兜底。
+   - 主域切 Tab/刷新不再先发 `clear`；仅在尺寸真实变化时修改 `sharedCanvas.width/height`；底层增加占位文案，在 `0.25s` / `0.9s` 各轻量补发一次 `renderRank`（复用缓存不重复拉取）并在 `uploadData` 后调用 `markForUpdateRenderData()`。
+3. **基地建造与升级耗时（方案 B：多建筑同时独立倒计时）**：
+   - `V2Config.ts` 与 `xhqb-api/config.js` 新增 `buildDurationSeconds` 与 `BUILDING_SPEEDUP_CORES_PER_MINUTE = 10`（工坊队列仍保持 `4 晶核/分钟`）：
+     - 建造 Lv.0→1：研究站 `60s` / 工坊 `120s` / 通讯塔 `180s`
+     - 升级 Lv.1→5：`5 / 15 / 30 / 60 分钟`；母星核心矩阵 1~5 阶：`15 / 30 / 60 / 90 / 120 分钟`
+   - 施工中建筑保留既有离线产出/排产功能，禁止同建筑重复发起升级（`BUILDING_UPGRADING`）；多栋建筑可同时倒计时，到点自动完工并推进任务进度。
+   - 新增幂等接口 **`base/building/speedup`**（`ServiceContract.ts` / `ApiClient.ts` / 双端引擎）：优先支持消耗 1 张 `booster_build_speedup` 立减 `30 分钟`，否则支持按剩余分钟向上取整 `× 10 晶核/分钟` 立即完工。
+   - `BasePageView.ts` 建筑卡片新增施工标签、实时倒计时与发光进度条，完工自动同步刷新；未施工卡片按钮下方标注耗时。
+4. **任务与基建引导跳转规则统一（`BaseRequirementHelper.ts` / `GameController.ts` / `WorldMapView.ts` / 双端任务配置）**：
+   - **指定关卡** → 进该星域选关页定位该关并显示 `3.5s` 脉冲定位环（星域未解锁则进星图聚焦）。
+   - **指定星域（无指定关）** → 已解锁进该星域选关页，未解锁进星图聚焦。
+   - **无指定** → 统一跳至主线顺序已解锁位置（`jumpToMainlineLevelSelect`）。
+   - 质量掉落任务（`daily_collect_uncommon` / `daily_collect_rare`）动态定位当日已解锁掉落关，无则落主线顺序位置。
+5. **全道具上限统一为 `3` + 每日上线赠 1 个超频**：
+   - `ITEM_INVENTORY_CAPS`（双端同步）：`undo` / `magnet` / `extra_slot` / `shuffle` / `booster_overclock` / `booster_build_speedup` 全部统一为 **`3`**（能量包维持 `5 / 3`；历史超额不没收，满额后广告/制造拦截、任务/赠礼溢出折算晶核）。
+   - `player/state` 按北京时间自然日首次登录自动发放 `booster_overclock ×1`（`dailyLoginGift` 字段），满仓折算 `+50 晶核`；在每日「星河领航简报」弹窗中展示（新手期以轻 Toast 提示）。

@@ -121,10 +121,19 @@ describe('LocalGameEngine standalone lifecycle', () => {
         assert.equal(usePack.ok, true);
         assert.equal(usePack.data.staminaGained, 10);
 
-        // 5. Build research_lab & craft recipe (test queue full + speedup claim)
+        // 5. Build research_lab (timed construction 60s) -> speedup / advance -> craft recipe
         const buildLab = await engine.dispatch('base/building/upgrade', { buildingId: 'research_lab', requestId: 'upg_lab_1' });
         assert.equal(buildLab.ok, true);
-        assert.equal(buildLab.data.level, 1);
+        assert.equal(buildLab.data.status, 'upgrading');
+        assert.equal(buildLab.data.targetLevel, 1);
+        assert.equal(buildLab.data.durationSeconds, 60);
+        // Duplicate upgrade while upgrading is rejected
+        const buildLabDup = await engine.dispatch('base/building/upgrade', { buildingId: 'research_lab', requestId: 'upg_lab_dup' });
+        assert.equal(buildLabDup.ok, false);
+        assert.equal(buildLabDup.code, 'BUILDING_UPGRADING');
+        nowMs += 61 * 1000;
+        await engine.dispatch('player/state');
+        assert.equal(engine.doc.buildings.research_lab.level, 1);
 
         // Build research_lab spends 2 mat_crystal_common -> verify shortage before farming more
         const craftShort = await engine.dispatch('base/craft/start', { recipeId: 'synth_crystal_uncommon', requestId: 'crf_short' });
@@ -564,10 +573,12 @@ describe('LocalGameEngine standalone lifecycle', () => {
         }
         doc.buildings.research_lab.level = 1; // craftTimeMultiplier = 1.0
 
-        // 升至 Lv.1：护盾单次 +25% -> +35%
+        // 升至 Lv.1：护盾单次 +25% -> +35%（推进施工时间自动完工）
         const u1 = await engine.dispatch('base/building/upgrade', { buildingId: 'mother_matrix', requestId: 'mm_u1' });
         assert.equal(u1.ok, true);
-        assert.equal(u1.data.level, 1);
+        assert.equal(u1.data.status, 'upgrading');
+        assert.equal(u1.data.targetLevel, 1);
+        nowMs += 901 * 1000;
         const stLv1 = await engine.dispatch('player/state');
         assert.equal(stLv1.data.state.baseShield.chargePerCommon, 35);
         const sh = await engine.dispatch('event/shield_charge', { materialId: 'mat_energy_common', quantity: 1, requestId: 'mm_sh1' });
@@ -575,14 +586,18 @@ describe('LocalGameEngine standalone lifecycle', () => {
 
         // 升至 Lv.2：制造耗时 -15%（1200s * 0.85 = 1020s）
         assert.equal((await engine.dispatch('base/building/upgrade', { buildingId: 'mother_matrix', requestId: 'mm_u2' })).ok, true);
+        nowMs += 1801 * 1000;
+        await engine.dispatch('player/state');
         const craft = await engine.dispatch('base/craft/start', { recipeId: 'synth_energy_uncommon', requestId: 'mm_cr1' });
         assert.equal(craft.ok, true);
         assert.equal((Date.parse(craft.data.entry.finishAt) - Date.parse(craft.data.entry.startedAt)) / 1000, 1020);
 
         // 升至 Lv.3~5
-        assert.equal((await engine.dispatch('base/building/upgrade', { buildingId: 'mother_matrix', requestId: 'mm_u3' })).ok, true);
-        assert.equal((await engine.dispatch('base/building/upgrade', { buildingId: 'mother_matrix', requestId: 'mm_u4' })).ok, true);
-        assert.equal((await engine.dispatch('base/building/upgrade', { buildingId: 'mother_matrix', requestId: 'mm_u5' })).ok, true);
+        for (let t = 3; t <= 5; t++) {
+            assert.equal((await engine.dispatch('base/building/upgrade', { buildingId: 'mother_matrix', requestId: `mm_u${t}` })).ok, true);
+            nowMs += 7201 * 1000;
+            await engine.dispatch('player/state');
+        }
 
         // Lv.5: 掉率 +5% 仍封顶 90%，通关晶核 +15%
         rngVal = 0.905; // 必须 > 0.90（即使有 +5% 加成也不能超过 90% 上限）
@@ -743,5 +758,70 @@ describe('Ad-unlock sequential mainline & Event battle flow', () => {
         assert.equal(doc.inventory['material:mat_mech_common'], 2);
         assert.equal(evWin.data.eventResolution.rewardMaterials.length, 1);
         assert.equal(doc.spaceEvent, null);
+    });
+
+    it('supports concurrent building timers, speedup card/cores, daily overclock gift, and mainline self-healing', async () => {
+        let nowMs = Date.parse('2026-12-31T02:00:00.000Z');
+        const store = new LocalSaveStore();
+        store.clear();
+        const engine = new LocalGameEngine({ store, nowFn: () => new Date(nowMs), rngFn: () => 0.1 });
+
+        // First login grants +1 booster_overclock
+        const s1 = await engine.dispatch('player/state');
+        assert.equal(s1.data.state.dailyLoginGift.grantedQty, 1);
+        assert.equal(engine.doc.inventory['booster:booster_overclock'], 1);
+        // Same day re-login does NOT grant again
+        await engine.dispatch('player/state');
+        assert.equal(engine.doc.inventory['booster:booster_overclock'], 1);
+        // Next day at cap (3/3) converts gift to +50 cores
+        engine.doc.inventory['booster:booster_overclock'] = 3;
+        const coresBefore = engine.doc.account.cores;
+        nowMs += 24 * 3600 * 1000;
+        const sNextDay = await engine.dispatch('player/state');
+        assert.equal(sNextDay.data.state.dailyLoginGift.grantedQty, 0);
+        assert.equal(sNextDay.data.state.dailyLoginGift.overflowConvertedCores, 50);
+        assert.equal(engine.doc.account.cores, coresBefore + 50);
+
+        // Corrupted currentLevel (e.g. from legacy jump unlock) self-heals to strict mainline level
+        const doc = engine.doc;
+        doc.levels['1'] = { bestStars: 3, clearCount: 1, firstClearedAt: new Date(nowMs).toISOString(), adUnlocked: false };
+        doc.levels['12'] = { bestStars: 3, clearCount: 1, firstClearedAt: new Date(nowMs).toISOString(), adUnlocked: true };
+        doc.account.currentLevel = 13;
+        const sHealed = await engine.dispatch('player/state');
+        assert.equal(sHealed.data.state.account.currentLevel, 2);
+
+        // Concurrent building upgrades (Option B): energy_core -> Lv2 (5m) and research_lab -> Lv1 (1m) simultaneously!
+        for (let lv = 1; lv <= 6; lv++) {
+            doc.levels[String(lv)] = { bestStars: 3, clearCount: 1, firstClearedAt: new Date(nowMs).toISOString(), adUnlocked: false };
+        }
+        doc.account.cores = 5000;
+        doc.inventory['material:mat_crystal_common'] = 10;
+        doc.inventory['material:mat_energy_common'] = 10;
+        doc.inventory['material:mat_mech_common'] = 10;
+        doc.inventory['booster:booster_build_speedup'] = 1;
+
+        const uCore = await engine.dispatch('base/building/upgrade', { buildingId: 'energy_core', requestId: 'c_u_core' });
+        const uLab = await engine.dispatch('base/building/upgrade', { buildingId: 'research_lab', requestId: 'c_u_lab' });
+        assert.equal(uCore.ok, true);
+        assert.equal(uCore.data.status, 'upgrading');
+        assert.equal(uLab.ok, true);
+        assert.equal(uLab.data.status, 'upgrading');
+
+        // Speedup card completes energy_core immediately (5m <= 30m)
+        const spdCard = await engine.dispatch('base/building/speedup', { buildingId: 'energy_core', useCard: true, requestId: 'c_spd_card' });
+        assert.equal(spdCard.ok, true);
+        assert.equal(spdCard.data.completed, true);
+        assert.equal(spdCard.data.usedCard, true);
+        assert.equal(spdCard.data.level, 2);
+        assert.equal(doc.account.staminaMax, 35);
+
+        // Core speedup completes research_lab (1m * 10 = 10 cores)
+        const coresPreSpd = doc.account.cores;
+        const spdCore = await engine.dispatch('base/building/speedup', { buildingId: 'research_lab', speedupWithCores: true, requestId: 'c_spd_core' });
+        assert.equal(spdCore.ok, true);
+        assert.equal(spdCore.data.completed, true);
+        assert.equal(spdCore.data.speedupCoresSpent, 10);
+        assert.equal(doc.account.cores, coresPreSpd - 10);
+        assert.equal(doc.buildings.research_lab.level, 1);
     });
 });

@@ -106,6 +106,7 @@ export class WorldMapView {
     private lastPinchDist = 0;
     private lastPinchMid = new Vec2();
     private readonly initialFocusLevel?: number;
+    private focusGuideRing: { node: Node; opacity: UIOpacity; elapsed: number } | null = null;
 
     constructor(
         parent: Node,
@@ -289,6 +290,22 @@ export class WorldMapView {
                 hg.lineWidth = 2.6;
                 hg.circle(0, 0, size * 0.56);
                 hg.stroke();
+            }
+
+            if (this.initialFocusLevel !== undefined && lv === this.initialFocusLevel) {
+                const ring = createUINode(`FocusGuideRing_${lv}`, holder, size + 84, size + 84);
+                const rGfx = ring.addComponent(Graphics);
+                rGfx.strokeColor = new Color(253, 224, 71, 245);
+                rGfx.lineWidth = 4.2;
+                rGfx.circle(0, 0, size * 0.66);
+                rGfx.stroke();
+                rGfx.strokeColor = new Color(56, 189, 248, 220);
+                rGfx.lineWidth = 2.4;
+                rGfx.circle(0, 0, size * 0.74);
+                rGfx.stroke();
+                const op = ring.addComponent(UIOpacity);
+                op.opacity = 255;
+                this.focusGuideRing = { node: ring, opacity: op, elapsed: 0 };
             }
 
             // 攻坚关（Boss）：加大尺寸 + 双层反向环绕能量光点与星芒微粒（无圆环、无「攻坚」文字）
@@ -1064,6 +1081,20 @@ export class WorldMapView {
             }
         }
 
+        if (this.focusGuideRing && this.focusGuideRing.node.isValid) {
+            this.focusGuideRing.elapsed += safeDt;
+            const t = this.focusGuideRing.elapsed;
+            if (t >= 3.5) {
+                this.focusGuideRing.node.active = false;
+                this.focusGuideRing = null;
+            } else {
+                const pulse = 1 + Math.sin(t * 6.0) * 0.08;
+                this.focusGuideRing.node.setScale(pulse, pulse, 1);
+                const fade = t > 2.4 ? Math.max(0, 1 - (t - 2.4) / 1.1) : 1;
+                this.focusGuideRing.opacity.opacity = Math.round(255 * fade);
+            }
+        }
+
         // 当前关呼吸脉冲 + 攻坚关双层环绕光点反向旋转与星芒闪烁
         for (const rt of this.nodeRuntimes) {
             if (rt.haloNode && rt.haloNode.isValid) {
@@ -1101,5 +1132,6 @@ export class WorldMapView {
         this.nodeMap.clear();
         this.frontierSegments = [];
         this.routeAnimGfx = null;
+        this.focusGuideRing = null;
     }
 }

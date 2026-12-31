@@ -159,12 +159,14 @@ describe('xhqb-api cloud function engine', () => {
     const pUp = store._players.get('wx_test_openid_1');
     pUp.inventory['material:mat_crystal_common'] = Math.max(pUp.inventory['material:mat_crystal_common'] || 0, 2);
     const upg = await dispatch('base/building/upgrade', { buildingId: 'research_lab', requestId: 'upg_lab1' }, ctx());
-    assert.equal(upg.data.level, 1);
+    assert.equal(upg.data.status, 'upgrading');
+    assert.equal(upg.data.targetLevel, 1);
     currentNow = new Date(currentNow.getTime() + 20 * 3600 * 1000);
     const claim = await dispatch('base/building/claim', { buildingId: 'energy_core', requestId: 'claim_core1' }, ctx());
     assert.equal(claim.data.wasCapped, true);
     assert.equal(claim.data.claimedCores, 180);
     assert.equal(claim.data.claimedStaminaPacks, 0);
+    assert.equal(store._players.get('wx_test_openid_1').buildings.research_lab.level, 1);
 
     store._players.get('wx_test_openid_1').inventory['stamina_pack:stamina_pack_small'] = 1;
     const usePack = await dispatch('item/use', { itemId: 'stamina_pack_small', quantity: 1, requestId: 'use_p1' }, ctx());
@@ -180,6 +182,8 @@ describe('xhqb-api cloud function engine', () => {
     pDoc.levels['6'] = { bestStars: 3, clearCount: 1, firstClearedAt: currentNow.toISOString(), adUnlocked: false };
 
     await dispatch('base/building/upgrade', { buildingId: 'supply_workshop' }, ctx());
+    currentNow = new Date(currentNow.getTime() + 125 * 1000);
+    await dispatch('player/state', {}, ctx());
     for (let i = 0; i < 3; i++) {
       const c = await dispatch('base/craft/start', { recipeId: 'craft_prop_undo' }, ctx());
       currentNow = new Date(currentNow.getTime() + 6 * 60 * 1000);
@@ -215,7 +219,12 @@ describe('xhqb-api cloud function engine', () => {
     const adSceneUnlock = await dispatch('ad/reward', { adScene: 'unlock_scene', targetSceneId: 'cyber_city', requestId: 'ad_cyber' }, ctx());
     assert.equal(adSceneUnlock.data.grant.unlockedSceneId, 'cyber_city');
 
-    // 10. Prop ad rewards: consumeImmediately vs stock grant
+    // 10. Prop ad rewards: cap guard at 3, then consumeImmediately vs stock grant
+    await assert.rejects(
+      () => dispatch('ad/reward', { adScene: 'prop_undo', requestId: 'ad_undo_cap' }, ctx()),
+      (err) => err.code === 'ITEM_CAP_REACHED'
+    );
+    store._players.get('wx_test_openid_1').inventory['prop:undo'] = 0;
     const beforeUndo = (store._players.get('wx_test_openid_1').inventory['prop:undo'] || 0);
     const adUndo = await dispatch('ad/reward', { adScene: 'prop_undo', requestId: 'ad_undo_1' }, ctx());
     assert.equal(adUndo.data.grant.propId, 'undo');
@@ -231,6 +240,10 @@ describe('xhqb-api cloud function engine', () => {
     assert.equal(adMagnet.data.usedCount, 1);
 
     // 11. Overclock ad claim -> in-battle activate -> duplicate guard -> settlement +20% cores
+    // Earlier login + 20h day rollover granted daily overclock gifts; reset stock to test 0 -> 1 -> 0 -> ad immediate flow
+    const ocBeforeReset = store._players.get('wx_test_openid_1').inventory['booster:booster_overclock'] || 0;
+    assert.ok(ocBeforeReset >= 1, 'daily login gift should grant at least 1 overclock');
+    store._players.get('wx_test_openid_1').inventory['booster:booster_overclock'] = 0;
     const adOc = await dispatch('ad/reward', { adScene: 'booster_overclock', requestId: 'ad_oc_stock' }, ctx());
     assert.equal(adOc.data.grant.boosterId, 'booster_overclock');
     assert.equal(adOc.data.grant.quantity, 1);
@@ -314,7 +327,10 @@ describe('xhqb-api cloud function engine', () => {
     const claimAll = await dispatch('mission/claim_all', { requestId: 'call_1' }, ctx());
     assert.equal(claimAll.data.dailyBonusClaimed, true);
     assert.ok(claimAll.data.claimedMissionIds.length >= 5);
-    assert.equal(store._players.get('wx_late_player').account.cores, coresBefore + claimAll.data.totalCoresReward);
+    assert.equal(
+      store._players.get('wx_late_player').account.cores,
+      coresBefore + claimAll.data.totalCoresReward + (claimAll.data.overflowConvertedCores || 0)
+    );
 
     const stAfter = await dispatch('player/state', {}, ctx());
     assert.equal(stAfter.data.state.dailyBonus.status, 'claimed');
@@ -563,7 +579,7 @@ describe('xhqb-api cloud function engine', () => {
 
   it('supports scene star milestones (20/40/60) and mother_matrix 5-tier passives', async () => {
     const store = createMemoryStore();
-    const currentNow = new Date('2026-12-30T04:00:00.000Z');
+    let currentNow = new Date('2026-12-30T04:00:00.000Z');
     let nextRoll = 0.92;
     const ctx = () => ({ openid: 'wx_endgame_user', store, nowFn: () => new Date(currentNow.getTime()), rngFn: () => nextRoll });
 
@@ -601,17 +617,24 @@ describe('xhqb-api cloud function engine', () => {
     );
 
     const u1 = await dispatch('base/building/upgrade', { buildingId: 'mother_matrix', requestId: 'cmm_1' }, ctx());
-    assert.equal(u1.data.level, 1);
+    assert.equal(u1.data.status, 'upgrading');
+    assert.equal(u1.data.targetLevel, 1);
+    currentNow = new Date(currentNow.getTime() + 901 * 1000);
+    await dispatch('player/state', {}, ctx());
     const sh = await dispatch('event/shield_charge', { materialId: 'mat_energy_common', quantity: 1, requestId: 'cmm_sh' }, ctx());
     assert.equal(sh.data.charge, 35);
 
     await dispatch('base/building/upgrade', { buildingId: 'mother_matrix', requestId: 'cmm_2' }, ctx());
+    currentNow = new Date(currentNow.getTime() + 1801 * 1000);
+    await dispatch('player/state', {}, ctx());
     const cr = await dispatch('base/craft/start', { recipeId: 'synth_energy_uncommon', requestId: 'cmm_cr' }, ctx());
     assert.equal((Date.parse(cr.data.entry.finishAt) - Date.parse(cr.data.entry.startedAt)) / 1000, 1020);
 
-    await dispatch('base/building/upgrade', { buildingId: 'mother_matrix', requestId: 'cmm_3' }, ctx());
-    await dispatch('base/building/upgrade', { buildingId: 'mother_matrix', requestId: 'cmm_4' }, ctx());
-    await dispatch('base/building/upgrade', { buildingId: 'mother_matrix', requestId: 'cmm_5' }, ctx());
+    for (let t = 3; t <= 5; t++) {
+      await dispatch('base/building/upgrade', { buildingId: 'mother_matrix', requestId: `cmm_${t}` }, ctx());
+      currentNow = new Date(currentNow.getTime() + 7201 * 1000);
+      await dispatch('player/state', {}, ctx());
+    }
 
     nextRoll = 0.905;
     const bs = await dispatch('battle/start', { mode: 'campaign', levelOrWave: 20, requestId: 'cmm_bs' }, ctx());
@@ -689,5 +712,58 @@ describe('xhqb-api cloud function engine', () => {
     assert.equal(store._players.get('wx_jump_event_user').account.cores, 440); // 500 - 100 + 40
     assert.equal(store._players.get('wx_jump_event_user').inventory['material:mat_energy_common'], 2);
     assert.equal(store._players.get('wx_jump_event_user').spaceEvent, null);
+  });
+
+  it('supports concurrent building timers, speedup card/cores, daily overclock gift, and mainline self-healing', async () => {
+    const store = createMemoryStore();
+    let currentNow = new Date('2026-12-31T02:00:00.000Z');
+    const ctx = () => ({ openid: 'wx_timer_gift_user', store, nowFn: () => new Date(currentNow.getTime()), rngFn: () => 0.1 });
+
+    const s1 = await dispatch('player/state', {}, ctx());
+    assert.equal(s1.data.state.dailyLoginGift.grantedQty, 1);
+    assert.equal(store._players.get('wx_timer_gift_user').inventory['booster:booster_overclock'], 1);
+
+    await dispatch('player/state', {}, ctx());
+    assert.equal(store._players.get('wx_timer_gift_user').inventory['booster:booster_overclock'], 1);
+
+    const p = store._players.get('wx_timer_gift_user');
+    p.inventory['booster:booster_overclock'] = 3;
+    const coresBefore = p.account.cores;
+    currentNow = new Date(currentNow.getTime() + 24 * 3600 * 1000);
+    const s2 = await dispatch('player/state', {}, ctx());
+    assert.equal(s2.data.state.dailyLoginGift.grantedQty, 0);
+    assert.equal(s2.data.state.dailyLoginGift.overflowConvertedCores, 50);
+    assert.equal(store._players.get('wx_timer_gift_user').account.cores, coresBefore + 50);
+
+    // Self-heal corrupted currentLevel
+    const pHeal = store._players.get('wx_timer_gift_user');
+    pHeal.levels['1'] = { bestStars: 3, clearCount: 1, firstClearedAt: currentNow.toISOString(), adUnlocked: false };
+    pHeal.levels['12'] = { bestStars: 3, clearCount: 1, firstClearedAt: currentNow.toISOString(), adUnlocked: true };
+    pHeal.account.currentLevel = 13;
+    const sHeal = await dispatch('player/state', {}, ctx());
+    assert.equal(sHeal.data.state.account.currentLevel, 2);
+
+    // Concurrent construction/upgrade + card speedup + core speedup
+    const pBld = store._players.get('wx_timer_gift_user');
+    for (let lv = 1; lv <= 6; lv++) {
+      pBld.levels[String(lv)] = { bestStars: 3, clearCount: 1, firstClearedAt: currentNow.toISOString(), adUnlocked: false };
+    }
+    pBld.account.cores = 5000;
+    pBld.inventory['material:mat_crystal_common'] = 10;
+    pBld.inventory['material:mat_energy_common'] = 10;
+    pBld.inventory['booster:booster_build_speedup'] = 1;
+
+    await dispatch('base/building/upgrade', { buildingId: 'energy_core', requestId: 'cu_ec' }, ctx());
+    await dispatch('base/building/upgrade', { buildingId: 'research_lab', requestId: 'cu_rl' }, ctx());
+
+    const spd1 = await dispatch('base/building/speedup', { buildingId: 'energy_core', useCard: true, requestId: 'cs_ec' }, ctx());
+    assert.equal(spd1.data.completed, true);
+    assert.equal(spd1.data.level, 2);
+
+    const coresPre = store._players.get('wx_timer_gift_user').account.cores;
+    const spd2 = await dispatch('base/building/speedup', { buildingId: 'research_lab', speedupWithCores: true, requestId: 'cs_rl' }, ctx());
+    assert.equal(spd2.data.completed, true);
+    assert.equal(spd2.data.speedupCoresSpent, 10);
+    assert.equal(store._players.get('wx_timer_gift_user').account.cores, coresPre - 10);
   });
 });
