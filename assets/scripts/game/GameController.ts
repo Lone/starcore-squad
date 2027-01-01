@@ -7418,8 +7418,8 @@ export class GameController extends Component {
             // 显式垂直游标排版：确保 4 种组合（有/无掉落 × 有/无引导）在短屏与标准屏均无重叠裁剪
             const panelW = 576;
             const hasClub = Boolean(Platform.caps.communityPost);
-            const headerH = 72;
-            const topHeroH = hasDrops ? 94 : 116;
+            const headerH = 98;
+            const topHeroH = hasDrops ? 96 : 118;
             const guideBlockH = guideActive ? (hasDrops ? 46 : 50) + 8 : 0;
             const dropSectionH = hasDrops ? 26 + 8 + 152 + 10 : 0;
             const detailH = hasDrops ? 76 : 90;
