@@ -784,30 +784,18 @@ export class GameplayVisualView {
     public setPropBadge(handle: RightPropBtnHandle, state: HudBadgeState): void {
         const w = this.layout.propBtnW;
         const h = this.layout.propBtnH;
-        if (state.mode === 'video') {
-            handle.badgeNode.setPosition(w / 2 - 18, h / 2 - 4);
-            handle.badgeTf.setContentSize(56, 26);
-            handle.badgeSprite.node.active = false;
-            handle.badgePillGfx.node.active = true;
-            drawBadgeVideoPill(handle.badgePillGfx, 56, 26);
-
-            handle.badgeVideoGfx.node.active = true;
-            handle.badgeVideoGfx.node.setPosition(-17, 0);
-            drawBadgePlayTriangle(handle.badgeVideoGfx, 11);
-
-            handle.badgeLabel.node.active = true;
-            handle.badgeLabel.node.setPosition(7, 0);
-            handle.badgeLabel.string = state.text || '广告';
-            handle.badgeLabel.color = safeColor(state.colorHex);
-            handle.badgeLabel.fontSize = 13;
-            handle.badgeLabel.lineHeight = 16;
-            handle.badgeLabel.outlineWidth = 2.0;
-            return;
-        }
         handle.badgeNode.setPosition(w / 2 - 8, h / 2 - 6);
         handle.badgeTf.setContentSize(36, 36);
         handle.badgePillGfx.node.active = false;
         handle.badgeSprite.node.active = true;
+
+        if (state.mode === 'video') {
+            handle.badgeLabel.node.active = false;
+            handle.badgeVideoGfx.node.active = true;
+            handle.badgeVideoGfx.node.setPosition(0, 0);
+            drawBadgePlayTriangle(handle.badgeVideoGfx, 16);
+            return;
+        }
         handle.badgeVideoGfx.node.active = false;
         handle.badgeLabel.node.active = true;
         handle.badgeLabel.node.setPosition(0, 0);
@@ -1334,23 +1322,15 @@ export class GameplayVisualView {
                 sv.lockBadgeNode.active = lBadge.visible;
                 if (lBadge.visible) {
                     const { slotW, slotH } = this.layout;
+                    sv.lockBadgeNode.setPosition(slotW / 2 - 11, slotH / 2 - 11);
+                    sv.lockBadgePillGfx.node.active = false;
+                    sv.lockBadgeSprite.node.active = true;
                     if (lBadge.mode === 'video') {
-                        sv.lockBadgeNode.setPosition(slotW / 2 - 22, slotH / 2 - 10);
-                        sv.lockBadgeSprite.node.active = false;
-                        sv.lockBadgePillGfx.node.active = true;
-                        drawBadgeVideoPill(sv.lockBadgePillGfx, 50, 24);
+                        sv.lockBadgeLabel.node.active = false;
                         sv.lockBadgeVideoGfx.node.active = true;
-                        sv.lockBadgeVideoGfx.node.setPosition(-15, 0);
-                        drawBadgePlayTriangle(sv.lockBadgeVideoGfx, 10);
-                        sv.lockBadgeLabel.node.active = true;
-                        sv.lockBadgeLabel.node.setPosition(7, 0);
-                        sv.lockBadgeLabel.string = lBadge.text || '广告';
-                        sv.lockBadgeLabel.fontSize = 12;
-                        sv.lockBadgeLabel.lineHeight = 14;
+                        sv.lockBadgeVideoGfx.node.setPosition(0, 0);
+                        drawBadgePlayTriangle(sv.lockBadgeVideoGfx, 13);
                     } else {
-                        sv.lockBadgeNode.setPosition(slotW / 2 - 11, slotH / 2 - 11);
-                        sv.lockBadgePillGfx.node.active = false;
-                        sv.lockBadgeSprite.node.active = true;
                         sv.lockBadgeVideoGfx.node.active = false;
                         sv.lockBadgeLabel.node.active = true;
                         sv.lockBadgeLabel.node.setPosition(0, 0);

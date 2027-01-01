@@ -34,7 +34,7 @@ describe('GameplayHudHelper', () => {
             });
             assert.deepEqual(resolvePropBadgeState(prop, { count: 0 }), {
                 mode: 'video',
-                text: '广告',
+                text: '',
                 colorHex: '#FFFFFF',
             });
         }
@@ -54,7 +54,7 @@ describe('GameplayHudHelper', () => {
         assert.deepEqual(resolveLockedSlotBadgeState(2, true), {
             visible: false,
             mode: 'video',
-            text: '广告',
+            text: '',
         });
         assert.deepEqual(resolveLockedSlotBadgeState(4, false), {
             visible: true,
@@ -64,7 +64,7 @@ describe('GameplayHudHelper', () => {
         assert.deepEqual(resolveLockedSlotBadgeState(0, false), {
             visible: true,
             mode: 'video',
-            text: '广告',
+            text: '',
         });
     });
 

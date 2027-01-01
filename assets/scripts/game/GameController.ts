@@ -6965,29 +6965,20 @@ export class GameController extends Component {
             if (i >= this.board.maxSlots) {
                 const lBadge = resolveLockedSlotBadgeState(extraStock, isTutorial);
                 if (lBadge.visible) {
-                    const isVideo = lBadge.mode === 'video';
-                    const bx = pos.x + slotW / 2 - (isVideo ? 22 : 12);
-                    const by = pos.y + 38 - 11;
-                    this.dockQueueGraphics.fillColor = new Color(234, 88, 12, 255);
-                    if (isVideo) {
-                        this.dockQueueGraphics.roundRect(bx - 25, by - 11, 50, 22, 11);
-                    } else {
-                        this.dockQueueGraphics.circle(bx, by, 13);
-                    }
+                    const bx = pos.x + slotW / 2 - 12;
+                    const by = pos.y + 38 - 12;
+                    this.dockQueueGraphics.fillColor = new Color(249, 115, 22, 255);
+                    this.dockQueueGraphics.circle(bx, by, 13);
                     this.dockQueueGraphics.fill();
                     this.dockQueueGraphics.strokeColor = new Color(255, 255, 255, 235);
-                    this.dockQueueGraphics.lineWidth = 1.8;
-                    if (isVideo) {
-                        this.dockQueueGraphics.roundRect(bx - 25, by - 11, 50, 22, 11);
-                    } else {
-                        this.dockQueueGraphics.circle(bx, by, 13);
-                    }
+                    this.dockQueueGraphics.lineWidth = 2;
+                    this.dockQueueGraphics.circle(bx, by, 13);
                     this.dockQueueGraphics.stroke();
 
                     lb.node.active = true;
-                    lb.fontSize = isVideo ? 13 : 16;
+                    lb.fontSize = lBadge.mode === 'video' ? 14 : 16;
                     lb.node.setPosition(bx, by);
-                    lb.string = isVideo ? '▶广告' : lBadge.text;
+                    lb.string = lBadge.mode === 'video' ? '▶' : lBadge.text;
                     lb.color = new Color(255, 255, 255, 255);
                 } else {
                     lb.node.active = false;

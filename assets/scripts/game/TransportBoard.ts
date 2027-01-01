@@ -455,7 +455,12 @@ export class TransportBoard {
                 if (this.slots[i] === null) emptyIndices.push(i);
             }
             if (emptyIndices.length < 2) {
-                return { ok: false, reason: '连体双机需要 2 个空闲调度槽位！' };
+                return {
+                    ok: false,
+                    reason: this.maxSlots < MAX_DOCK_SLOTS
+                        ? '连体双机需要 2 个空槽！可点锁位扩槽或用顶部道具'
+                        : '连体双机需要 2 个空闲槽位！可用顶部【回溯】等道具破局',
+                };
             }
             this.pushSnapshot();
             const oldHeadIds = this.queues.map((q) => (q.length > 0 && q[0] ? q[0].id : -1));
@@ -501,7 +506,12 @@ export class TransportBoard {
 
         const emptyIdx = this.slots.findIndex((s) => s === null);
         if (emptyIdx < 0) {
-            return { ok: false, reason: '调度槽已满！可点【回溯】或使用底部道具破局' };
+            return {
+                ok: false,
+                reason: this.maxSlots < MAX_DOCK_SLOTS
+                    ? '调度槽已满！可点锁位扩展槽位，或用顶部【回溯】等道具'
+                    : '调度槽已满！可使用顶部【回溯】、【洗牌】或【磁铁】破局',
+            };
         }
 
         this.pushSnapshot();

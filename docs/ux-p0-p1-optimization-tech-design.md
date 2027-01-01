@@ -40,8 +40,8 @@
     - 第 15 关 `lv15_linked`：连体双机需双列同时第 1 排 + 2 空槽齐出动。
 
 ### 模块三：广告与复活入口语义透明
-- `GameplayHudHelper.ts`：`resolvePropBadgeState` 与 `resolveLockedSlotBadgeState` 在 `mode === 'video'` 时统一返回 `text: '广告'`。
-- `GameplayVisualView.ts`：严格遵守 **Sprite 与 Graphics 分置独立子节点** 规范，在 `mode === 'video'` 时隐藏圆形橙底 `Sprite`，启用独立 `Graphics` 子节点绘制橙色圆角胶囊 **`▶广告`**（道具按钮 `56×26`，锁定槽位 `50×24`）；矢量兜底层同步显示 `▶广告`。
+- `GameplayHudHelper.ts` 与 `GameplayVisualView.ts`：0 库存道具与锁定槽位维持紧凑橙色圆形播放图标（`▶`）角标（不加「广告」文字胶囊，保持局内界面简洁）。
+- `TransportBoard.ts`：调度槽满（或连体双机空槽不足 2 个）点击队列时，若未达最大 6 槽优先提示「可点锁位扩展槽位」，并把旧的「底部道具」修正为「顶部【回溯】等道具」。
 - `handlePlayStuck` 复活弹窗：
   - 描述框动态展示今日剩余次数（复用 `GameState.instance.checkAdQuota('revive_clear')`）；
   - 主按钮改标 `看广告复活（回溯1槽）`（Mock 模式 `免费复活（回溯1槽）`）；
